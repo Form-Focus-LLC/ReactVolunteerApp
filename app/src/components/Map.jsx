@@ -1,325 +1,444 @@
-import { useState } from 'react';
-import {
-  MapContainer, TileLayer, Marker, Popup,
-  Polyline, Polygon, Rectangle, useMapEvents
-} from 'react-leaflet';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPin, Minus, Square, Hexagon, X } from 'lucide-react';
-
-// ── Fix Leaflet's broken default icons in Vite ────────────────────────────────
-import markerIconUrl from 'leaflet/dist/images/marker-icon.png';
-import markerIcon2xUrl from 'leaflet/dist/images/marker-icon-2x.png';
-import markerShadowUrl from 'leaflet/dist/images/marker-shadow.png';
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
-  iconUrl: markerIconUrl,
-  iconRetinaUrl: markerIcon2xUrl,
-  shadowUrl: markerShadowUrl,
+  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png',
+  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
 });
 
-// ── Colored dot icon for overlays / event markers ─────────────────────────────
-function colorIcon(color) {
-  return L.divIcon({
-    className: '',
-    html: `<div style="
-      background:${color};width:14px;height:14px;border-radius:50%;
-      border:2px solid white;box-shadow:0 1px 4px rgba(0,0,0,0.4)
-    "></div>`,
-    iconSize: [14, 14],
-    iconAnchor: [7, 7],
-    popupAnchor: [0, -8],
-  });
+function esc(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
 }
 
-// ── Picked-location pin (event form) ──────────────────────────────────────────
-const PIN_ICON = L.divIcon({
-  className: '',
-  html: `<div style="
-    width:0;height:0;
-    border-left:9px solid transparent;border-right:9px solid transparent;
-    border-top:18px solid #0f766e;
-    filter:drop-shadow(0 2px 2px rgba(0,0,0,0.3));
-  "></div>`,
-  iconSize: [18, 18],
-  iconAnchor: [9, 18],
-  popupAnchor: [0, -20],
-});
-
-// ── Drawing tools config ──────────────────────────────────────────────────────
-const TOOLS = [
-  { id: 'marker',    label: 'Pin',      Icon: MapPin  },
-  { id: 'polyline',  label: 'Line',     Icon: Minus   },
-  { id: 'polygon',   label: 'Area',     Icon: Hexagon },
-  { id: 'rectangle', label: 'Box',      Icon: Square  },
-];
-
-const PALETTE = [
-  '#3b82f6', '#10b981', '#ef4444', '#f59e0b',
-  '#8b5cf6', '#ec4899', '#0ea5e9', '#000000',
-];
-
-// ── Inner component — must live inside <MapContainer> to use useMapEvents ─────
-function MapController({ drawMode, pickMode, onMapClick, onDblClick }) {
-  useMapEvents({
-    click(e) { onMapClick?.(e.latlng); },
-    dblclick(e) {
-      e.originalEvent?.preventDefault();
-      onDblClick?.(e.latlng);
-    },
-  });
+function dashArray(style, w) {
+  if (style === 'dashed') return `${w * 3},${w * 2}`;
+  if (style === 'dotted') return `${w},${w * 2}`;
   return null;
 }
 
-// ── Main exported component ───────────────────────────────────────────────────
-//
-// Props:
-//   center        [lat, lng]           — initial map center
-//   zoom          number               — initial zoom level
-//   height        string               — CSS height of the map div
-//   markers       [{lat,lng,label,color}]  — static pins (e.g. event locations)
-//   overlays      [{id,type,coords,color,label}] — shapes from Firestore
-//   pickMode      bool                 — single-click drops a pin and calls onPick
-//   onPick        (latlng)=>void       — called in pickMode on click
-//   pickedLocation {lat,lng}|null      — controlled picked pin
-//   drawingTools  bool                 — show drawing toolbar (admin only)
-//   isAdmin       bool
-//   onSaveOverlay (overlay)=>void      — called when a shape is completed
-//   onDeleteOverlay (id)=>void         — called when admin deletes a shape
+/* ── SVG fill-pattern injection ─────────────────────────────────── */
+
+function ensureDefs(map) {
+  const svg = map.getContainer().querySelector('.leaflet-overlay-pane svg');
+  if (!svg) return null;
+  let defs = svg.querySelector('defs');
+  if (!defs) {
+    defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    svg.insertBefore(defs, svg.firstChild);
+  }
+  return defs;
+}
+
+function patternId(pattern, fill, sz) {
+  return `pat_${pattern}_${fill.replace('#', '')}_${sz}`;
+}
+
+function injectPattern(defs, pattern, fill, sz) {
+  const id = patternId(pattern, fill, sz);
+  if (defs.querySelector('#' + id)) return id;
+  const ns = 'http://www.w3.org/2000/svg';
+  const p = document.createElementNS(ns, 'pattern');
+  p.setAttribute('id', id);
+  p.setAttribute('patternUnits', 'userSpaceOnUse');
+  p.setAttribute('width', sz);
+  p.setAttribute('height', sz);
+
+  const line = (x1, y1, x2, y2) => {
+    const n = document.createElementNS(ns, 'line');
+    n.setAttribute('x1', x1); n.setAttribute('y1', y1);
+    n.setAttribute('x2', x2); n.setAttribute('y2', y2);
+    n.setAttribute('stroke', fill); n.setAttribute('stroke-width', '2');
+    return n;
+  };
+  const dot = (cx, cy, r) => {
+    const n = document.createElementNS(ns, 'circle');
+    n.setAttribute('cx', cx); n.setAttribute('cy', cy);
+    n.setAttribute('r', r); n.setAttribute('fill', fill);
+    return n;
+  };
+
+  const builders = {
+    horizontal:        () => p.appendChild(line(0, sz/2, sz, sz/2)),
+    vertical:          () => p.appendChild(line(sz/2, 0, sz/2, sz)),
+    'diagonal-right':  () => p.appendChild(line(0, 0, sz, sz)),
+    'diagonal-left':   () => p.appendChild(line(sz, 0, 0, sz)),
+    crosshatch:        () => { p.appendChild(line(0,0,sz,sz)); p.appendChild(line(sz,0,0,sz)); },
+    grid:              () => { p.appendChild(line(sz/2,0,sz/2,sz)); p.appendChild(line(0,sz/2,sz,sz/2)); },
+    dots:              () => p.appendChild(dot(sz/2, sz/2, sz/5)),
+  };
+  (builders[pattern] || (() => {}))();
+  defs.appendChild(p);
+  return id;
+}
+
+function applyPatternsToMap(map, patternQueue) {
+  if (!patternQueue.length) return;
+  const defs = ensureDefs(map);
+  if (!defs) return;
+  patternQueue.forEach(({ layer, props }) => {
+    const fill   = props.fill || props.fillHex || '#3388ff';
+    const sz     = props.patternSize || 12;
+    const pat    = props.fillPattern;
+    const id     = injectPattern(defs, pat, fill, sz);
+    const path   = layer._path || layer.getElement?.();
+    if (path) {
+      path.setAttribute('fill', `url(#${id})`);
+      path.setAttribute('fill-opacity', String(props.fillOpacity ?? 0.3));
+    }
+  });
+}
+
+/* ── Tiny inline SVG icons for the panel ────────────────────────── */
+
+const LayersIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+    strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="12 2 2 7 12 12 22 7 12 2" />
+    <polyline points="2 17 12 22 22 17" />
+    <polyline points="2 12 12 17 22 12" />
+  </svg>
+);
+const EyeOn = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
+  </svg>
+);
+const EyeOff = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+    strokeLinecap="round" strokeLinejoin="round">
+    <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0
+      015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0
+      01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24" />
+    <line x1="1" y1="1" x2="23" y2="23" />
+  </svg>
+);
+
+/* ── Component ──────────────────────────────────────────────────── */
 
 export default function Map({
-  center = [30.244, -97.712],  // Tillery St area, Austin TX — update to your watershed
+  center = [30.244, -97.712],
   zoom = 14,
   height = '400px',
   markers = [],
-  overlays = [],
+  overlayGroups = [],          // { id, name, description, color, geojson }
   pickMode = false,
   onPick,
   pickedLocation = null,
-  drawingTools = false,
-  isAdmin = false,
-  onSaveOverlay,
-  onDeleteOverlay,
 }) {
-  const [drawMode, setDrawMode]       = useState(null);
-  const [activeColor, setActiveColor] = useState('#3b82f6');
-  const [activeLabel, setActiveLabel] = useState('');
-  const [currentPts, setCurrentPts]   = useState([]);  // in-progress line/polygon points
-  const [rectCorner1, setRectCorner1] = useState(null);
+  const containerRef        = useRef(null);
+  const mapRef              = useRef(null);
+  const svgRef              = useRef(null);
+  const markerLayerRef      = useRef([]);
+  const pickedRef           = useRef(null);
+  const groupLayersRef      = useRef({});   // id → L.layerGroup
+  const patternQueueRef     = useRef([]);
+  const [panelOpen, setPanelOpen]   = useState(false);
+  const [visibility, setVisibility] = useState({});   // id → boolean
 
-  // ── Handle every map click ──────────────────────────────────────────────────
-  const handleClick = (latlng) => {
-    if (pickMode) {
-      onPick?.(latlng);
-      return;
+  /* ── init map ──────────────────────────────────────────────────── */
+  useEffect(() => {
+    if (mapRef.current) return;
+    const map = L.map(containerRef.current, {
+      center, zoom,
+      zoomControl: true,
+      doubleClickZoom: !pickMode,
+    });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap', maxZoom: 19,
+    }).addTo(map);
+    svgRef.current = L.svg({ padding: 0.5 });
+    mapRef.current = map;
+    if (pickMode) map.on('click', e => onPick?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
+    return () => { map.remove(); mapRef.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ── keep centre / zoom in sync ────────────────────────────────── */
+  useEffect(() => { mapRef.current?.setView(center, zoom); }, [center[0], center[1], zoom]);
+
+  /* ── static markers ────────────────────────────────────────────── */
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    markerLayerRef.current.forEach(m => map.removeLayer(m));
+    markerLayerRef.current = [];
+    markers.forEach(m => {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="width:32px;height:32px;background:${m.color||'#0f766e'};
+          border:3px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.3);
+          display:flex;align-items:center;justify-content:center">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3">
+          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/></svg></div>`,
+        iconSize: [32, 32], iconAnchor: [16, 16],
+      });
+      const mk = L.marker([m.lat, m.lng], { icon }).addTo(map);
+      if (m.label) mk.bindPopup(`<strong>${esc(m.label)}</strong>`);
+      markerLayerRef.current.push(mk);
+    });
+  }, [markers]);
+
+  /* ── picked location marker ────────────────────────────────────── */
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    if (pickedRef.current) { map.removeLayer(pickedRef.current); pickedRef.current = null; }
+    if (pickedLocation) {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="width:24px;height:24px;background:#0f766e;border:3px solid #fff;
+          border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.3)"></div>`,
+        iconSize: [24, 24], iconAnchor: [12, 12],
+      });
+      pickedRef.current = L.marker([pickedLocation.lat, pickedLocation.lng], { icon }).addTo(map);
     }
-    if (!drawMode) return;
+  }, [pickedLocation]);
 
-    if (drawMode === 'marker') {
-      onSaveOverlay?.({ type: 'marker', coords: [[latlng.lat, latlng.lng]], color: activeColor, label: activeLabel });
-      return;
-    }
+  /* ── render overlay groups ─────────────────────────────────────── */
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
 
-    if (drawMode === 'rectangle') {
-      if (!rectCorner1) {
-        setRectCorner1(latlng);
-      } else {
-        onSaveOverlay?.({
-          type: 'rectangle',
-          coords: [[rectCorner1.lat, rectCorner1.lng], [latlng.lat, latlng.lng]],
-          color: activeColor,
-          label: activeLabel,
-        });
-        setRectCorner1(null);
-      }
-      return;
-    }
+    // tear down old groups
+    Object.values(groupLayersRef.current).forEach(lg => map.removeLayer(lg));
+    groupLayersRef.current = {};
+    patternQueueRef.current = [];
 
-    // polyline / polygon — keep accumulating points
-    setCurrentPts(prev => [...prev, [latlng.lat, latlng.lng]]);
+    overlayGroups.forEach(group => {
+      if (!group.geojson?.features?.length) return;
+      const vis = visibility[group.id] !== false;
+      const lg  = L.layerGroup();
+
+      group.geojson.features.forEach(feature => {
+        const p = feature.properties || {};
+        const g = feature.geometry;
+        if (!g) return;
+
+        const stroke   = p.stroke || p.strokeHex || '#3388ff';
+        const fill     = p.fill   || p.fillHex   || '#3388ff';
+        const weight   = p.strokeWidth || 3;
+        const opacity  = p.fillOpacity ?? 0.3;
+        const sStyle   = p.strokeStyle || 'solid';
+        const pat      = p.fillPattern || 'solid';
+        const hasPat   = pat !== 'solid' && pat !== 'none';
+
+        const pathOpts = {
+          color: stroke, weight,
+          fillColor:   pat === 'none' ? 'transparent' : fill,
+          fillOpacity: pat === 'none' ? 0 : (hasPat ? 0.12 : opacity),
+          dashArray:   dashArray(sStyle, weight),
+          renderer:    hasPat ? svgRef.current : undefined,
+        };
+
+        try {
+          if (p.type === 'text' && g.type === 'Point') {
+            const [lng, lat] = g.coordinates;
+            const icon = L.divIcon({
+              className: '',
+              html: `<div style="font-size:${p.textSize||16}px;color:${p.textColor||'#fff'};
+                background:${p.textBg||'#ff4d6d'};padding:5px 10px;border-radius:6px;
+                font-weight:700;white-space:nowrap;
+                text-shadow:0 1px 3px rgba(0,0,0,.28)">${esc(p.text||'')}</div>`,
+              iconAnchor: [0, 0],
+            });
+            L.marker([lat, lng], { icon, interactive: false }).addTo(lg);
+
+          } else if (p.type === 'image' && g.type === 'Point') {
+            const [lng, lat] = g.coordinates;
+            const title = p.imageTitle || p.legendTitle || 'Image Point';
+            const icon = L.divIcon({
+              className: '',
+              html: `<div style="display:grid;place-items:center;width:30px;height:30px;
+                border-radius:50%;background:#2b3b6f;border:2px solid #fff;color:#fff;
+                font-size:14px;box-shadow:0 2px 6px rgba(0,0,0,.3)">📷</div>`,
+              iconSize: [30, 30], iconAnchor: [15, 15],
+            });
+            const mk = L.marker([lat, lng], { icon }).addTo(lg);
+            mk.bindPopup(`<strong>${esc(title)}</strong>${p.imageRef ? `<br><small>${esc(p.imageRef)}</small>` : ''}`);
+
+          } else if (g.type === 'Point') {
+            const [lng, lat] = g.coordinates;
+            const mk = L.marker([lat, lng]).addTo(lg);
+            if (p.legendTitle) mk.bindPopup(`<strong>${esc(p.legendTitle)}</strong>`);
+
+          } else if (g.type === 'LineString') {
+            L.polyline(g.coordinates.map(([ln, la]) => [la, ln]), pathOpts).addTo(lg);
+
+          } else if (g.type === 'Polygon') {
+            if (p.circleRadius && p.circleCenter) {
+              const [lng, lat] = p.circleCenter;
+              L.circle([lat, lng], { ...pathOpts, radius: p.circleRadius }).addTo(lg);
+            } else {
+              const ring = g.coordinates[0].map(([ln, la]) => [la, ln]);
+              if (ring.length > 1 && ring[0][0] === ring[ring.length-1][0]
+                  && ring[0][1] === ring[ring.length-1][1]) ring.pop();
+              const layer = L.polygon(ring, pathOpts).addTo(lg);
+              if (hasPat) patternQueueRef.current.push({ layer, props: p });
+            }
+          }
+        } catch (err) { console.warn('Overlay render error', err); }
+      });
+
+      groupLayersRef.current[group.id] = lg;
+      if (vis) lg.addTo(map);
+    });
+
+    // apply SVG fill patterns after Leaflet renders the paths
+    requestAnimationFrame(() => {
+      applyPatternsToMap(map, patternQueueRef.current);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayGroups, visibility]);
+
+  /* ── reapply patterns after zoom / pan (SVG paths get recreated) ── */
+  useEffect(() => {
+    const map = mapRef.current; if (!map) return;
+    const re = () => requestAnimationFrame(() =>
+      applyPatternsToMap(map, patternQueueRef.current));
+    map.on('zoomend moveend', re);
+    return () => map.off('zoomend moveend', re);
+  }, []);
+
+  /* ── toggle helpers ────────────────────────────────────────────── */
+  const toggle = useCallback(id => {
+    setVisibility(prev => {
+      const on = prev[id] === false;       // was hidden → now show
+      const map = mapRef.current;
+      const lg  = groupLayersRef.current[id];
+      if (map && lg) { on ? lg.addTo(map) : map.removeLayer(lg); }
+      if (on) requestAnimationFrame(() =>
+        applyPatternsToMap(map, patternQueueRef.current));
+      return { ...prev, [id]: on };
+    });
+  }, []);
+
+  const toggleAll = useCallback(on => {
+    const next = {};
+    const map = mapRef.current;
+    overlayGroups.forEach(g => {
+      next[g.id] = on;
+      const lg = groupLayersRef.current[g.id];
+      if (map && lg) { on ? lg.addTo(map) : map.removeLayer(lg); }
+    });
+    setVisibility(next);
+    if (on) requestAnimationFrame(() =>
+      applyPatternsToMap(map, patternQueueRef.current));
+  }, [overlayGroups]);
+
+  /* ── derive swatch colour from first feature ───────────────────── */
+  const swatch = g => {
+    if (g.color) return g.color;
+    const f = g.geojson?.features?.[0]?.properties;
+    return f?.stroke || f?.strokeHex || f?.fill || f?.fillHex || '#3388ff';
   };
 
-  // ── Double-click finishes a line or area ────────────────────────────────────
-  const handleDblClick = () => {
-    if (drawMode === 'polyline' && currentPts.length >= 2) {
-      onSaveOverlay?.({ type: 'polyline', coords: currentPts, color: activeColor, label: activeLabel });
-      setCurrentPts([]);
-    }
-    if (drawMode === 'polygon' && currentPts.length >= 3) {
-      onSaveOverlay?.({ type: 'polygon', coords: currentPts, color: activeColor, label: activeLabel });
-      setCurrentPts([]);
-    }
-  };
+  /* ── collect visible legend entries ─────────────────────────────── */
+  const legendItems = overlayGroups
+    .filter(g => visibility[g.id] !== false)
+    .flatMap(g => (g.geojson?.features || [])
+      .filter(f => f.properties?.legendTitle)
+      .map(f => f.properties));
 
-  const cancelDraw = () => {
-    setCurrentPts([]);
-    setRectCorner1(null);
-    setDrawMode(null);
-  };
+  const hasGroups = overlayGroups.length > 0;
 
-  const selectTool = (id) => {
-    setCurrentPts([]);
-    setRectCorner1(null);
-    setDrawMode(prev => (prev === id ? null : id));
-  };
-
-  // ── Cursor style when drawing ───────────────────────────────────────────────
-  const cursorStyle = (drawMode || pickMode) ? 'cursor-crosshair' : '';
-
+  /* ── render ────────────────────────────────────────────────────── */
   return (
-    <div className={`relative rounded-xl overflow-hidden border border-gray-200 ${cursorStyle}`} style={{ height }}>
+    <div className="relative rounded-xl overflow-hidden" style={{ height }}>
+      <div ref={containerRef} className="w-full h-full" />
 
-      {/* ── Drawing Toolbar ─────────────────────────────────────────────────── */}
-      {drawingTools && isAdmin && (
-        <div className="absolute top-2 left-2 z-[1000] bg-white rounded-xl shadow-lg p-2 flex flex-col gap-1 min-w-[110px]">
-          {TOOLS.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              onClick={() => selectTool(id)}
-              title={label}
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                drawMode === id
-                  ? 'bg-teal-500 text-white'
-                  : 'hover:bg-gray-100 text-gray-700'
-              }`}
-            >
-              <Icon size={15} /> {label}
-            </button>
-          ))}
+      {hasGroups && (
+        <div className="absolute top-2.5 right-2.5 z-[1000] w-64 select-none">
 
-          {/* Color + label sub-panel — only when a tool is active */}
-          {drawMode && (
-            <div className="border-t border-gray-100 mt-1 pt-2 flex flex-col gap-2 px-1">
-              <div className="flex flex-wrap gap-1">
-                {PALETTE.map(c => (
-                  <button
-                    key={c}
-                    onClick={() => setActiveColor(c)}
-                    style={{ background: c }}
-                    className={`w-5 h-5 rounded-full border-2 transition-transform ${
-                      activeColor === c ? 'border-gray-800 scale-125' : 'border-white'
-                    }`}
-                  />
-                ))}
+          {/* trigger button */}
+          <button onClick={() => setPanelOpen(v => !v)}
+            className={`flex items-center gap-2 px-3 py-2 bg-white shadow-lg border border-gray-200
+              text-sm font-semibold text-gray-700 cursor-pointer w-full hover:bg-gray-50
+              ${panelOpen ? 'rounded-t-xl border-b-0' : 'rounded-xl'}`}>
+            <LayersIcon />
+            <span>Layers</span>
+            <span className="ml-auto bg-teal-100 text-teal-700 text-xs px-2 py-0.5 rounded-full">
+              {overlayGroups.filter(g => visibility[g.id] !== false).length}/{overlayGroups.length}
+            </span>
+          </button>
+
+          {panelOpen && (
+            <div className="bg-white rounded-b-xl border border-gray-200 border-t-0 shadow-lg
+              max-h-72 overflow-y-auto">
+
+              {/* show / hide all */}
+              <div className="flex gap-1.5 px-2.5 py-2 border-b border-gray-100">
+                <button onClick={() => toggleAll(true)}
+                  className="flex-1 text-[11px] font-semibold py-1 rounded-md
+                    bg-emerald-50 text-emerald-600 border border-emerald-200 hover:bg-emerald-100">
+                  Show All
+                </button>
+                <button onClick={() => toggleAll(false)}
+                  className="flex-1 text-[11px] font-semibold py-1 rounded-md
+                    bg-red-50 text-red-500 border border-red-200 hover:bg-red-100">
+                  Hide All
+                </button>
               </div>
-              <input
-                type="text"
-                placeholder="Label (optional)"
-                value={activeLabel}
-                onChange={e => setActiveLabel(e.target.value)}
-                className="w-full px-2 py-1 text-xs border border-gray-200 rounded-lg outline-none focus:border-teal-400"
-              />
 
-              {/* In-progress hint */}
-              {(drawMode === 'polyline' || drawMode === 'polygon') && currentPts.length > 0 && (
-                <p className="text-xs text-gray-400">{currentPts.length} pts · dbl-click to finish</p>
-              )}
-              {drawMode === 'rectangle' && (
-                <p className="text-xs text-gray-400">{rectCorner1 ? 'Click 2nd corner' : 'Click 1st corner'}</p>
-              )}
+              {/* group rows */}
+              <div className="p-1.5 space-y-0.5">
+                {overlayGroups.map(g => {
+                  const on = visibility[g.id] !== false;
+                  const c  = swatch(g);
+                  const n  = g.geojson?.features?.length || 0;
+                  return (
+                    <button key={g.id} onClick={() => toggle(g.id)}
+                      className={`flex items-center gap-2.5 w-full px-2.5 py-2 rounded-lg
+                        text-left transition-all
+                        ${on ? 'bg-gray-50 hover:bg-gray-100' : 'opacity-45 hover:opacity-70'}`}>
+                      <span className="w-3.5 h-3.5 rounded flex-shrink-0 border-2 border-white"
+                        style={{ background: c, boxShadow: `0 0 0 1px ${c}50` }} />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-xs font-semibold text-gray-700 truncate">
+                          {g.name}
+                        </span>
+                        {g.description && (
+                          <span className="block text-[10px] text-gray-400 truncate leading-tight">
+                            {g.description}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[10px] text-gray-400">{n}</span>
+                      <span className={on ? 'text-teal-500' : 'text-gray-300'}>
+                        {on ? <EyeOn /> : <EyeOff />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-              <button
-                onClick={cancelDraw}
-                className="flex items-center gap-1 text-xs text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg px-1 py-1"
-              >
-                <X size={11} /> Cancel
-              </button>
+              {/* legend */}
+              {legendItems.length > 0 && (
+                <div className="border-t border-gray-100 px-2.5 py-2">
+                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1.5">
+                    Legend
+                  </p>
+                  {legendItems.map((p, i) => (
+                    <div key={i} className="flex items-center gap-2 py-0.5">
+                      <span className="w-5 h-2.5 rounded-sm flex-shrink-0 border"
+                        style={{
+                          background: p.type === 'polyline' ? 'transparent'
+                            : (p.fill || p.fillHex || '#3388ff'),
+                          borderColor: p.stroke || p.strokeHex || '#3388ff',
+                          borderWidth: p.type === 'polyline' ? '2px 0 0 0' : '1px',
+                        }} />
+                      <span className="text-[11px] text-gray-500 truncate">
+                        {p.legendTitle}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
       )}
-
-      {/* ── Leaflet Map ──────────────────────────────────────────────────────── */}
-      <MapContainer
-        center={center}
-        zoom={zoom}
-        style={{ width: '100%', height: '100%' }}
-        doubleClickZoom={false}
-      >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
-
-        <MapController
-          drawMode={drawMode}
-          pickMode={pickMode}
-          onMapClick={handleClick}
-          onDblClick={handleDblClick}
-        />
-
-        {/* Picked location pin (event form) */}
-        {pickedLocation && (
-          <Marker position={[pickedLocation.lat, pickedLocation.lng]} icon={PIN_ICON}>
-            <Popup>Event location</Popup>
-          </Marker>
-        )}
-
-        {/* Event / static markers */}
-        {markers.map((m, i) => (
-          <Marker
-            key={i}
-            position={[m.lat, m.lng]}
-            icon={m.color ? colorIcon(m.color) : undefined}
-          >
-            {m.label && <Popup>{m.label}</Popup>}
-          </Marker>
-        ))}
-
-        {/* Saved overlays from Firestore */}
-        {overlays.map(o => {
-          const adminControls = isAdmin && onDeleteOverlay
-            ? <button onClick={() => onDeleteOverlay(o.id)} className="text-red-500 text-xs mt-1 hover:underline">Delete</button>
-            : null;
-
-          if (o.type === 'marker') return (
-            <Marker key={o.id} position={o.coords[0]} icon={colorIcon(o.color || '#3b82f6')}>
-              <Popup>
-                {o.label && <p className="font-medium text-sm">{o.label}</p>}
-                {adminControls}
-              </Popup>
-            </Marker>
-          );
-
-          if (o.type === 'polyline') return (
-            <Polyline key={o.id} positions={o.coords} color={o.color || '#3b82f6'} weight={3}>
-              <Popup>
-                {o.label && <p className="font-medium text-sm">{o.label}</p>}
-                {adminControls}
-              </Popup>
-            </Polyline>
-          );
-
-          if (o.type === 'polygon') return (
-            <Polygon key={o.id} positions={o.coords} color={o.color || '#10b981'} fillOpacity={0.2} weight={2}>
-              <Popup>
-                {o.label && <p className="font-medium text-sm">{o.label}</p>}
-                {adminControls}
-              </Popup>
-            </Polygon>
-          );
-
-          if (o.type === 'rectangle') return (
-            <Rectangle key={o.id} bounds={o.coords} color={o.color || '#f59e0b'} fillOpacity={0.15} weight={2}>
-              <Popup>
-                {o.label && <p className="font-medium text-sm">{o.label}</p>}
-                {adminControls}
-              </Popup>
-            </Rectangle>
-          );
-
-          return null;
-        })}
-
-        {/* In-progress drawing preview */}
-        {currentPts.length >= 2 && drawMode === 'polyline' && (
-          <Polyline positions={currentPts} color={activeColor} dashArray="6 4" weight={2} opacity={0.7} />
-        )}
-        {currentPts.length >= 3 && drawMode === 'polygon' && (
-          <Polygon positions={currentPts} color={activeColor} fillOpacity={0.1} dashArray="6 4" weight={2} opacity={0.7} />
-        )}
-      </MapContainer>
     </div>
   );
 }

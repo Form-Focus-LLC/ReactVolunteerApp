@@ -4,7 +4,7 @@ import {
   HelpCircle, FileText, Leaf, MessageSquare, Download, ChevronDown,
   Home, Plus, User, PanelLeftClose, PanelLeft, ArrowLeft, Send, Upload,
   Eye, Flag, CheckCircle, XCircle, AlertTriangle, ThumbsUp, ThumbsDown,
-  ChevronRight, LogOut, Shield, Loader
+  ChevronRight, LogOut, Shield, Loader,  Layers     
 } from 'lucide-react';
 import { auth, db, storage } from './firebase';
 import {
@@ -94,7 +94,13 @@ export default function App() {
   const [allUserDocs, setAllUserDocs] = useState([]);
   const [mailingList, setMailingList] = useState([]);
   const [rsvps, setRsvps] = useState([]);
-  const [mapOverlays, setMapOverlays] = useState([]);
+  // const [mapOverlays, setMapOverlays] = useState([]);
+  const [overlayGroups, setOverlayGroups] = useState([]);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importForm, setImportForm] = useState({
+      name: '', description: '', color: '#ff4d6d', geojson: '', featureCount: 0
+  });
+  const [importError, setImportError] = useState('');
 
   // ── Firebase Auth Listener ────────────────────────────────────────────
   useEffect(() => {
@@ -148,13 +154,17 @@ export default function App() {
       collection(db, 'rsvps'),
       (snap) => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     );
-    const unsubOverlays = onSnapshot(
-      query(collection(db, 'mapOverlays'), orderBy('createdAt', 'asc')),
-      (snap) => setMapOverlays(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    );
+    // const unsubOverlays = onSnapshot(
+    //   query(collection(db, 'mapOverlays'), orderBy('createdAt', 'asc')),
+    //   (snap) => setMapOverlays(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+    // );
+    const unsubOverlayGroups = onSnapshot(
+  query(collection(db, 'overlayGroups'), orderBy('order', 'asc')),
+  snap => setOverlayGroups(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+);
     return () => {
       unsubVolunteers(); unsubEvents(); unsubForum();
-      unsubDocs(); unsubMailing(); unsubRsvps(); unsubOverlays();
+      unsubDocs(); unsubMailing(); unsubRsvps(); unsubOverlayGroups();
     };
   }, []);
 
@@ -418,18 +428,69 @@ export default function App() {
   };
   const removeMail = async (item) => await deleteDoc(doc(db, 'mailingList', item.id));
 
-  // ── Map Overlay Handlers ──────────────────────────────────────────────────
-  const handleSaveOverlay = async (overlay) => {
-    if (!currentUser) return;
-    await addDoc(collection(db, 'mapOverlays'), {
-      ...overlay,
-      createdBy: currentUser.id,
-      createdAt: serverTimestamp(),
+  const handleImportFile = (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const text = reader.result;
+    setImportForm(prev => {
+      let count = 0;
+      try { count = JSON.parse(text).features?.length || 0; } catch {}
+      return { ...prev, geojson: text, featureCount: count };
     });
   };
-  const handleDeleteOverlay = async (id) => {
-    await deleteDoc(doc(db, 'mapOverlays', id));
-  };
+  reader.readAsText(file);
+  e.target.value = '';
+};
+
+const handleImportOverlay = async (e) => {
+  e.preventDefault();
+  setImportError('');
+  let parsed;
+  try {
+    parsed = JSON.parse(importForm.geojson);
+    if (parsed.type !== 'FeatureCollection' || !Array.isArray(parsed.features))
+      throw new Error('Expected a GeoJSON FeatureCollection');
+  } catch (err) {
+    setImportError(err.message);
+    return;
+  }
+  if (!importForm.name.trim()) { setImportError('Please enter a layer name.'); return; }
+
+  // Auto-detect colour from first feature if not changed
+  let color = importForm.color;
+  if (color === '#ff4d6d') {
+    const fp = parsed.features[0]?.properties;
+    if (fp?.stroke) color = fp.stroke;
+    else if (fp?.fill) color = fp.fill;
+  }
+
+  const nextOrder = overlayGroups.length;
+  await addDoc(collection(db, 'overlayGroups'), {
+    name: importForm.name.trim(),
+    description: importForm.description.trim(),
+    color,
+    geojson: parsed,
+    order: nextOrder,
+    createdAt: serverTimestamp(),
+    createdBy: currentUser?.id || 'unknown',
+  });
+  setImportForm({ name: '', description: '', color: '#ff4d6d', geojson: '', featureCount: 0 });
+  setShowImportModal(false);
+};
+
+const deleteOverlayGroup = async (id) => await deleteDoc(doc(db, 'overlayGroups', id));
+
+const moveOverlayGroup = async (id, direction) => {
+  const idx = overlayGroups.findIndex(g => g.id === id);
+  const swapIdx = idx + direction;
+  if (swapIdx < 0 || swapIdx >= overlayGroups.length) return;
+  const a = overlayGroups[idx];
+  const b = overlayGroups[swapIdx];
+  await updateDoc(doc(db, 'overlayGroups', a.id), { order: b.order ?? swapIdx });
+  await updateDoc(doc(db, 'overlayGroups', b.id), { order: a.order ?? idx });
+};
 
   const openNewEvent = () => {
     setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
@@ -518,6 +579,7 @@ export default function App() {
     { id: 'documents', icon: FileText, label: 'Documents' },
     { id: 'forum', icon: MessageSquare, label: 'Forum' },
     { id: 'mailing', icon: Mail, label: 'Mailing' },
+    { id: 'overlays', icon: Layers, label: 'Map Overlays' },
   ];
 
   // ── Shared Components ─────────────────────────────────────────────────
@@ -570,6 +632,78 @@ export default function App() {
       </div>
     </div>
   );
+
+  const ImportOverlayModal = () => showImportModal && (
+  <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+    <div className="bg-white rounded-2xl p-8 max-w-2xl w-full shadow-2xl my-8">
+      <div className="flex justify-between items-center mb-6">
+        <h2 className="text-2xl font-bold text-gray-800">Import Map Overlay</h2>
+        <button onClick={() => { setShowImportModal(false); setImportError(''); }}
+          className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+      </div>
+      <p className="text-sm text-gray-500 mb-4">
+        Paste or upload the GeoJSON exported from the Overlay Builder.
+      </p>
+      <form onSubmit={handleImportOverlay} className="space-y-4">
+        <input type="text" placeholder="Layer Name (e.g. Trail Routes)" required
+          value={importForm.name}
+          onChange={e => setImportForm({ ...importForm, name: e.target.value })}
+          className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+        <input type="text" placeholder="Description (optional)"
+          value={importForm.description}
+          onChange={e => setImportForm({ ...importForm, description: e.target.value })}
+          className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+        <div className="flex items-center gap-4">
+          <div>
+            <label className="block text-xs text-gray-500 mb-1">Swatch Color</label>
+            <input type="color" value={importForm.color}
+              onChange={e => setImportForm({ ...importForm, color: e.target.value })}
+              className="w-12 h-10 rounded-lg border border-gray-200 cursor-pointer p-0.5" />
+          </div>
+          <div className="flex-1">
+            <label className="flex items-center gap-2 px-4 py-2.5 bg-gray-100 hover:bg-gray-200
+              rounded-xl text-sm text-gray-600 cursor-pointer w-fit">
+              <Upload size={16} />Upload .geojson file
+              <input type="file" accept=".json,.geojson" className="hidden"
+                onChange={handleImportFile} />
+            </label>
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs text-gray-500 mb-1">GeoJSON Data</label>
+          <textarea placeholder='Paste exported GeoJSON here...' required
+            value={importForm.geojson}
+            onChange={e => {
+              const text = e.target.value;
+              let count = 0;
+              try { count = JSON.parse(text).features?.length || 0; } catch {}
+              setImportForm({ ...importForm, geojson: text, featureCount: count });
+            }}
+            rows={8}
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500
+              outline-none font-mono text-xs leading-relaxed" />
+        </div>
+        {importForm.featureCount > 0 && (
+          <p className="text-sm text-emerald-600 bg-emerald-50 px-4 py-2 rounded-lg flex items-center gap-2">
+            <Check size={16} />{importForm.featureCount} feature{importForm.featureCount !== 1 && 's'} detected
+          </p>
+        )}
+        {importError && (
+          <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{importError}</p>
+        )}
+        <div className="flex gap-3">
+          <button type="button"
+            onClick={() => { setShowImportModal(false); setImportError(''); }}
+            className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
+          <button type="submit"
+            className="flex-1 bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">
+            Import Layer
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+);
 
   const RsvpModal = () => (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -635,13 +769,25 @@ export default function App() {
             center={[selectedEventMap.lat, selectedEventMap.lng]}
             zoom={15}
             height="400px"
-            markers={[{ lat: selectedEventMap.lat, lng: selectedEventMap.lng, label: selectedEventMap.title, color: '#0f766e' }]}
-            overlays={mapOverlays}
-            isAdmin={isAdmin}
-            drawingTools={isAdmin}
-            onSaveOverlay={handleSaveOverlay}
-            onDeleteOverlay={handleDeleteOverlay}
-          />
+            markers={[{
+              lat: selectedEventMap.lat,
+              lng: selectedEventMap.lng,
+              label: selectedEventMap.title,
+              color: '#0f766e'
+            }]}
+            overlayGroups={overlayGroups}
+            />
+          // <Map
+          //   center={[selectedEventMap.lat, selectedEventMap.lng]}
+          //   zoom={15}
+          //   height="400px"
+          //   markers={[{ lat: selectedEventMap.lat, lng: selectedEventMap.lng, label: selectedEventMap.title, color: '#0f766e' }]}
+          //   overlays={mapOverlays}
+          //   isAdmin={isAdmin}
+          //   drawingTools={isAdmin}
+          //   onSaveOverlay={handleSaveOverlay}
+          //   onDeleteOverlay={handleDeleteOverlay}
+          // />
         ) : (
           <div className="flex items-center justify-center h-40 bg-gray-50 rounded-xl text-gray-400 text-sm">No location set for this event.</div>
         )}
@@ -711,8 +857,8 @@ export default function App() {
       </div>
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2"><MapPin className="text-teal-600" size={24} />Service Area</h2>
-        {isAdmin && <p className="text-xs text-gray-400 mb-2">Admin: use the toolbar to draw trail routes, boundaries, and markers — changes save automatically.</p>}
-        <Map
+        {/* {isAdmin && <p className="text-xs text-gray-400 mb-2">Admin: use the toolbar to draw trail routes, boundaries, and markers — changes save automatically.</p>} */}
+        {/* <Map
           center={[30.244, -97.712]}
           zoom={14}
           height="350px"
@@ -721,6 +867,13 @@ export default function App() {
           isAdmin={isAdmin}
           onSaveOverlay={handleSaveOverlay}
           onDeleteOverlay={handleDeleteOverlay}
+        /> */}
+        {isAdmin && (<p className="text-xs text-gray-400 mb-2">Manage overlay layers from the Admin → Map Overlays tab.</p>)}
+        <Map
+          center={[30.244, -97.712]}
+          zoom={14}
+          height="350px"
+          overlayGroups={overlayGroups}
         />
       </div>
       <div className="grid md:grid-cols-2 gap-6">
@@ -1002,6 +1155,89 @@ export default function App() {
   );
 
   // ── Admin Pages ───────────────────────────────────────────────────────
+  const AdminOverlays = () => (
+  <div className="space-y-6">
+    <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
+      <div className="px-6 py-4 border-b flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Layers className="text-teal-600" />
+          <h2 className="text-xl font-bold text-gray-800">
+            Map Overlay Layers ({overlayGroups.length})
+          </h2>
+        </div>
+        <button onClick={() => {
+          setImportForm({ name: '', description: '', color: '#ff4d6d', geojson: '', featureCount: 0 });
+          setImportError('');
+          setShowImportModal(true);
+        }}
+          className="flex items-center gap-2 px-4 py-2 bg-teal-500 text-white rounded-lg text-sm
+            hover:bg-teal-600">
+          <Plus size={18} />Import Overlay
+        </button>
+      </div>
+
+      {overlayGroups.length === 0
+        ? <p className="text-gray-400 text-center py-12">
+            No overlay layers yet. Use the Overlay Builder to create GeoJSON, then import it here.
+          </p>
+        : <div className="p-4 space-y-3">{overlayGroups.map((g, idx) => {
+            const featureCount = g.geojson?.features?.length || 0;
+            const types = [...new Set((g.geojson?.features || []).map(f => f.properties?.type || f.geometry?.type))];
+            return (
+              <div key={g.id}
+                className="border border-gray-100 rounded-xl p-4 hover:border-teal-200 flex items-start gap-4">
+                <div className="w-5 h-5 rounded mt-0.5 border-2 border-white flex-shrink-0"
+                  style={{ background: g.color || '#3388ff', boxShadow: `0 0 0 1px ${g.color || '#3388ff'}40` }} />
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-semibold text-gray-800">{g.name}</h3>
+                  {g.description && <p className="text-gray-500 text-sm">{g.description}</p>}
+                  <div className="flex flex-wrap gap-2 mt-1.5">
+                    <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded">
+                      {featureCount} feature{featureCount !== 1 && 's'}
+                    </span>
+                    {types.map((t, i) => (
+                      <span key={i} className="text-xs bg-teal-50 text-teal-600 px-2 py-0.5 rounded">
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button onClick={() => moveOverlayGroup(g.id, -1)}
+                    disabled={idx === 0}
+                    className="text-gray-400 hover:bg-gray-100 p-2 rounded-lg disabled:opacity-30">
+                    <ChevronDown size={16} className="rotate-180" />
+                  </button>
+                  <button onClick={() => moveOverlayGroup(g.id, 1)}
+                    disabled={idx === overlayGroups.length - 1}
+                    className="text-gray-400 hover:bg-gray-100 p-2 rounded-lg disabled:opacity-30">
+                    <ChevronDown size={16} />
+                  </button>
+                  <button onClick={() => deleteOverlayGroup(g.id)}
+                    className="text-red-500 hover:bg-red-50 p-2 rounded-lg">
+                    <Trash2 size={18} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}</div>}
+    </div>
+
+    {/* workflow help box */}
+    <div className="bg-white rounded-2xl shadow-lg p-6">
+      <h3 className="font-bold text-gray-800 mb-3 flex items-center gap-2">
+        <HelpCircle className="text-teal-600" size={20} />Workflow
+      </h3>
+      <ol className="list-decimal list-inside space-y-2 text-sm text-gray-600">
+        <li>Open the <strong>Leaflet Overlay Builder</strong> and draw your lines, polygons, markers, text labels, etc.</li>
+        <li>Click <strong>Export</strong> in the builder to get the GeoJSON.</li>
+        <li>Click <strong>Import Overlay</strong> above, give the layer a name, and paste or upload the GeoJSON.</li>
+        <li>Users will see a <strong>Layers</strong> toggle panel on every map, letting them show or hide each layer.</li>
+      </ol>
+    </div>
+  </div>
+);
+
   const AdminVolunteers = () => (
     <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
       <div className="px-6 py-4 border-b flex items-center gap-3"><Users className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">Volunteers ({volunteers.length})</h2></div>
@@ -1320,8 +1556,10 @@ export default function App() {
         {adminTab === 'documents' && <AdminDocuments />}
         {adminTab === 'forum' && <AdminForum />}
         {adminTab === 'mailing' && <AdminMailing />}
+        {adminTab === 'overlays' && <AdminOverlays />}
       </div>
       {showEventModal && <EventFormModal />}
+      {showImportModal && <ImportOverlayModal />}
     </div>
   );
 
