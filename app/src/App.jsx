@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';                    // ★ added useMemo
 import {
   Users, Mail, Trash2, Edit2, Check, X, Droplets, Calendar, MapPin,
   HelpCircle, FileText, Leaf, MessageSquare, Download, ChevronDown,
   Home, Plus, User, PanelLeftClose, PanelLeft, ArrowLeft, Send, Upload,
   Eye, Flag, CheckCircle, XCircle, AlertTriangle, ThumbsUp, ThumbsDown,
-  ChevronRight, LogOut, Shield, Loader,  Layers     
+  ChevronRight, LogOut, Shield, Loader, Layers                           // ★ added Layers
 } from 'lucide-react';
 import { auth, db, storage } from './firebase';
 import {
@@ -25,6 +25,7 @@ import {
   sanitizeEventForm, LIMITS
 } from './utils/sanitize';
 import Map from './components/Map';
+import OverlayPanel from './components/OverlayPanel';                     // ★ new
 
 const faqs = [
   { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
@@ -37,6 +38,8 @@ const orgDocuments = [
   { name: 'Safety Guidelines', type: 'PDF', size: '89 KB' },
   { name: 'Plant ID Guide', type: 'PDF', size: '2.1 MB' },
 ];
+
+const DEV_ADMIN_OVERRIDE = true;
 
 export default function App() {
 
@@ -68,7 +71,15 @@ export default function App() {
   const [showRsvpModal, setShowRsvpModal] = useState(false);
   const [showEventModal, setShowEventModal] = useState(false);
   const [showNewPostModal, setShowNewPostModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);           // ★ new
   const [authMode, setAuthMode] = useState('signin');
+
+  // ── Overlay Import Form ───────────────────────────────────────────── // ★ new block
+  const [importJson, setImportJson] = useState('');
+  const [importName, setImportName] = useState('');
+  const [importDesc, setImportDesc] = useState('');
+  const [importColor, setImportColor] = useState('#3366ff');
+  const [importError, setImportError] = useState('');
 
   // ── Feedback State ────────────────────────────────────────────────────
   const [submitted, setSubmitted] = useState(false);
@@ -94,13 +105,8 @@ export default function App() {
   const [allUserDocs, setAllUserDocs] = useState([]);
   const [mailingList, setMailingList] = useState([]);
   const [rsvps, setRsvps] = useState([]);
-  // const [mapOverlays, setMapOverlays] = useState([]);
-  const [overlayGroups, setOverlayGroups] = useState([]);
-  const [showImportModal, setShowImportModal] = useState(false);
-  const [importForm, setImportForm] = useState({
-      name: '', description: '', color: '#ff4d6d', geojson: '', featureCount: 0
-  });
-  const [importError, setImportError] = useState('');
+  const [overlayGroups, setOverlayGroups] = useState([]);                  // ★ replaces mapOverlays
+  const [hiddenGroupIds, setHiddenGroupIds] = useState([]);                // ★ new
 
   // ── Firebase Auth Listener ────────────────────────────────────────────
   useEffect(() => {
@@ -110,18 +116,18 @@ export default function App() {
         if (snap.exists()) {
           const data = snap.data();
           setCurrentUser({ id: user.uid, name: data.name, email: user.email });
-          setIsAdmin(data.role === 'admin');
+          setIsAdmin(DEV_ADMIN_OVERRIDE || data.role === 'admin');
           setUserVotes(data.votes || {});
         } else {
           setCurrentUser({ id: user.uid, name: '', email: user.email });
-          setIsAdmin(false);
+          setIsAdmin(DEV_ADMIN_OVERRIDE);
           setUserVotes({});
         }
       } else {
         setCurrentUser(null);
-        setIsAdmin(false);
+        setIsAdmin(DEV_ADMIN_OVERRIDE);
         setUserVotes({});
-        setView('user');
+        if (!DEV_ADMIN_OVERRIDE) setView('user');
       }
       setAuthLoading(false);
     });
@@ -132,51 +138,70 @@ export default function App() {
   useEffect(() => {
     const unsubVolunteers = onSnapshot(
       query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
-      (snap) => setVolunteers(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setVolunteers(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     );
     const unsubEvents = onSnapshot(
       query(collection(db, 'events'), orderBy('date', 'asc')),
-      (snap) => setEvents(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setEvents(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     );
     const unsubForum = onSnapshot(
       query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
-      (snap) => setForumPosts(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setForumPosts(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     );
     const unsubDocs = onSnapshot(
       query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
-      (snap) => setAllUserDocs(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setAllUserDocs(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     );
     const unsubMailing = onSnapshot(
       collection(db, 'mailingList'),
-      (snap) => setMailingList(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setMailingList(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     );
     const unsubRsvps = onSnapshot(
       collection(db, 'rsvps'),
-      (snap) => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+      snap => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     );
-    // const unsubOverlays = onSnapshot(
-    //   query(collection(db, 'mapOverlays'), orderBy('createdAt', 'asc')),
-    //   (snap) => setMapOverlays(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+    // ★ overlay groups listener (replaces old mapOverlays)
+    // const unsubOverlayGroups = onSnapshot(
+    //   query(collection(db, 'overlayGroups'), orderBy('createdAt', 'asc')),
+    //   snap => setOverlayGroups(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     // );
-    const unsubOverlayGroups = onSnapshot(
-  query(collection(db, 'overlayGroups'), orderBy('order', 'asc')),
-  snap => setOverlayGroups(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-);
     return () => {
       unsubVolunteers(); unsubEvents(); unsubForum();
-      unsubDocs(); unsubMailing(); unsubRsvps(); unsubOverlayGroups();
+      unsubDocs(); unsubMailing(); unsubRsvps();
+      // unsubOverlayGroups();                                                // ★
     };
   }, []);
+
+   useEffect(() => {
+    try {
+      const saved = localStorage.getItem('overlayGroups');
+      if (saved) setOverlayGroups(JSON.parse(saved));
+    } catch (e) { console.warn('Failed to load overlays from localStorage', e); }
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem('overlayGroups', JSON.stringify(overlayGroups)); }
+    catch (e) { console.warn('Failed to save overlays to localStorage', e); }
+  }, [overlayGroups]);
 
   // ── Derived State ─────────────────────────────────────────────────────
   const userDocs = allUserDocs.filter(d => d.userId === currentUser?.id);
   const isRsvped = (eventId) =>
     rsvps.some(r => r.eventId === eventId && r.userId === currentUser?.id);
 
+  // ★ overlay visibility — groups NOT in hiddenGroupIds are visible
+  const effectiveVisibleIds = useMemo(
+    () => overlayGroups.filter(g => !hiddenGroupIds.includes(g.id)).map(g => g.id),
+    [overlayGroups, hiddenGroupIds]
+  );
+  const toggleOverlayGroup = (id) =>
+    setHiddenGroupIds(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    );
+
   // ── Auth Handlers ─────────────────────────────────────────────────────
   const handleCreateAccount = async (e) => {
-    e.preventDefault();
-    setAuthError('');
+    e.preventDefault(); setAuthError('');
     const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
     const cleanEmail = sanitizeEmail(authForm.email);
     if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
@@ -185,41 +210,20 @@ export default function App() {
     if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
     try {
       const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password);
-      await setDoc(doc(db, 'users', user.uid), {
-        name: cleanName,
-        email: cleanEmail,
-        joinDate: serverTimestamp(),
-        role: 'user',
-        votes: {}
-      });
-      setShowAuthModal(false);
-      setAuthForm({ name: '', email: '', password: '' });
-    } catch (err) {
-      setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim());
-    }
+      await setDoc(doc(db, 'users', user.uid), { name: cleanName, email: cleanEmail, joinDate: serverTimestamp(), role: 'user', votes: {} });
+      setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
+    } catch (err) { setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim()); }
   };
-
   const handleSignIn = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    try {
-      await signInWithEmailAndPassword(auth, authForm.email, authForm.password);
-      setShowAuthModal(false);
-      setAuthForm({ name: '', email: '', password: '' });
-    } catch {
-      setAuthError('Invalid email or password.');
-    }
+    e.preventDefault(); setAuthError('');
+    try { await signInWithEmailAndPassword(auth, authForm.email, authForm.password); setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' }); }
+    catch { setAuthError('Invalid email or password.'); }
   };
-
-  const handleSignOut = async () => {
-    await signOut(auth);
-    setPage('home');
-  };
+  const handleSignOut = async () => { await signOut(auth); setPage('home'); };
 
   // ── Volunteer Signup ──────────────────────────────────────────────────
   const handleSignup = async (e) => {
-    e.preventDefault();
-    setSignupError('');
+    e.preventDefault(); setSignupError('');
     const clean = sanitizeVolunteerForm(form);
     if (!clean.name) { setSignupError('Please enter a valid name.'); return; }
     if (!clean.email) { setSignupError('Please enter a valid email address.'); return; }
@@ -227,8 +231,7 @@ export default function App() {
     if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
     try {
       await addDoc(collection(db, 'volunteers'), { ...clean, joinDate: serverTimestamp() });
-      setForm({ name: '', email: '', phone: '' });
-      setSubmitted(true);
+      setForm({ name: '', email: '', phone: '' }); setSubmitted(true);
       setTimeout(() => setSubmitted(false), 3000);
     } catch (err) { console.error(err); }
   };
@@ -237,35 +240,24 @@ export default function App() {
   const handleMailingList = async (e) => {
     e.preventDefault();
     const cleanEmail = sanitizeEmail(mailForm);
-    if (!cleanEmail) return; // silently ignore malformed emails
+    if (!cleanEmail) return;
     const exists = mailingList.some(m => m.email.toLowerCase() === cleanEmail);
-    if (!exists) {
-      await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
-    }
-    setMailForm('');
-    setMailSubmitted(true);
+    if (!exists) await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
+    setMailForm(''); setMailSubmitted(true);
     setTimeout(() => setMailSubmitted(false), 3000);
   };
 
   // ── RSVP ──────────────────────────────────────────────────────────────
   const handleRsvpSubmit = async (e) => {
-    e.preventDefault();
-    setRsvpError('');
+    e.preventDefault(); setRsvpError('');
     const clean = sanitizeRsvpForm(rsvpForm);
     if (!clean.name) { setRsvpError('Please enter a valid name.'); return; }
     if (!clean.email) { setRsvpError('Please enter a valid email address.'); return; }
     const commentCheck = detectMalicious(clean.comments);
     if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
-    await addDoc(collection(db, 'rsvps'), {
-      eventId: rsvpForm.eventId,
-      ...clean,
-      userId: currentUser?.id || 'guest',
-      createdAt: serverTimestamp()
-    });
-    setShowRsvpModal(false);
-    setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
+    await addDoc(collection(db, 'rsvps'), { eventId: rsvpForm.eventId, ...clean, userId: currentUser?.id || 'guest', createdAt: serverTimestamp() });
+    setShowRsvpModal(false); setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
   };
-
   const toggleRsvp = (eventId) => {
     if (isRsvped(eventId)) {
       const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser?.id);
@@ -278,43 +270,19 @@ export default function App() {
 
   // ── File Upload ───────────────────────────────────────────────────────
   const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const file = e.target.files[0]; if (!file) return;
     if (!currentUser) { setShowAuthModal(true); return; }
-
     const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
-    if (!allowedTypes.includes(file.type)) {
-      setUploadError('Only PDF, JPG, and PNG files are allowed.');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setUploadError('File must be under 10 MB.');
-      return;
-    }
-    setUploadError('');
-    setUploadLoading(true);
+    if (!allowedTypes.includes(file.type)) { setUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
+    if (file.size > 10 * 1024 * 1024) { setUploadError('File must be under 10 MB.'); return; }
+    setUploadError(''); setUploadLoading(true);
     try {
       const storageRef = ref(storage, `documents/${currentUser.id}/${Date.now()}_${file.name}`);
       await uploadBytes(storageRef, file);
       const url = await getDownloadURL(storageRef);
-      await addDoc(collection(db, 'documents'), {
-        userId: currentUser.id,
-        userName: currentUser.name,
-        userEmail: currentUser.email,
-        name: file.name,
-        type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
-        size: `${(file.size / 1024).toFixed(0)} KB`,
-        uploadDate: serverTimestamp(),
-        status: 'pending',
-        storageUrl: url
-      });
-    } catch (err) {
-      setUploadError('Upload failed. Please try again.');
-      console.error(err);
-    } finally {
-      setUploadLoading(false);
-      e.target.value = '';
-    }
+      await addDoc(collection(db, 'documents'), { userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email, name: file.name, type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG', size: `${(file.size / 1024).toFixed(0)} KB`, uploadDate: serverTimestamp(), status: 'pending', storageUrl: url });
+    } catch (err) { setUploadError('Upload failed. Please try again.'); console.error(err); }
+    finally { setUploadLoading(false); e.target.value = ''; }
   };
 
   // ── Voting ────────────────────────────────────────────────────────────
@@ -322,11 +290,9 @@ export default function App() {
     if (!currentUser) { setShowAuthModal(true); return; }
     const key = `${postId}_${replyId || 'post'}_${type}`;
     const oppositeKey = `${postId}_${replyId || 'post'}_${type === 'up' ? 'down' : 'up'}`;
-    const hasVoted = userVotes[key];
-    const hasOpposite = userVotes[oppositeKey];
+    const hasVoted = userVotes[key]; const hasOpposite = userVotes[oppositeKey];
     const postRef = doc(db, 'forumPosts', postId);
     const post = forumPosts.find(p => p.id === postId);
-
     if (replyId) {
       const updatedReplies = (post.replies || []).map(r => {
         if (r.id !== replyId) return r;
@@ -338,12 +304,8 @@ export default function App() {
       await updateDoc(postRef, { replies: updatedReplies });
     } else {
       const delta = {};
-      if (hasVoted) {
-        delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
-      } else {
-        delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1);
-        if (hasOpposite) delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1);
-      }
+      if (hasVoted) delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
+      else { delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1); if (hasOpposite) delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1); }
       await updateDoc(postRef, delta);
     }
     const newVotes = { ...userVotes };
@@ -362,26 +324,12 @@ export default function App() {
     const { blocked, reason } = detectMalicious(cleanText);
     if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
     const post = forumPosts.find(p => p.id === postId);
-    const newReply = {
-      id: Date.now().toString(),
-      author: currentUser.name,
-      authorId: currentUser.id,
-      text: cleanText,
-      date: new Date().toLocaleDateString(),
-      flagged: false,
-      upvotes: 0,
-      downvotes: 0
-    };
-    await updateDoc(doc(db, 'forumPosts', postId), {
-      replies: [...(post.replies || []), newReply]
-    });
+    const newReply = { id: Date.now().toString(), author: currentUser.name, authorId: currentUser.id, text: cleanText, date: new Date().toLocaleDateString(), flagged: false, upvotes: 0, downvotes: 0 };
+    await updateDoc(doc(db, 'forumPosts', postId), { replies: [...(post.replies || []), newReply] });
     setReplyText('');
   };
-
   const handleNewPost = async (e) => {
-    e.preventDefault();
-    if (!currentUser) return;
-    setPostError('');
+    e.preventDefault(); if (!currentUser) return; setPostError('');
     const clean = sanitizePostForm(newPostForm);
     if (!clean.title) { setPostError('Please enter a valid title.'); return; }
     if (!clean.content) { setPostError('Please enter post content.'); return; }
@@ -389,31 +337,13 @@ export default function App() {
     if (titleCheck.blocked) { setPostError(`Post blocked: ${titleCheck.reason}`); return; }
     const contentCheck = detectMalicious(clean.content);
     if (contentCheck.blocked) { setPostError(`Post blocked: ${contentCheck.reason}`); return; }
-    await addDoc(collection(db, 'forumPosts'), {
-      author: currentUser.name,
-      authorId: currentUser.id,
-      title: clean.title,
-      content: clean.content,
-      date: new Date().toLocaleDateString(),
-      createdAt: serverTimestamp(),
-      flagged: false,
-      status: 'pending',
-      upvotes: 0,
-      downvotes: 0,
-      replies: []
-    });
-    setNewPostForm({ title: '', content: '' });
-    setShowNewPostModal(false);
+    await addDoc(collection(db, 'forumPosts'), { author: currentUser.name, authorId: currentUser.id, title: clean.title, content: clean.content, date: new Date().toLocaleDateString(), createdAt: serverTimestamp(), flagged: false, status: 'pending', upvotes: 0, downvotes: 0, replies: [] });
+    setNewPostForm({ title: '', content: '' }); setShowNewPostModal(false);
   };
-
-  const flagPost = async (postId) =>
-    await updateDoc(doc(db, 'forumPosts', postId), { flagged: true });
-
+  const flagPost = async (postId) => await updateDoc(doc(db, 'forumPosts', postId), { flagged: true });
   const flagReply = async (postId, replyId) => {
     const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), {
-      replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r)
-    });
+    await updateDoc(doc(db, 'forumPosts', postId), { replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r) });
   };
 
   // ── Admin Handlers ────────────────────────────────────────────────────
@@ -428,91 +358,124 @@ export default function App() {
   };
   const removeMail = async (item) => await deleteDoc(doc(db, 'mailingList', item.id));
 
-  const handleImportFile = (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const text = reader.result;
-    setImportForm(prev => {
-      let count = 0;
-      try { count = JSON.parse(text).features?.length || 0; } catch {}
-      return { ...prev, geojson: text, featureCount: count };
-    });
+  // ── Overlay Group Handlers ──────────────────────────────────────────── // ★ new block
+  // const handleImportOverlay = async (e) => {
+  //   e.preventDefault(); setImportError('');
+  //   if (!importName.trim()) { setImportError('Please enter a name.'); return; }
+  //   let geojson;
+  //   try { geojson = JSON.parse(importJson); }
+  //   catch { setImportError('Invalid JSON.'); return; }
+  //   if (geojson.type !== 'FeatureCollection') { setImportError('Expected a GeoJSON FeatureCollection.'); return; }
+  //   if (!geojson.features?.length) { setImportError('No features found.'); return; }
+  //   await addDoc(collection(db, 'overlayGroups'), {
+  //     name: importName.trim(),
+  //     description: importDesc.trim(),
+  //     color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
+  //     geojson,
+  //     createdAt: serverTimestamp(),
+  //     createdBy: currentUser?.id || 'admin',
+  //   });
+  //   setShowImportModal(false);
+  //   setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
+  // };
+  // const handleImportFile = (e) => {
+  //   const file = e.target.files?.[0]; if (!file) return;
+  //   const reader = new FileReader();
+  //   reader.onload = () => {
+  //     const text = String(reader.result || '');
+  //     setImportJson(text); setImportError('');
+  //     try {
+  //       const parsed = JSON.parse(text);
+  //       if (parsed.type === 'FeatureCollection') {
+  //         if (!importName.trim()) setImportName((parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60));
+  //         const s = parsed.features?.find(f => f.properties?.stroke)?.properties?.stroke;
+  //         if (s) setImportColor(s);
+  //       }
+  //     } catch {}
+  //   };
+  //   reader.readAsText(file); e.target.value = '';
+  // };
+  // const deleteOverlayGroup = async (id) => await deleteDoc(doc(db, 'overlayGroups', id));
+
+    // ── Overlay Group Handlers (local mode) ────────────────────────────── ★
+  const handleImportOverlay = (e) => {
+    e.preventDefault(); setImportError('');
+    if (!importName.trim()) { setImportError('Please enter a name.'); return; }
+    let geojson;
+    try { geojson = JSON.parse(importJson); }
+    catch { setImportError('Invalid JSON — paste the full export from the Overlay Builder.'); return; }
+    if (geojson.type !== 'FeatureCollection') { setImportError('Expected a GeoJSON FeatureCollection.'); return; }
+    if (!geojson.features?.length) { setImportError('No features found in this file.'); return; }
+    const newGroup = {
+      id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      name: importName.trim(),
+      description: importDesc.trim(),
+      color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
+      geojson,
+      createdAt: new Date().toISOString(),
+    };
+    setOverlayGroups(prev => [...prev, newGroup]);
+    setShowImportModal(false);
+    setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
   };
-  reader.readAsText(file);
-  e.target.value = '';
-};
 
-const handleImportOverlay = async (e) => {
-  e.preventDefault();
-  setImportError('');
-  let parsed;
-  try {
-    parsed = JSON.parse(importForm.geojson);
-    if (parsed.type !== 'FeatureCollection' || !Array.isArray(parsed.features))
-      throw new Error('Expected a GeoJSON FeatureCollection');
-  } catch (err) {
-    setImportError(err.message);
-    return;
-  }
-  if (!importForm.name.trim()) { setImportError('Please enter a layer name.'); return; }
+  const handleImportFile = (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      setImportJson(text); setImportError('');
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed.type === 'FeatureCollection') {
+          if (!importName.trim()) setImportName(
+            (parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60)
+          );
+          const s = parsed.features?.find(f => f.properties?.stroke)?.properties?.stroke;
+          if (s) setImportColor(s);
+        }
+      } catch {}
+    };
+    reader.readAsText(file); e.target.value = '';
+  };
 
-  // Auto-detect colour from first feature if not changed
-  let color = importForm.color;
-  if (color === '#ff4d6d') {
-    const fp = parsed.features[0]?.properties;
-    if (fp?.stroke) color = fp.stroke;
-    else if (fp?.fill) color = fp.fill;
-  }
+  const deleteOverlayGroup = (id) => {
+    setOverlayGroups(prev => prev.filter(g => g.id !== id));
+  };
 
-  const nextOrder = overlayGroups.length;
-  await addDoc(collection(db, 'overlayGroups'), {
-    name: importForm.name.trim(),
-    description: importForm.description.trim(),
-    color,
-    geojson: parsed,
-    order: nextOrder,
-    createdAt: serverTimestamp(),
-    createdBy: currentUser?.id || 'unknown',
-  });
-  setImportForm({ name: '', description: '', color: '#ff4d6d', geojson: '', featureCount: 0 });
-  setShowImportModal(false);
-};
-
-const deleteOverlayGroup = async (id) => await deleteDoc(doc(db, 'overlayGroups', id));
-
-const moveOverlayGroup = async (id, direction) => {
-  const idx = overlayGroups.findIndex(g => g.id === id);
-  const swapIdx = idx + direction;
-  if (swapIdx < 0 || swapIdx >= overlayGroups.length) return;
-  const a = overlayGroups[idx];
-  const b = overlayGroups[swapIdx];
-  await updateDoc(doc(db, 'overlayGroups', a.id), { order: b.order ?? swapIdx });
-  await updateDoc(doc(db, 'overlayGroups', b.id), { order: a.order ?? idx });
-};
+  // ★ Quick one-click file import (for user-view testing)
+  const handleQuickImport = (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const geojson = JSON.parse(reader.result);
+        if (geojson.type !== 'FeatureCollection' || !geojson.features?.length) return;
+        setOverlayGroups(prev => [...prev, {
+          id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          name: geojson.context?.summary
+            || file.name.replace(/\.(geo)?json$/i, '')
+            || 'Imported Overlay',
+          description: '',
+          color: geojson.features[0]?.properties?.stroke || '#3366ff',
+          geojson,
+          createdAt: new Date().toISOString(),
+        }]);
+      } catch (err) { console.error('Invalid GeoJSON file:', err); }
+    };
+    reader.readAsText(file); e.target.value = '';
+  };
 
   const openNewEvent = () => {
     setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
-    setEditingEventId(null);
-    setShowEventModal(true);
+    setEditingEventId(null); setShowEventModal(true);
   };
   const openEditEvent = (evt) => {
-    setEventForm({
-      title:       evt.title       || '',
-      date:        evt.date        || '',
-      time:        evt.time        || '',
-      location:    evt.location    || '',
-      lat:         evt.lat         ?? null,
-      lng:         evt.lng         ?? null,
-      description: evt.description || '',
-    });
-    setEditingEventId(evt.id);
-    setShowEventModal(true);
+    setEventForm({ title: evt.title || '', date: evt.date || '', time: evt.time || '', location: evt.location || '', lat: evt.lat ?? null, lng: evt.lng ?? null, description: evt.description || '' });
+    setEditingEventId(evt.id); setShowEventModal(true);
   };
   const saveEvent = async (e) => {
-    e.preventDefault();
-    setEventError('');
+    e.preventDefault(); setEventError('');
     const clean = sanitizeEventForm(eventForm);
     if (!clean.title) { setEventError('Please enter a valid title.'); return; }
     if (!clean.location) { setEventError('Please enter a valid location.'); return; }
@@ -520,11 +483,8 @@ const moveOverlayGroup = async (id, direction) => {
     if (titleCheck.blocked) { setEventError(`Invalid content: ${titleCheck.reason}`); return; }
     const descCheck = detectMalicious(clean.description);
     if (descCheck.blocked) { setEventError(`Invalid content: ${descCheck.reason}`); return; }
-    if (editingEventId) {
-      await updateDoc(doc(db, 'events', editingEventId), clean);
-    } else {
-      await addDoc(collection(db, 'events'), { ...clean, createdAt: serverTimestamp() });
-    }
+    if (editingEventId) await updateDoc(doc(db, 'events', editingEventId), clean);
+    else await addDoc(collection(db, 'events'), { ...clean, createdAt: serverTimestamp() });
     setShowEventModal(false);
   };
   const deleteEvent = async (id) => await deleteDoc(doc(db, 'events', id));
@@ -532,34 +492,21 @@ const moveOverlayGroup = async (id, direction) => {
   const approveDoc = async (id) => await updateDoc(doc(db, 'documents', id), { status: 'approved' });
   const rejectDoc = async (id) => await updateDoc(doc(db, 'documents', id), { status: 'rejected' });
   const deleteDocRecord = async (id) => await deleteDoc(doc(db, 'documents', id));
-
-  const approvePost = async (id) =>
-    await updateDoc(doc(db, 'forumPosts', id), { status: 'approved', flagged: false });
-  const deletePost = async (id) => {
-    await deleteDoc(doc(db, 'forumPosts', id));
-    setAdminViewThread(null);
-    setSelectedPost(null);
-  };
+  const approvePost = async (id) => await updateDoc(doc(db, 'forumPosts', id), { status: 'approved', flagged: false });
+  const deletePost = async (id) => { await deleteDoc(doc(db, 'forumPosts', id)); setAdminViewThread(null); setSelectedPost(null); };
   const deleteReply = async (postId, replyId) => {
     const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), {
-      replies: (post.replies || []).filter(r => r.id !== replyId)
-    });
+    await updateDoc(doc(db, 'forumPosts', postId), { replies: (post.replies || []).filter(r => r.id !== replyId) });
   };
   const unflagReply = async (postId, replyId) => {
     const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), {
-      replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: false } : r)
-    });
+    await updateDoc(doc(db, 'forumPosts', postId), { replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: false } : r) });
   };
-
   const getAllUserComments = (authorId) => {
     const comments = [];
     forumPosts.forEach(p => {
       if (p.authorId === authorId) comments.push({ type: 'post', ...p });
-      (p.replies || []).filter(r => r.authorId === authorId).forEach(r =>
-        comments.push({ type: 'reply', postId: p.id, postTitle: p.title, ...r })
-      );
+      (p.replies || []).filter(r => r.authorId === authorId).forEach(r => comments.push({ type: 'reply', postId: p.id, postTitle: p.title, ...r }));
     });
     return comments;
   };
@@ -576,10 +523,10 @@ const moveOverlayGroup = async (id, direction) => {
   const adminTabs = [
     { id: 'volunteers', icon: Users, label: 'Volunteers' },
     { id: 'events', icon: Calendar, label: 'Events' },
+    { id: 'overlays', icon: Layers, label: 'Overlays' },                  // ★ new
     { id: 'documents', icon: FileText, label: 'Documents' },
     { id: 'forum', icon: MessageSquare, label: 'Forum' },
     { id: 'mailing', icon: Mail, label: 'Mailing' },
-    { id: 'overlays', icon: Layers, label: 'Map Overlays' },
   ];
 
   // ── Shared Components ─────────────────────────────────────────────────
@@ -588,14 +535,10 @@ const moveOverlayGroup = async (id, direction) => {
     return (
       <div className="flex items-center gap-1 text-sm">
         <button onClick={(e) => { e.stopPropagation(); handleVote(postId, replyId, 'up'); }}
-          className={`p-1 rounded hover:bg-emerald-100 ${userVotes[`${postId}_${replyId || 'post'}_up`] ? 'text-emerald-600' : 'text-gray-400'}`}>
-          <ThumbsUp size={14} />
-        </button>
+          className={`p-1 rounded hover:bg-emerald-100 ${userVotes[`${postId}_${replyId || 'post'}_up`] ? 'text-emerald-600' : 'text-gray-400'}`}><ThumbsUp size={14} /></button>
         <span className={`min-w-6 text-center ${score > 0 ? 'text-emerald-600' : score < 0 ? 'text-red-500' : 'text-gray-400'}`}>{score}</span>
         <button onClick={(e) => { e.stopPropagation(); handleVote(postId, replyId, 'down'); }}
-          className={`p-1 rounded hover:bg-red-100 ${userVotes[`${postId}_${replyId || 'post'}_down`] ? 'text-red-500' : 'text-gray-400'}`}>
-          <ThumbsDown size={14} />
-        </button>
+          className={`p-1 rounded hover:bg-red-100 ${userVotes[`${postId}_${replyId || 'post'}_down`] ? 'text-red-500' : 'text-gray-400'}`}><ThumbsDown size={14} /></button>
       </div>
     );
   };
@@ -609,101 +552,16 @@ const moveOverlayGroup = async (id, direction) => {
           <button onClick={() => { setShowAuthModal(false); setAuthError(''); }} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">
-          {authMode === 'signup' && (
-            <input type="text" placeholder="Full Name" required value={authForm.name}
-              onChange={e => setAuthForm({ ...authForm, name: e.target.value })}
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          )}
-          <input type="email" placeholder="Email" required value={authForm.email}
-            onChange={e => setAuthForm({ ...authForm, email: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <input type="password" placeholder="Password" required minLength={6} value={authForm.password}
-            onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          {authMode === 'signup' && <input type="text" placeholder="Full Name" required value={authForm.name} onChange={e => setAuthForm({ ...authForm, name: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />}
+          <input type="email" placeholder="Email" required value={authForm.email} onChange={e => setAuthForm({ ...authForm, email: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <input type="password" placeholder="Password" required minLength={6} value={authForm.password} onChange={e => setAuthForm({ ...authForm, password: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           {authError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{authError}</p>}
-          <button type="submit" className="w-full bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">
-            {authMode === 'signin' ? 'Sign In' : 'Create Account'}
-          </button>
+          <button type="submit" className="w-full bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">{authMode === 'signin' ? 'Sign In' : 'Create Account'}</button>
         </form>
-        <button onClick={() => { setAuthMode(m => m === 'signin' ? 'signup' : 'signin'); setAuthError(''); }}
-          className="mt-4 text-sm text-teal-600 hover:text-teal-700 w-full text-center">
-          {authMode === 'signin' ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}
-        </button>
+        <button onClick={() => { setAuthMode(m => m === 'signin' ? 'signup' : 'signin'); setAuthError(''); }} className="mt-4 text-sm text-teal-600 hover:text-teal-700 w-full text-center">{authMode === 'signin' ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}</button>
       </div>
     </div>
   );
-
-  const ImportOverlayModal = () => showImportModal && (
-  <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
-    <div className="bg-white rounded-2xl p-8 max-w-2xl w-full shadow-2xl my-8">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-2xl font-bold text-gray-800">Import Map Overlay</h2>
-        <button onClick={() => { setShowImportModal(false); setImportError(''); }}
-          className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
-      </div>
-      <p className="text-sm text-gray-500 mb-4">
-        Paste or upload the GeoJSON exported from the Overlay Builder.
-      </p>
-      <form onSubmit={handleImportOverlay} className="space-y-4">
-        <input type="text" placeholder="Layer Name (e.g. Trail Routes)" required
-          value={importForm.name}
-          onChange={e => setImportForm({ ...importForm, name: e.target.value })}
-          className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-        <input type="text" placeholder="Description (optional)"
-          value={importForm.description}
-          onChange={e => setImportForm({ ...importForm, description: e.target.value })}
-          className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-        <div className="flex items-center gap-4">
-          <div>
-            <label className="block text-xs text-gray-500 mb-1">Swatch Color</label>
-            <input type="color" value={importForm.color}
-              onChange={e => setImportForm({ ...importForm, color: e.target.value })}
-              className="w-12 h-10 rounded-lg border border-gray-200 cursor-pointer p-0.5" />
-          </div>
-          <div className="flex-1">
-            <label className="flex items-center gap-2 px-4 py-2.5 bg-gray-100 hover:bg-gray-200
-              rounded-xl text-sm text-gray-600 cursor-pointer w-fit">
-              <Upload size={16} />Upload .geojson file
-              <input type="file" accept=".json,.geojson" className="hidden"
-                onChange={handleImportFile} />
-            </label>
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs text-gray-500 mb-1">GeoJSON Data</label>
-          <textarea placeholder='Paste exported GeoJSON here...' required
-            value={importForm.geojson}
-            onChange={e => {
-              const text = e.target.value;
-              let count = 0;
-              try { count = JSON.parse(text).features?.length || 0; } catch {}
-              setImportForm({ ...importForm, geojson: text, featureCount: count });
-            }}
-            rows={8}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500
-              outline-none font-mono text-xs leading-relaxed" />
-        </div>
-        {importForm.featureCount > 0 && (
-          <p className="text-sm text-emerald-600 bg-emerald-50 px-4 py-2 rounded-lg flex items-center gap-2">
-            <Check size={16} />{importForm.featureCount} feature{importForm.featureCount !== 1 && 's'} detected
-          </p>
-        )}
-        {importError && (
-          <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{importError}</p>
-        )}
-        <div className="flex gap-3">
-          <button type="button"
-            onClick={() => { setShowImportModal(false); setImportError(''); }}
-            className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
-          <button type="submit"
-            className="flex-1 bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">
-            Import Layer
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-);
 
   const RsvpModal = () => (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -713,15 +571,9 @@ const moveOverlayGroup = async (id, direction) => {
           <button onClick={() => setShowRsvpModal(false)} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         <form onSubmit={handleRsvpSubmit} className="space-y-4">
-          <input type="text" placeholder="Name" required value={rsvpForm.name}
-            onChange={e => setRsvpForm({ ...rsvpForm, name: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <input type="email" placeholder="Email" required value={rsvpForm.email}
-            onChange={e => setRsvpForm({ ...rsvpForm, email: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <textarea placeholder="Comments (optional)" maxLength={LIMITS.comment} value={rsvpForm.comments}
-            onChange={e => setRsvpForm({ ...rsvpForm, comments: e.target.value })}
-            rows={2} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <input type="text" placeholder="Name" required value={rsvpForm.name} onChange={e => setRsvpForm({ ...rsvpForm, name: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <input type="email" placeholder="Email" required value={rsvpForm.email} onChange={e => setRsvpForm({ ...rsvpForm, email: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <textarea placeholder="Comments (optional)" maxLength={LIMITS.comment} value={rsvpForm.comments} onChange={e => setRsvpForm({ ...rsvpForm, comments: e.target.value })} rows={2} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           {rsvpError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{rsvpError}</p>}
           <button type="submit" className="w-full bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">Confirm RSVP</button>
         </form>
@@ -738,12 +590,8 @@ const moveOverlayGroup = async (id, direction) => {
         </div>
         <p className="text-sm text-amber-600 bg-amber-50 px-4 py-2 rounded-lg mb-4">Posts are reviewed before appearing publicly.</p>
         <form onSubmit={handleNewPost} className="space-y-4">
-          <input type="text" placeholder="Title" required maxLength={100} value={newPostForm.title}
-            onChange={e => setNewPostForm({ ...newPostForm, title: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <textarea placeholder="What's on your mind?" required maxLength={1000} value={newPostForm.content}
-            onChange={e => setNewPostForm({ ...newPostForm, content: e.target.value })}
-            rows={5} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <input type="text" placeholder="Title" required maxLength={100} value={newPostForm.title} onChange={e => setNewPostForm({ ...newPostForm, title: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <textarea placeholder="What's on your mind?" required maxLength={1000} value={newPostForm.content} onChange={e => setNewPostForm({ ...newPostForm, content: e.target.value })} rows={5} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           {postError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{postError}</p>}
           <div className="flex gap-3">
             <button type="button" onClick={() => { setShowNewPostModal(false); setPostError(''); }} className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
@@ -754,6 +602,7 @@ const moveOverlayGroup = async (id, direction) => {
     </div>
   );
 
+  // ★ Event map modal — overlay panel added
   const EventMapModal = () => selectedEventMap && (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-2xl p-6 max-w-4xl w-full shadow-2xl">
@@ -765,29 +614,12 @@ const moveOverlayGroup = async (id, direction) => {
           <button onClick={() => setSelectedEventMap(null)} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         {selectedEventMap.lat ? (
-          <Map
-            center={[selectedEventMap.lat, selectedEventMap.lng]}
-            zoom={15}
-            height="400px"
-            markers={[{
-              lat: selectedEventMap.lat,
-              lng: selectedEventMap.lng,
-              label: selectedEventMap.title,
-              color: '#0f766e'
-            }]}
-            overlayGroups={overlayGroups}
-            />
-          // <Map
-          //   center={[selectedEventMap.lat, selectedEventMap.lng]}
-          //   zoom={15}
-          //   height="400px"
-          //   markers={[{ lat: selectedEventMap.lat, lng: selectedEventMap.lng, label: selectedEventMap.title, color: '#0f766e' }]}
-          //   overlays={mapOverlays}
-          //   isAdmin={isAdmin}
-          //   drawingTools={isAdmin}
-          //   onSaveOverlay={handleSaveOverlay}
-          //   onDeleteOverlay={handleDeleteOverlay}
-          // />
+          <div className="relative">
+            <Map center={[selectedEventMap.lat, selectedEventMap.lng]} zoom={15} height="400px"
+              markers={[{ lat: selectedEventMap.lat, lng: selectedEventMap.lng, label: selectedEventMap.title, color: '#0f766e' }]}
+              overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
+            <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
+          </div>
         ) : (
           <div className="flex items-center justify-center h-40 bg-gray-50 rounded-xl text-gray-400 text-sm">No location set for this event.</div>
         )}
@@ -803,33 +635,19 @@ const moveOverlayGroup = async (id, direction) => {
           <button onClick={() => setShowEventModal(false)} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         <form onSubmit={saveEvent} className="space-y-4">
-          <input type="text" placeholder="Title" required value={eventForm.title}
-            onChange={e => setEventForm({ ...eventForm, title: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <input type="text" placeholder="Title" required value={eventForm.title} onChange={e => setEventForm({ ...eventForm, title: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           <div className="grid grid-cols-2 gap-4">
-            <input type="date" required value={eventForm.date}
-              onChange={e => setEventForm({ ...eventForm, date: e.target.value })}
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-            <input type="text" placeholder="Time (e.g. 9:00 AM)" required value={eventForm.time}
-              onChange={e => setEventForm({ ...eventForm, time: e.target.value })}
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+            <input type="date" required value={eventForm.date} onChange={e => setEventForm({ ...eventForm, date: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+            <input type="text" placeholder="Time (e.g. 9:00 AM)" required value={eventForm.time} onChange={e => setEventForm({ ...eventForm, time: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           </div>
-          <input type="text" placeholder="Location" required value={eventForm.location}
-            onChange={e => setEventForm({ ...eventForm, location: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <textarea placeholder="Description" value={eventForm.description}
-            onChange={e => setEventForm({ ...eventForm, description: e.target.value })}
-            rows={2} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <input type="text" placeholder="Location" required value={eventForm.location} onChange={e => setEventForm({ ...eventForm, location: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <textarea placeholder="Description" value={eventForm.description} onChange={e => setEventForm({ ...eventForm, description: e.target.value })} rows={2} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           <div>
             <p className="text-xs text-gray-500 mb-1">Click the map to pin the event location</p>
-            <Map
-              center={eventForm.lat ? [eventForm.lat, eventForm.lng] : [30.244, -97.712]}
-              zoom={eventForm.lat ? 15 : 13}
-              height="200px"
-              pickMode={true}
-              onPick={(latlng) => setEventForm({ ...eventForm, lat: latlng.lat, lng: latlng.lng })}
+            <Map center={eventForm.lat ? [eventForm.lat, eventForm.lng] : [30.244, -97.712]} zoom={eventForm.lat ? 15 : 13} height="200px"
+              pickMode={true} onPick={(latlng) => setEventForm({ ...eventForm, lat: latlng.lat, lng: latlng.lng })}
               pickedLocation={eventForm.lat ? { lat: eventForm.lat, lng: eventForm.lng } : null}
-            />
+              overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
             {eventForm.lat && (
               <p className="text-xs text-teal-600 mt-1 flex items-center gap-2">
                 Pinned: {eventForm.lat.toFixed(5)}, {eventForm.lng.toFixed(5)}
@@ -847,7 +665,89 @@ const moveOverlayGroup = async (id, direction) => {
     </div>
   );
 
+  // ★ Import overlay modal — new
+  const ImportOverlayModal = () => {
+    let preview = null;
+    try {
+      const parsed = JSON.parse(importJson);
+      if (parsed?.type === 'FeatureCollection' && parsed.features) {
+        preview = {
+          count: parsed.features.length,
+          items: parsed.features.slice(0, 10).map(f => ({
+            type: f.properties?.type || f.geometry?.type || '?',
+            title: f.properties?.legendTitle || f.properties?.id || 'Unnamed',
+            stroke: f.properties?.stroke || '#999',
+          })),
+        };
+      }
+    } catch {}
+    return (
+      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+        <div className="bg-white rounded-2xl p-8 max-w-2xl w-full shadow-2xl my-8">
+          <div className="flex justify-between items-center mb-6">
+            <h2 className="text-2xl font-bold text-gray-800">Import GeoJSON Overlay</h2>
+            <button onClick={() => { setShowImportModal(false); setImportError(''); }} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+          </div>
+          <form onSubmit={handleImportOverlay} className="space-y-4">
+            <div className="grid grid-cols-4 gap-4">
+              <div className="col-span-3">
+                <label className="text-xs text-gray-500 mb-1 block">Group Name *</label>
+                <input type="text" required maxLength={60} value={importName} onChange={e => setImportName(e.target.value)}
+                  className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" placeholder="e.g. Trail System" />
+              </div>
+              <div>
+                <label className="text-xs text-gray-500 mb-1 block">Color</label>
+                <div className="flex items-center gap-2">
+                  <input type="color" value={importColor} onChange={e => setImportColor(e.target.value)} className="w-10 h-10 rounded-lg border border-gray-200 cursor-pointer" />
+                  <input type="text" value={importColor} onChange={e => setImportColor(e.target.value)} className="w-full px-2 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none text-xs font-mono" />
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Description</label>
+              <input type="text" maxLength={200} value={importDesc} onChange={e => setImportDesc(e.target.value)}
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" placeholder="Optional description" />
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs text-gray-500">GeoJSON Data *</label>
+                <label className="text-xs text-teal-600 hover:text-teal-700 cursor-pointer font-medium flex items-center gap-1">
+                  <Upload size={12} /> Upload .geojson
+                  <input type="file" accept=".json,.geojson" onChange={handleImportFile} className="hidden" />
+                </label>
+              </div>
+              <textarea value={importJson} onChange={e => setImportJson(e.target.value)} rows={8}
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none font-mono text-xs"
+                placeholder='Paste exported GeoJSON here or upload a file...' />
+            </div>
+            {preview && (
+              <div className="bg-emerald-50 rounded-xl p-4">
+                <p className="text-sm text-emerald-700 font-semibold">{preview.count} features detected</p>
+                <div className="mt-2 space-y-1">
+                  {preview.items.map((it, i) => (
+                    <div key={i} className="flex items-center gap-2 text-xs text-emerald-600">
+                      <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: it.stroke }} />
+                      <span className="flex-1 truncate">{it.title}</span>
+                      <span className="text-emerald-400">{it.type}</span>
+                    </div>
+                  ))}
+                  {preview.count > 10 && <p className="text-xs text-emerald-400 mt-1">and {preview.count - 10} more…</p>}
+                </div>
+              </div>
+            )}
+            {importError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{importError}</p>}
+            <div className="flex gap-3">
+              <button type="button" onClick={() => { setShowImportModal(false); setImportError(''); }} className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
+              <button type="submit" className="flex-1 bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">Import Overlay</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  };
+
   // ── Pages ─────────────────────────────────────────────────────────────
+  // ★ HomePage — map section updated with OverlayPanel
   const HomePage = () => (
     <div className="space-y-6">
       <div className="bg-gradient-to-r from-teal-600 via-cyan-600 to-emerald-600 text-white rounded-2xl p-8 text-center">
@@ -855,26 +755,29 @@ const moveOverlayGroup = async (id, direction) => {
         <h1 className="text-3xl font-bold mb-2">Creek & Watershed Clean-Up</h1>
         <p className="text-teal-100">Protecting our local waterways together</p>
       </div>
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+      {/* <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2"><MapPin className="text-teal-600" size={24} />Service Area</h2>
-        {/* {isAdmin && <p className="text-xs text-gray-400 mb-2">Admin: use the toolbar to draw trail routes, boundaries, and markers — changes save automatically.</p>} */}
-        {/* <Map
-          center={[30.244, -97.712]}
-          zoom={14}
-          height="350px"
-          overlays={mapOverlays}
-          drawingTools={true}
-          isAdmin={isAdmin}
-          onSaveOverlay={handleSaveOverlay}
-          onDeleteOverlay={handleDeleteOverlay}
-        /> */}
-        {isAdmin && (<p className="text-xs text-gray-400 mb-2">Manage overlay layers from the Admin → Map Overlays tab.</p>)}
-        <Map
-          center={[30.244, -97.712]}
-          zoom={14}
-          height="350px"
-          overlayGroups={overlayGroups}
-        />
+        <div className="relative">
+          <Map center={[30.244, -97.712]} zoom={14} height="350px"
+            overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
+          <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
+        </div>
+      </div> */}
+       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+            <MapPin className="text-teal-600" size={24} />Service Area
+          </h2>
+          <label className="flex items-center gap-2 px-3 py-1.5 bg-teal-500 text-white rounded-lg text-xs font-medium cursor-pointer hover:bg-teal-600 transition">
+            <Upload size={14} />Load Overlay
+            <input type="file" accept=".json,.geojson" onChange={handleQuickImport} className="hidden" />
+          </label>
+        </div>
+        <div className="relative">
+          <Map center={[30.244, -97.712]} zoom={14} height="350px"
+            overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
+          <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
+        </div>
       </div>
       <div className="grid md:grid-cols-2 gap-6">
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
@@ -930,7 +833,7 @@ const moveOverlayGroup = async (id, direction) => {
               <p className="text-gray-500 text-sm flex items-center gap-1"><MapPin size={12} />{evt.location} • {evt.time}</p>
               {evt.description && <p className="text-gray-400 text-sm mt-1">{evt.description}</p>}
             </div>
-            {evt.mapUrl && <button onClick={() => setSelectedEventMap(evt)} className="px-3 py-2 text-teal-600 hover:bg-teal-50 rounded-lg"><MapPin size={16} /></button>}
+            {evt.lat && <button onClick={() => setSelectedEventMap(evt)} className="px-3 py-2 text-teal-600 hover:bg-teal-50 rounded-lg"><MapPin size={16} /></button>}
             <button onClick={() => toggleRsvp(evt.id)} className={`px-4 py-2 rounded-lg text-sm font-medium ${isRsvped(evt.id) ? 'bg-emerald-500 text-white' : 'bg-teal-100 text-teal-700 hover:bg-teal-200'}`}>
               {isRsvped(evt.id) ? 'Going!' : 'RSVP'}
             </button>
@@ -952,9 +855,7 @@ const moveOverlayGroup = async (id, direction) => {
                 <span className="flex items-center gap-1"><User size={14} />{selectedPost.author}</span>
                 <span>{selectedPost.date}</span>
                 <VoteButtons postId={selectedPost.id} upvotes={selectedPost.upvotes} downvotes={selectedPost.downvotes} />
-                {currentUser && currentUser.id !== selectedPost.authorId && (
-                  <button onClick={() => flagPost(selectedPost.id)} className="text-xs text-gray-400 hover:text-red-500 flex items-center gap-1"><Flag size={12} />Flag</button>
-                )}
+                {currentUser && currentUser.id !== selectedPost.authorId && <button onClick={() => flagPost(selectedPost.id)} className="text-xs text-gray-400 hover:text-red-500 flex items-center gap-1"><Flag size={12} />Flag</button>}
               </div>
             </div>
             <p className="text-gray-700 mb-6">{selectedPost.content}</p>
@@ -964,15 +865,10 @@ const moveOverlayGroup = async (id, direction) => {
                 <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={18} /></div>
                 <div className="flex-1 bg-gray-50 rounded-xl p-4">
                   <div className="flex items-center justify-between mb-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-gray-800">{r.author}</span>
-                      <span className="text-xs text-gray-400">{r.date}</span>
-                    </div>
+                    <div className="flex items-center gap-2"><span className="font-medium text-gray-800">{r.author}</span><span className="text-xs text-gray-400">{r.date}</span></div>
                     <div className="flex items-center gap-2">
                       <VoteButtons postId={selectedPost.id} replyId={r.id} upvotes={r.upvotes} downvotes={r.downvotes} />
-                      {currentUser && currentUser.id !== r.authorId && (
-                        <button onClick={() => flagReply(selectedPost.id, r.id)} className="text-xs text-gray-400 hover:text-red-500"><Flag size={12} /></button>
-                      )}
+                      {currentUser && currentUser.id !== r.authorId && <button onClick={() => flagReply(selectedPost.id, r.id)} className="text-xs text-gray-400 hover:text-red-500"><Flag size={12} /></button>}
                     </div>
                   </div>
                   <p className="text-gray-600">{r.text}</p>
@@ -985,11 +881,11 @@ const moveOverlayGroup = async (id, direction) => {
                 <div className="flex-1 flex flex-col gap-2">
                   {postError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{postError}</p>}
                   <div className="flex gap-2">
-                  <input type="text" placeholder="Write a reply..." maxLength={LIMITS.replyText} value={replyText}
-                    onChange={e => { setPostError(''); setReplyText(e.target.value); }}
-                    onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleReply(selectedPost.id)}
-                    className="flex-1 px-4 py-2 border rounded-xl focus:border-teal-500 outline-none" />
-                  <button onClick={() => handleReply(selectedPost.id)} className="px-4 py-2 bg-teal-500 text-white rounded-xl hover:bg-teal-600"><Send size={18} /></button>
+                    <input type="text" placeholder="Write a reply..." maxLength={LIMITS.replyText} value={replyText}
+                      onChange={e => { setPostError(''); setReplyText(e.target.value); }}
+                      onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleReply(selectedPost.id)}
+                      className="flex-1 px-4 py-2 border rounded-xl focus:border-teal-500 outline-none" />
+                    <button onClick={() => handleReply(selectedPost.id)} className="px-4 py-2 bg-teal-500 text-white rounded-xl hover:bg-teal-600"><Send size={18} /></button>
                   </div>
                 </div>
               </div>
@@ -1007,12 +903,8 @@ const moveOverlayGroup = async (id, direction) => {
               : <div className="space-y-3">{approved.map(p => (
                 <div key={p.id} onClick={() => setSelectedPost(p)} className="p-4 border border-gray-100 rounded-xl hover:border-teal-200 hover:bg-teal-50/30 cursor-pointer">
                   <div className="flex justify-between items-start">
-                    <div>
-                      <h3 className="font-semibold text-gray-800 mb-1">{p.title}</h3>
-                      <div className="flex items-center gap-4 text-sm text-gray-500">
-                        <span className="flex items-center gap-1"><User size={14} />{p.author}</span>
-                        <span>{(p.replies || []).length} replies</span>
-                      </div>
+                    <div><h3 className="font-semibold text-gray-800 mb-1">{p.title}</h3>
+                      <div className="flex items-center gap-4 text-sm text-gray-500"><span className="flex items-center gap-1"><User size={14} />{p.author}</span><span>{(p.replies || []).length} replies</span></div>
                     </div>
                     <VoteButtons postId={p.id} upvotes={p.upvotes} downvotes={p.downvotes} />
                   </div>
@@ -1030,11 +922,7 @@ const moveOverlayGroup = async (id, direction) => {
         <h2 className="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-2"><FileText className="text-teal-600" />Documents</h2>
         <div className="space-y-3">{orgDocuments.map((d, i) => (
           <div key={i} className="flex items-center justify-between p-4 border border-gray-100 rounded-xl hover:border-teal-200">
-            <div className="flex items-center gap-3">
-              <span className="bg-red-100 text-red-600 px-2 py-1 rounded text-xs">{d.type}</span>
-              <span className="font-medium text-gray-700">{d.name}</span>
-              <span className="text-gray-400 text-sm">{d.size}</span>
-            </div>
+            <div className="flex items-center gap-3"><span className="bg-red-100 text-red-600 px-2 py-1 rounded text-xs">{d.type}</span><span className="font-medium text-gray-700">{d.name}</span><span className="text-gray-400 text-sm">{d.size}</span></div>
             <button className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={18} /></button>
           </div>
         ))}</div>
@@ -1052,11 +940,7 @@ const moveOverlayGroup = async (id, direction) => {
         {userDocs.length > 0
           ? <div className="space-y-3">{userDocs.map((d, i) => (
             <div key={i} className="flex items-center justify-between p-4 border border-emerald-100 bg-emerald-50/30 rounded-xl">
-              <div className="flex items-center gap-3">
-                <span className="bg-emerald-100 text-emerald-600 px-2 py-1 rounded text-xs">{d.type}</span>
-                <span className="text-gray-700">{d.name}</span>
-                <span className={`px-2 py-0.5 rounded text-xs ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : d.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>{d.status}</span>
-              </div>
+              <div className="flex items-center gap-3"><span className="bg-emerald-100 text-emerald-600 px-2 py-1 rounded text-xs">{d.type}</span><span className="text-gray-700">{d.name}</span><span className={`px-2 py-0.5 rounded text-xs ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : d.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>{d.status}</span></div>
               {d.storageUrl && <a href={d.storageUrl} target="_blank" rel="noreferrer" className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16} /></a>}
             </div>
           ))}</div>
@@ -1074,11 +958,8 @@ const moveOverlayGroup = async (id, direction) => {
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
           <div className="flex items-center gap-4 mb-6">
             <div className="w-16 h-16 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={32} /></div>
-            <div>
-              <h2 className="text-2xl font-bold text-gray-800">{currentUser.name}</h2>
-              <p className="text-gray-500">{currentUser.email}</p>
-              {isAdmin && <span className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full mt-1"><Shield size={10} />Admin</span>}
-            </div>
+            <div><h2 className="text-2xl font-bold text-gray-800">{currentUser.name}</h2><p className="text-gray-500">{currentUser.email}</p>
+              {isAdmin && <span className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full mt-1"><Shield size={10} />Admin</span>}</div>
             <button onClick={handleSignOut} className="ml-auto flex items-center gap-2 px-4 py-2 text-gray-500 hover:bg-gray-100 rounded-xl text-sm"><LogOut size={16} />Sign Out</button>
           </div>
           <div className="grid grid-cols-3 gap-4 text-center">
@@ -1089,8 +970,7 @@ const moveOverlayGroup = async (id, direction) => {
         </div>
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
           <h3 className="text-xl font-bold text-gray-800 mb-4">My Comments</h3>
-          {myComments.length === 0
-            ? <p className="text-gray-400 text-center py-8">No comments yet</p>
+          {myComments.length === 0 ? <p className="text-gray-400 text-center py-8">No comments yet</p>
             : <div className="space-y-3">{myComments.map((c, i) => (
               <div key={i} className="p-4 border border-gray-100 rounded-xl">
                 <div className="flex items-center gap-2 text-sm text-gray-500 mb-2">
@@ -1155,126 +1035,37 @@ const moveOverlayGroup = async (id, direction) => {
   );
 
   // ── Admin Pages ───────────────────────────────────────────────────────
-  const AdminOverlays = () => (
-  <div className="space-y-6">
-    <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-      <div className="px-6 py-4 border-b flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Layers className="text-teal-600" />
-          <h2 className="text-xl font-bold text-gray-800">
-            Map Overlay Layers ({overlayGroups.length})
-          </h2>
-        </div>
-        <button onClick={() => {
-          setImportForm({ name: '', description: '', color: '#ff4d6d', geojson: '', featureCount: 0 });
-          setImportError('');
-          setShowImportModal(true);
-        }}
-          className="flex items-center gap-2 px-4 py-2 bg-teal-500 text-white rounded-lg text-sm
-            hover:bg-teal-600">
-          <Plus size={18} />Import Overlay
-        </button>
-      </div>
-
-      {overlayGroups.length === 0
-        ? <p className="text-gray-400 text-center py-12">
-            No overlay layers yet. Use the Overlay Builder to create GeoJSON, then import it here.
-          </p>
-        : <div className="p-4 space-y-3">{overlayGroups.map((g, idx) => {
-            const featureCount = g.geojson?.features?.length || 0;
-            const types = [...new Set((g.geojson?.features || []).map(f => f.properties?.type || f.geometry?.type))];
-            return (
-              <div key={g.id}
-                className="border border-gray-100 rounded-xl p-4 hover:border-teal-200 flex items-start gap-4">
-                <div className="w-5 h-5 rounded mt-0.5 border-2 border-white flex-shrink-0"
-                  style={{ background: g.color || '#3388ff', boxShadow: `0 0 0 1px ${g.color || '#3388ff'}40` }} />
-                <div className="flex-1 min-w-0">
-                  <h3 className="font-semibold text-gray-800">{g.name}</h3>
-                  {g.description && <p className="text-gray-500 text-sm">{g.description}</p>}
-                  <div className="flex flex-wrap gap-2 mt-1.5">
-                    <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded">
-                      {featureCount} feature{featureCount !== 1 && 's'}
-                    </span>
-                    {types.map((t, i) => (
-                      <span key={i} className="text-xs bg-teal-50 text-teal-600 px-2 py-0.5 rounded">
-                        {t}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button onClick={() => moveOverlayGroup(g.id, -1)}
-                    disabled={idx === 0}
-                    className="text-gray-400 hover:bg-gray-100 p-2 rounded-lg disabled:opacity-30">
-                    <ChevronDown size={16} className="rotate-180" />
-                  </button>
-                  <button onClick={() => moveOverlayGroup(g.id, 1)}
-                    disabled={idx === overlayGroups.length - 1}
-                    className="text-gray-400 hover:bg-gray-100 p-2 rounded-lg disabled:opacity-30">
-                    <ChevronDown size={16} />
-                  </button>
-                  <button onClick={() => deleteOverlayGroup(g.id)}
-                    className="text-red-500 hover:bg-red-50 p-2 rounded-lg">
-                    <Trash2 size={18} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}</div>}
-    </div>
-
-    {/* workflow help box */}
-    <div className="bg-white rounded-2xl shadow-lg p-6">
-      <h3 className="font-bold text-gray-800 mb-3 flex items-center gap-2">
-        <HelpCircle className="text-teal-600" size={20} />Workflow
-      </h3>
-      <ol className="list-decimal list-inside space-y-2 text-sm text-gray-600">
-        <li>Open the <strong>Leaflet Overlay Builder</strong> and draw your lines, polygons, markers, text labels, etc.</li>
-        <li>Click <strong>Export</strong> in the builder to get the GeoJSON.</li>
-        <li>Click <strong>Import Overlay</strong> above, give the layer a name, and paste or upload the GeoJSON.</li>
-        <li>Users will see a <strong>Layers</strong> toggle panel on every map, letting them show or hide each layer.</li>
-      </ol>
-    </div>
-  </div>
-);
-
   const AdminVolunteers = () => (
     <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
       <div className="px-6 py-4 border-b flex items-center gap-3"><Users className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">Volunteers ({volunteers.length})</h2></div>
       <div className="overflow-x-auto">
         <table className="w-full">
-          <thead className="bg-gray-50 text-gray-600 text-sm">
-            <tr><th className="px-6 py-3 text-left">Name</th><th className="px-6 py-3 text-left">Email</th><th className="px-6 py-3 text-left">Phone</th><th className="px-6 py-3 text-left">Joined</th><th className="px-6 py-3 text-right">Actions</th></tr>
-          </thead>
+          <thead className="bg-gray-50 text-gray-600 text-sm"><tr><th className="px-6 py-3 text-left">Name</th><th className="px-6 py-3 text-left">Email</th><th className="px-6 py-3 text-left">Phone</th><th className="px-6 py-3 text-left">Joined</th><th className="px-6 py-3 text-right">Actions</th></tr></thead>
           <tbody className="divide-y">{volunteers.map(u => (
             <tr key={u.id} className="hover:bg-gray-50">
-              {editingId === u.id ? (
-                <>
-                  <td className="px-6 py-3"><input value={editForm.name || ''} onChange={e => setEditForm({ ...editForm, name: e.target.value })} className="border rounded px-2 py-1 w-full" /></td>
-                  <td className="px-6 py-3"><input value={editForm.email || ''} onChange={e => setEditForm({ ...editForm, email: e.target.value })} className="border rounded px-2 py-1 w-full" /></td>
-                  <td className="px-6 py-3"><input value={editForm.phone || ''} onChange={e => setEditForm({ ...editForm, phone: e.target.value })} className="border rounded px-2 py-1 w-full" /></td>
-                  <td className="px-6 py-3 text-gray-500 text-sm">{u.joinDate?.toDate?.()?.toLocaleDateString() || '—'}</td>
-                  <td className="px-6 py-3 text-right space-x-2">
-                    <button onClick={saveEdit} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><Check size={18} /></button>
-                    <button onClick={() => setEditingId(null)} className="text-gray-400 hover:bg-gray-100 p-2 rounded-lg"><X size={18} /></button>
-                  </td>
-                </>
-              ) : (
-                <>
-                  <td className="px-6 py-3 font-medium text-gray-800">{u.name}</td>
-                  <td className="px-6 py-3 text-gray-600">{u.email}</td>
-                  <td className="px-6 py-3 text-gray-600">{u.phone || '—'}</td>
-                  <td className="px-6 py-3 text-gray-500 text-sm">{u.joinDate?.toDate?.()?.toLocaleDateString() || '—'}</td>
-                  <td className="px-6 py-3 text-right space-x-2">
-                    <button onClick={() => startEdit(u)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Edit2 size={18} /></button>
-                    <button onClick={() => deleteVolunteer(u.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
-                  </td>
-                </>
-              )}
+              {editingId === u.id ? (<>
+                <td className="px-6 py-3"><input value={editForm.name||''} onChange={e=>setEditForm({...editForm,name:e.target.value})} className="border rounded px-2 py-1 w-full"/></td>
+                <td className="px-6 py-3"><input value={editForm.email||''} onChange={e=>setEditForm({...editForm,email:e.target.value})} className="border rounded px-2 py-1 w-full"/></td>
+                <td className="px-6 py-3"><input value={editForm.phone||''} onChange={e=>setEditForm({...editForm,phone:e.target.value})} className="border rounded px-2 py-1 w-full"/></td>
+                <td className="px-6 py-3 text-gray-500 text-sm">{u.joinDate?.toDate?.()?.toLocaleDateString()||'—'}</td>
+                <td className="px-6 py-3 text-right space-x-2">
+                  <button onClick={saveEdit} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><Check size={18}/></button>
+                  <button onClick={()=>setEditingId(null)} className="text-gray-400 hover:bg-gray-100 p-2 rounded-lg"><X size={18}/></button>
+                </td>
+              </>) : (<>
+                <td className="px-6 py-3 font-medium text-gray-800">{u.name}</td>
+                <td className="px-6 py-3 text-gray-600">{u.email}</td>
+                <td className="px-6 py-3 text-gray-600">{u.phone||'—'}</td>
+                <td className="px-6 py-3 text-gray-500 text-sm">{u.joinDate?.toDate?.()?.toLocaleDateString()||'—'}</td>
+                <td className="px-6 py-3 text-right space-x-2">
+                  <button onClick={()=>startEdit(u)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Edit2 size={18}/></button>
+                  <button onClick={()=>deleteVolunteer(u.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18}/></button>
+                </td>
+              </>)}
             </tr>
           ))}</tbody>
         </table>
-        {volunteers.length === 0 && <p className="text-gray-400 text-center py-12">No volunteers yet.</p>}
+        {volunteers.length===0 && <p className="text-gray-400 text-center py-12">No volunteers yet.</p>}
       </div>
     </div>
   );
@@ -1285,27 +1076,89 @@ const moveOverlayGroup = async (id, direction) => {
         <div className="flex items-center gap-3"><Calendar className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">Events</h2></div>
         <button onClick={openNewEvent} className="flex items-center gap-2 px-4 py-2 bg-teal-500 text-white rounded-lg text-sm hover:bg-teal-600"><Plus size={18} />New Event</button>
       </div>
-      <div className="p-6 space-y-4">{events.map(e => (
+      <div className="p-6 space-y-4">{events.map(e=>(
         <div key={e.id} className="border rounded-xl p-4 hover:border-teal-200 flex items-start justify-between">
           <div className="flex gap-4">
             <div className="bg-gradient-to-br from-teal-500 to-cyan-500 text-white rounded-xl p-3 text-center min-w-14">
-              <div className="text-xs">{new Date(e.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short' })}</div>
-              <div className="text-xl font-bold">{new Date(e.date + 'T12:00:00').getDate()}</div>
+              <div className="text-xs">{new Date(e.date+'T12:00:00').toLocaleDateString('en-US',{month:'short'})}</div>
+              <div className="text-xl font-bold">{new Date(e.date+'T12:00:00').getDate()}</div>
             </div>
-            <div>
-              <h3 className="font-semibold text-gray-800">{e.title}</h3>
-              <p className="text-gray-500 text-sm">{e.location} • {e.time}</p>
-              {e.description && <p className="text-gray-400 text-sm">{e.description}</p>}
-              {e.mapUrl && <span className="text-teal-600 text-xs flex items-center gap-1 mt-1"><Check size={12} />Map set</span>}
-            </div>
+            <div><h3 className="font-semibold text-gray-800">{e.title}</h3><p className="text-gray-500 text-sm">{e.location} • {e.time}</p>{e.description&&<p className="text-gray-400 text-sm">{e.description}</p>}</div>
           </div>
           <div className="flex gap-2">
-            <button onClick={() => openEditEvent(e)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Edit2 size={18} /></button>
-            <button onClick={() => deleteEvent(e.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
+            <button onClick={()=>openEditEvent(e)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Edit2 size={18}/></button>
+            <button onClick={()=>deleteEvent(e.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18}/></button>
           </div>
         </div>
       ))}
-      {events.length === 0 && <p className="text-gray-400 text-center py-8">No events yet.</p>}
+      {events.length===0 && <p className="text-gray-400 text-center py-8">No events yet.</p>}
+      </div>
+    </div>
+  );
+
+  // ★ Admin Overlays — new section
+  const AdminOverlays = () => (
+    <div className="space-y-6">
+      <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
+        <div className="px-6 py-4 border-b flex items-center justify-between">
+          <div className="flex items-center gap-3"><Layers className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">Map Overlays ({overlayGroups.length})</h2></div>
+          <button onClick={() => setShowImportModal(true)} className="flex items-center gap-2 px-4 py-2 bg-teal-500 text-white rounded-lg text-sm hover:bg-teal-600"><Upload size={18} />Import GeoJSON</button>
+        </div>
+        <div className="px-6 py-3 bg-slate-50 border-b text-sm text-gray-500">
+          Use the <strong>Overlay Builder</strong> to design map overlays, export as GeoJSON, then import here. Users can toggle overlay groups on and off from the map.
+        </div>
+
+        {/* Preview map */}
+        {overlayGroups.length > 0 && (
+          <div className="px-6 pt-4">
+            <div className="relative">
+              <Map center={[30.244, -97.712]} zoom={14} height="250px"
+                overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
+              <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
+            </div>
+          </div>
+        )}
+
+        <div className="p-6 space-y-4">
+          {overlayGroups.map(g => {
+            const legendItems = g.geojson?.context?.legend?.items || [];
+            return (
+              <div key={g.id} className="border rounded-xl p-4 hover:border-teal-200">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-3">
+                    <span className="w-5 h-5 rounded-md border border-white shadow-sm" style={{ backgroundColor: g.color || '#3366ff' }} />
+                    <div>
+                      <h3 className="font-semibold text-gray-800">{g.name}</h3>
+                      {g.description && <p className="text-gray-500 text-sm">{g.description}</p>}
+                      <p className="text-gray-400 text-xs mt-1">
+                        {g.geojson?.features?.length || 0} features • Added {g.createdAt?.toDate?.()?.toLocaleDateString() || '—'}
+                      </p>
+                    </div>
+                  </div>
+                  <button onClick={() => deleteOverlayGroup(g.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
+                </div>
+                {legendItems.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+                    {legendItems.map((it, i) => (
+                      <div key={i} className="flex items-center gap-1.5 text-xs text-gray-500">
+                        <span className="w-3.5 h-2 rounded-sm"
+                          style={{ backgroundColor: it.fill || 'transparent', border: `1.5px solid ${it.stroke || '#999'}` }} />
+                        {it.title}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {overlayGroups.length === 0 && (
+            <div className="text-center py-12 border-2 border-dashed rounded-xl">
+              <Layers size={40} className="mx-auto text-gray-300 mb-3" />
+              <p className="text-gray-400">No overlay groups yet.</p>
+              <p className="text-gray-400 text-sm mt-1">Import GeoJSON from the Overlay Builder to get started.</p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1317,38 +1170,26 @@ const moveOverlayGroup = async (id, direction) => {
         {pending.length > 0 && (
           <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
             <div className="px-6 py-4 border-b bg-orange-50 flex items-center gap-3"><AlertTriangle className="text-orange-500" /><h2 className="text-xl font-bold text-orange-800">Pending Review ({pending.length})</h2></div>
-            <div className="p-4 space-y-3">{pending.map(d => (
+            <div className="p-4 space-y-3">{pending.map(d=>(
               <div key={d.id} className="flex items-center justify-between p-4 border border-orange-200 bg-orange-50/50 rounded-xl">
-                <div className="flex items-center gap-4">
-                  <div><p className="font-medium text-gray-800">{d.userName}</p><p className="text-gray-500 text-sm">{d.userEmail}</p></div>
-                  <div className="flex items-center gap-2"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">{d.type}</span><span className="text-gray-700">{d.name}</span></div>
-                </div>
-                <div className="flex gap-2">
-                  {d.storageUrl && <a href={d.storageUrl} target="_blank" rel="noreferrer" className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></a>}
-                  <button onClick={() => approveDoc(d.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>
-                  <button onClick={() => rejectDoc(d.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><XCircle size={18} /></button>
-                </div>
+                <div className="flex items-center gap-4"><div><p className="font-medium text-gray-800">{d.userName}</p><p className="text-gray-500 text-sm">{d.userEmail}</p></div><div className="flex items-center gap-2"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">{d.type}</span><span className="text-gray-700">{d.name}</span></div></div>
+                <div className="flex gap-2">{d.storageUrl&&<a href={d.storageUrl} target="_blank" rel="noreferrer" className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18}/></a>}<button onClick={()=>approveDoc(d.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18}/></button><button onClick={()=>rejectDoc(d.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><XCircle size={18}/></button></div>
               </div>
             ))}</div>
           </div>
         )}
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
           <div className="px-6 py-4 border-b flex items-center gap-3"><FileText className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">All Uploads ({allUserDocs.length})</h2></div>
-          <table className="w-full">
-            <thead className="bg-gray-50 text-gray-600 text-sm"><tr><th className="px-6 py-3 text-left">User</th><th className="px-6 py-3 text-left">Document</th><th className="px-6 py-3 text-left">Status</th><th className="px-6 py-3 text-right">Actions</th></tr></thead>
-            <tbody className="divide-y">{allUserDocs.map(d => (
-              <tr key={d.id} className="hover:bg-gray-50">
-                <td className="px-6 py-3"><p className="font-medium">{d.userName}</p><p className="text-gray-500 text-sm">{d.userEmail}</p></td>
-                <td className="px-6 py-3"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs mr-2">{d.type}</span>{d.name}</td>
-                <td className="px-6 py-3"><span className={`px-2 py-1 rounded-full text-xs ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : d.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>{d.status}</span></td>
-                <td className="px-6 py-3 text-right space-x-1">
-                  {d.storageUrl && <a href={d.storageUrl} target="_blank" rel="noreferrer" className="inline-flex text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16} /></a>}
-                  <button onClick={() => deleteDocRecord(d.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={16} /></button>
-                </td>
-              </tr>
-            ))}</tbody>
-          </table>
-          {allUserDocs.length === 0 && <p className="text-gray-400 text-center py-8">No uploads yet.</p>}
+          <table className="w-full"><thead className="bg-gray-50 text-gray-600 text-sm"><tr><th className="px-6 py-3 text-left">User</th><th className="px-6 py-3 text-left">Document</th><th className="px-6 py-3 text-left">Status</th><th className="px-6 py-3 text-right">Actions</th></tr></thead>
+          <tbody className="divide-y">{allUserDocs.map(d=>(
+            <tr key={d.id} className="hover:bg-gray-50">
+              <td className="px-6 py-3"><p className="font-medium">{d.userName}</p><p className="text-gray-500 text-sm">{d.userEmail}</p></td>
+              <td className="px-6 py-3"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs mr-2">{d.type}</span>{d.name}</td>
+              <td className="px-6 py-3"><span className={`px-2 py-1 rounded-full text-xs ${d.status==='approved'?'bg-emerald-100 text-emerald-700':d.status==='rejected'?'bg-red-100 text-red-700':'bg-orange-100 text-orange-700'}`}>{d.status}</span></td>
+              <td className="px-6 py-3 text-right space-x-1">{d.storageUrl&&<a href={d.storageUrl} target="_blank" rel="noreferrer" className="inline-flex text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16}/></a>}<button onClick={()=>deleteDocRecord(d.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={16}/></button></td>
+            </tr>
+          ))}</tbody></table>
+          {allUserDocs.length===0 && <p className="text-gray-400 text-center py-8">No uploads yet.</p>}
         </div>
       </div>
     );
@@ -1356,84 +1197,51 @@ const moveOverlayGroup = async (id, direction) => {
 
   const AdminForum = () => {
     const flaggedPosts = forumPosts.filter(p => p.flagged || p.status === 'pending');
-    const flaggedReplies = forumPosts.flatMap(p =>
-      (p.replies || []).filter(r => r.flagged).map(r => ({ ...r, postId: p.id, postTitle: p.title }))
-    );
-    const allAuthors = [...new Map(
-      forumPosts.flatMap(p => [
-        { id: p.authorId, name: p.author },
-        ...(p.replies || []).map(r => ({ id: r.authorId, name: r.author }))
-      ]).map(a => [a.id, a])
-    ).values()];
+    const flaggedReplies = forumPosts.flatMap(p => (p.replies || []).filter(r => r.flagged).map(r => ({ ...r, postId: p.id, postTitle: p.title })));
+    const allAuthors = [...new Map(forumPosts.flatMap(p => [{ id: p.authorId, name: p.author }, ...(p.replies || []).map(r => ({ id: r.authorId, name: r.author }))]).map(a => [a.id, a])).values()];
 
     if (adminViewUser) {
       const userComments = getAllUserComments(adminViewUser.id);
       return (
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
           <div className="px-6 py-4 border-b flex items-center gap-3">
-            <button onClick={() => setAdminViewUser(null)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><ArrowLeft size={18} /></button>
-            <User className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">{adminViewUser.name}'s Activity</h2>
+            <button onClick={()=>setAdminViewUser(null)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><ArrowLeft size={18}/></button>
+            <User className="text-teal-600"/><h2 className="text-xl font-bold text-gray-800">{adminViewUser.name}'s Activity</h2>
           </div>
-          <div className="p-6 space-y-3">
-            {userComments.length === 0
-              ? <p className="text-gray-400 text-center py-8">No activity found.</p>
-              : userComments.map((c, i) => (
-                <div key={i} className="p-4 border rounded-xl">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2 text-sm">
-                      {c.type === 'post' ? <span className="bg-teal-100 text-teal-700 px-2 py-0.5 rounded text-xs">Post: {c.title}</span> : <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">Reply on "{c.postTitle}"</span>}
-                      <span className="text-gray-400">{c.date}</span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-1 text-sm"><ThumbsUp size={12} className="text-emerald-500" />{c.upvotes || 0}<ThumbsDown size={12} className="text-red-400 ml-2" />{c.downvotes || 0}</div>
-                      <button onClick={() => c.type === 'post' ? deletePost(c.id) : deleteReply(c.postId, c.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16} /></button>
-                    </div>
-                  </div>
-                  <p className="text-gray-700">{c.type === 'post' ? c.content : c.text}</p>
-                </div>
-              ))}
-          </div>
+          <div className="p-6 space-y-3">{userComments.length===0?<p className="text-gray-400 text-center py-8">No activity found.</p>:userComments.map((c,i)=>(
+            <div key={i} className="p-4 border rounded-xl">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-2 text-sm">{c.type==='post'?<span className="bg-teal-100 text-teal-700 px-2 py-0.5 rounded text-xs">Post: {c.title}</span>:<span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">Reply on "{c.postTitle}"</span>}<span className="text-gray-400">{c.date}</span></div>
+                <div className="flex items-center gap-3"><div className="flex items-center gap-1 text-sm"><ThumbsUp size={12} className="text-emerald-500"/>{c.upvotes||0}<ThumbsDown size={12} className="text-red-400 ml-2"/>{c.downvotes||0}</div><button onClick={()=>c.type==='post'?deletePost(c.id):deleteReply(c.postId,c.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16}/></button></div>
+              </div>
+              <p className="text-gray-700">{c.type==='post'?c.content:c.text}</p>
+            </div>
+          ))}</div>
         </div>
       );
     }
-
     if (adminViewThread) {
-      const live = forumPosts.find(p => p.id === adminViewThread.id) || adminViewThread;
+      const live = forumPosts.find(p=>p.id===adminViewThread.id)||adminViewThread;
       return (
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
           <div className="px-6 py-4 border-b flex items-center gap-3">
-            <button onClick={() => setAdminViewThread(null)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><ArrowLeft size={18} /></button>
-            <MessageSquare className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">{live.title}</h2>
+            <button onClick={()=>setAdminViewThread(null)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><ArrowLeft size={18}/></button>
+            <MessageSquare className="text-teal-600"/><h2 className="text-xl font-bold text-gray-800">{live.title}</h2>
           </div>
           <div className="p-6">
             <div className="p-4 border rounded-xl mb-4 bg-teal-50/30">
               <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2 text-sm">
-                  <span className="bg-teal-100 text-teal-700 px-2 py-0.5 rounded text-xs">Original Post</span>
-                  <button onClick={() => setAdminViewUser({ id: live.authorId, name: live.author })} className="text-teal-600 hover:underline">{live.author}</button>
-                  <span className="text-gray-400">{live.date}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className={`px-2 py-0.5 rounded text-xs ${live.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}`}>{live.status}</span>
-                  {live.status !== 'approved' && <button onClick={() => approvePost(live.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded"><CheckCircle size={16} /></button>}
-                  <button onClick={() => deletePost(live.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16} /></button>
-                </div>
+                <div className="flex items-center gap-2 text-sm"><span className="bg-teal-100 text-teal-700 px-2 py-0.5 rounded text-xs">Original Post</span><button onClick={()=>setAdminViewUser({id:live.authorId,name:live.author})} className="text-teal-600 hover:underline">{live.author}</button><span className="text-gray-400">{live.date}</span></div>
+                <div className="flex items-center gap-2"><span className={`px-2 py-0.5 rounded text-xs ${live.status==='approved'?'bg-emerald-100 text-emerald-700':'bg-orange-100 text-orange-700'}`}>{live.status}</span>{live.status!=='approved'&&<button onClick={()=>approvePost(live.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded"><CheckCircle size={16}/></button>}<button onClick={()=>deletePost(live.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16}/></button></div>
               </div>
               <p className="text-gray-700">{live.content}</p>
             </div>
-            <h3 className="font-semibold text-gray-800 mb-3">{(live.replies || []).length} Replies</h3>
-            <div className="space-y-3">{(live.replies || []).map(r => (
-              <div key={r.id} className={`p-4 border rounded-xl ${r.flagged ? 'border-red-200 bg-red-50/30' : ''}`}>
+            <h3 className="font-semibold text-gray-800 mb-3">{(live.replies||[]).length} Replies</h3>
+            <div className="space-y-3">{(live.replies||[]).map(r=>(
+              <div key={r.id} className={`p-4 border rounded-xl ${r.flagged?'border-red-200 bg-red-50/30':''}`}>
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2 text-sm">
-                    <button onClick={() => setAdminViewUser({ id: r.authorId, name: r.author })} className="font-medium text-teal-600 hover:underline">{r.author}</button>
-                    <span className="text-gray-400">{r.date}</span>
-                    {r.flagged && <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">Flagged</span>}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {r.flagged && <button onClick={() => unflagReply(live.id, r.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded"><CheckCircle size={16} /></button>}
-                    <button onClick={() => deleteReply(live.id, r.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16} /></button>
-                  </div>
+                  <div className="flex items-center gap-2 text-sm"><button onClick={()=>setAdminViewUser({id:r.authorId,name:r.author})} className="font-medium text-teal-600 hover:underline">{r.author}</button><span className="text-gray-400">{r.date}</span>{r.flagged&&<span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">Flagged</span>}</div>
+                  <div className="flex items-center gap-2">{r.flagged&&<button onClick={()=>unflagReply(live.id,r.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded"><CheckCircle size={16}/></button>}<button onClick={()=>deleteReply(live.id,r.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16}/></button></div>
                 </div>
                 <p className="text-gray-700">{r.text}</p>
               </div>
@@ -1442,73 +1250,30 @@ const moveOverlayGroup = async (id, direction) => {
         </div>
       );
     }
-
     return (
       <div className="space-y-6">
-        {(flaggedPosts.length > 0 || flaggedReplies.length > 0) && (
+        {(flaggedPosts.length>0||flaggedReplies.length>0)&&(
           <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-            <div className="px-6 py-4 border-b bg-red-50 flex items-center gap-3"><Flag className="text-red-500" /><h2 className="text-xl font-bold text-red-800">Needs Attention ({flaggedPosts.length + flaggedReplies.length})</h2></div>
+            <div className="px-6 py-4 border-b bg-red-50 flex items-center gap-3"><Flag className="text-red-500"/><h2 className="text-xl font-bold text-red-800">Needs Attention ({flaggedPosts.length+flaggedReplies.length})</h2></div>
             <div className="p-4 space-y-3">
-              {flaggedPosts.map(p => (
-                <div key={p.id} className="p-4 border border-red-200 bg-red-50/50 rounded-xl flex justify-between items-start">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">{p.status === 'pending' ? 'Pending' : 'Flagged'}</span><span className="text-gray-500 text-sm">{p.author}</span></div>
-                    <h3 className="font-semibold text-gray-800">{p.title}</h3>
-                    <p className="text-gray-600 text-sm">{p.content}</p>
-                  </div>
-                  <div className="flex gap-2 ml-4 shrink-0">
-                    <button onClick={() => setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
-                    <button onClick={() => approvePost(p.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>
-                    <button onClick={() => deletePost(p.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
-                  </div>
-                </div>
-              ))}
-              {flaggedReplies.map((r, i) => (
-                <div key={i} className="p-4 border border-orange-200 bg-orange-50/50 rounded-xl flex justify-between items-start">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1"><span className="bg-orange-100 text-orange-600 px-2 py-0.5 rounded text-xs">Flagged Reply</span><span className="text-gray-500 text-sm">on "{r.postTitle}"</span></div>
-                    <p className="text-gray-600">"{r.text}" — <span className="font-medium">{r.author}</span></p>
-                  </div>
-                  <div className="flex gap-2 ml-4 shrink-0">
-                    <button onClick={() => setAdminViewThread(forumPosts.find(p => p.id === r.postId))} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
-                    <button onClick={() => unflagReply(r.postId, r.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>
-                    <button onClick={() => deleteReply(r.postId, r.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
-                  </div>
-                </div>
-              ))}
+              {flaggedPosts.map(p=>(<div key={p.id} className="p-4 border border-red-200 bg-red-50/50 rounded-xl flex justify-between items-start"><div><div className="flex items-center gap-2 mb-1"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">{p.status==='pending'?'Pending':'Flagged'}</span><span className="text-gray-500 text-sm">{p.author}</span></div><h3 className="font-semibold text-gray-800">{p.title}</h3><p className="text-gray-600 text-sm">{p.content}</p></div><div className="flex gap-2 ml-4 shrink-0"><button onClick={()=>setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18}/></button><button onClick={()=>approvePost(p.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18}/></button><button onClick={()=>deletePost(p.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18}/></button></div></div>))}
+              {flaggedReplies.map((r,i)=>(<div key={i} className="p-4 border border-orange-200 bg-orange-50/50 rounded-xl flex justify-between items-start"><div><div className="flex items-center gap-2 mb-1"><span className="bg-orange-100 text-orange-600 px-2 py-0.5 rounded text-xs">Flagged Reply</span><span className="text-gray-500 text-sm">on "{r.postTitle}"</span></div><p className="text-gray-600">"{r.text}" — <span className="font-medium">{r.author}</span></p></div><div className="flex gap-2 ml-4 shrink-0"><button onClick={()=>setAdminViewThread(forumPosts.find(p=>p.id===r.postId))} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18}/></button><button onClick={()=>unflagReply(r.postId,r.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18}/></button><button onClick={()=>deleteReply(r.postId,r.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18}/></button></div></div>))}
             </div>
           </div>
         )}
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-          <div className="px-6 py-4 border-b flex items-center gap-3"><MessageSquare className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">All Posts ({forumPosts.length})</h2></div>
-          <div className="divide-y">{forumPosts.map(p => (
+          <div className="px-6 py-4 border-b flex items-center gap-3"><MessageSquare className="text-teal-600"/><h2 className="text-xl font-bold text-gray-800">All Posts ({forumPosts.length})</h2></div>
+          <div className="divide-y">{forumPosts.map(p=>(
             <div key={p.id} className="p-4 hover:bg-gray-50 flex justify-between items-center">
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className={`px-2 py-0.5 rounded text-xs ${p.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}`}>{p.status}</span>
-                  <button onClick={() => setAdminViewUser({ id: p.authorId, name: p.author })} className="text-sm text-teal-600 hover:underline">{p.author}</button>
-                  <span className="text-gray-400 text-sm">{p.date}</span>
-                </div>
-                <h3 className="font-semibold text-gray-800">{p.title}</h3>
-                <p className="text-gray-500 text-sm">{(p.replies || []).length} replies • {p.upvotes || 0}↑ {p.downvotes || 0}↓</p>
-              </div>
-              <div className="flex gap-2">
-                <button onClick={() => setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
-                {p.status !== 'approved' && <button onClick={() => approvePost(p.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>}
-                <button onClick={() => deletePost(p.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
-              </div>
+              <div className="flex-1"><div className="flex items-center gap-2 mb-1"><span className={`px-2 py-0.5 rounded text-xs ${p.status==='approved'?'bg-emerald-100 text-emerald-700':'bg-orange-100 text-orange-700'}`}>{p.status}</span><button onClick={()=>setAdminViewUser({id:p.authorId,name:p.author})} className="text-sm text-teal-600 hover:underline">{p.author}</button><span className="text-gray-400 text-sm">{p.date}</span></div><h3 className="font-semibold text-gray-800">{p.title}</h3><p className="text-gray-500 text-sm">{(p.replies||[]).length} replies • {p.upvotes||0}↑ {p.downvotes||0}↓</p></div>
+              <div className="flex gap-2"><button onClick={()=>setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18}/></button>{p.status!=='approved'&&<button onClick={()=>approvePost(p.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18}/></button>}<button onClick={()=>deletePost(p.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18}/></button></div>
             </div>
           ))}</div>
-          {forumPosts.length === 0 && <p className="text-gray-400 text-center py-8">No posts yet.</p>}
+          {forumPosts.length===0 && <p className="text-gray-400 text-center py-8">No posts yet.</p>}
         </div>
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-          <div className="px-6 py-4 border-b flex items-center gap-3"><Users className="text-cyan-600" /><h2 className="text-xl font-bold text-gray-800">Forum Users</h2></div>
-          <div className="p-4 flex flex-wrap gap-2">
-            {allAuthors.map((a, i) => (
-              <button key={i} onClick={() => setAdminViewUser(a)} className="px-3 py-2 bg-gray-100 hover:bg-teal-100 rounded-lg text-sm flex items-center gap-2"><User size={14} />{a.name}<ChevronRight size={14} /></button>
-            ))}
-            {allAuthors.length === 0 && <p className="text-gray-400">No forum activity yet.</p>}
-          </div>
+          <div className="px-6 py-4 border-b flex items-center gap-3"><Users className="text-cyan-600"/><h2 className="text-xl font-bold text-gray-800">Forum Users</h2></div>
+          <div className="p-4 flex flex-wrap gap-2">{allAuthors.map((a,i)=>(<button key={i} onClick={()=>setAdminViewUser(a)} className="px-3 py-2 bg-gray-100 hover:bg-teal-100 rounded-lg text-sm flex items-center gap-2"><User size={14}/>{a.name}<ChevronRight size={14}/></button>))}{allAuthors.length===0&&<p className="text-gray-400">No forum activity yet.</p>}</div>
         </div>
       </div>
     );
@@ -1518,13 +1283,8 @@ const moveOverlayGroup = async (id, direction) => {
     <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
       <div className="px-6 py-4 border-b flex items-center gap-3"><Mail className="text-emerald-600" /><h2 className="text-xl font-bold text-gray-800">Mailing List ({mailingList.length})</h2></div>
       <div className="p-6 flex flex-wrap gap-3">
-        {mailingList.map((item, i) => (
-          <div key={i} className="bg-emerald-50 text-emerald-700 px-4 py-2 rounded-full flex items-center gap-2 text-sm">
-            {item.email}
-            <button onClick={() => removeMail(item)} className="hover:bg-emerald-200 rounded-full p-1"><X size={14} /></button>
-          </div>
-        ))}
-        {mailingList.length === 0 && <p className="text-gray-400">No subscribers yet.</p>}
+        {mailingList.map((item,i) => (<div key={i} className="bg-emerald-50 text-emerald-700 px-4 py-2 rounded-full flex items-center gap-2 text-sm">{item.email}<button onClick={()=>removeMail(item)} className="hover:bg-emerald-200 rounded-full p-1"><X size={14}/></button></div>))}
+        {mailingList.length===0 && <p className="text-gray-400">No subscribers yet.</p>}
       </div>
     </div>
   );
@@ -1537,8 +1297,9 @@ const moveOverlayGroup = async (id, direction) => {
           <div className="flex items-center gap-3"><Droplets size={28} className="text-teal-400" /><h1 className="text-xl font-bold">Admin Panel</h1><Shield size={16} className="text-teal-400" /></div>
           <div className="flex gap-3 text-sm">
             <span className="bg-teal-500/20 text-teal-300 px-3 py-1 rounded-full">{volunteers.length} Volunteers</span>
-            <span className="bg-orange-500/20 text-orange-300 px-3 py-1 rounded-full">{allUserDocs.filter(d => d.status === 'pending').length} Pending</span>
-            <span className="bg-red-500/20 text-red-300 px-3 py-1 rounded-full">{forumPosts.filter(p => p.flagged || p.status === 'pending').length} Flagged</span>
+            <span className="bg-orange-500/20 text-orange-300 px-3 py-1 rounded-full">{allUserDocs.filter(d=>d.status==='pending').length} Pending</span>
+            <span className="bg-red-500/20 text-red-300 px-3 py-1 rounded-full">{forumPosts.filter(p=>p.flagged||p.status==='pending').length} Flagged</span>
+            <span className="bg-cyan-500/20 text-cyan-300 px-3 py-1 rounded-full">{overlayGroups.length} Overlays</span>
           </div>
         </div>
       </div>
@@ -1553,10 +1314,10 @@ const moveOverlayGroup = async (id, direction) => {
         </div>
         {adminTab === 'volunteers' && <AdminVolunteers />}
         {adminTab === 'events' && <AdminEvents />}
+        {adminTab === 'overlays' && <AdminOverlays />}
         {adminTab === 'documents' && <AdminDocuments />}
         {adminTab === 'forum' && <AdminForum />}
         {adminTab === 'mailing' && <AdminMailing />}
-        {adminTab === 'overlays' && <AdminOverlays />}
       </div>
       {showEventModal && <EventFormModal />}
       {showImportModal && <ImportOverlayModal />}
@@ -1566,10 +1327,7 @@ const moveOverlayGroup = async (id, direction) => {
   // ── Loading Screen ────────────────────────────────────────────────────
   if (authLoading) return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 to-emerald-50 flex items-center justify-center">
-      <div className="text-center">
-        <Droplets size={48} className="text-teal-600 mx-auto mb-4 animate-pulse" />
-        <p className="text-gray-500 text-lg">Loading...</p>
-      </div>
+      <div className="text-center"><Droplets size={48} className="text-teal-600 mx-auto mb-4 animate-pulse" /><p className="text-gray-500 text-lg">Loading...</p></div>
     </div>
   );
 
@@ -1586,3 +1344,4 @@ const moveOverlayGroup = async (id, direction) => {
     </div>
   );
 }
+
