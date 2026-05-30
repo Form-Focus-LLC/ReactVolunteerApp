@@ -26,8 +26,7 @@ import {
 } from './utils/sanitize';
 import Map from './components/Map';
 import OverlayPanel from './components/OverlayPanel';                    
-
-const MAX_FEATURES = 2000;
+import { sanitizeGeoJSON } from './utils/geojson';
 
 const faqs = [
   { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
@@ -40,8 +39,6 @@ const orgDocuments = [
   { name: 'Safety Guidelines', type: 'PDF', size: '89 KB' },
   { name: 'Plant ID Guide', type: 'PDF', size: '2.1 MB' },
 ];
-
-const DEV_ADMIN_OVERRIDE = true;
 
 export default function App() {
 
@@ -113,29 +110,30 @@ export default function App() {
 
   // ── Firebase Auth Listener ────────────────────────────────────────────
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
+  const unsub = onAuthStateChanged(auth, async (user) => {
+    try {
       if (user) {
+        const token = await user.getIdTokenResult();   // reads custom claims
         const snap = await getDoc(doc(db, 'users', user.uid));
-        if (snap.exists()) {
-          const data = snap.data();
-          setCurrentUser({ id: user.uid, name: data.name, email: user.email });
-          setIsAdmin(DEV_ADMIN_OVERRIDE || data.role === 'admin');
-          setUserVotes(data.votes || {});
-        } else {
-          setCurrentUser({ id: user.uid, name: '', email: user.email });
-          setIsAdmin(DEV_ADMIN_OVERRIDE);
-          setUserVotes({});
-        }
+        const data = snap.exists() ? snap.data() : {};
+        setCurrentUser({ id: user.uid, name: data.name || '', email: user.email });
+        setIsAdmin(token.claims.admin === true);        // ← the only admin source of truth
+        setUserVotes(data.votes || {});
       } else {
         setCurrentUser(null);
-        setIsAdmin(DEV_ADMIN_OVERRIDE);
+        setIsAdmin(false);
         setUserVotes({});
-        if (!DEV_ADMIN_OVERRIDE) setView('user');
+        setView('user');
       }
+    } catch (err) {
+      console.error('auth-listener', err);
+      setIsAdmin(false);
+    } finally {
       setAuthLoading(false);
-    });
-    return unsub;
-  }, []);
+    }
+  });
+  return unsub;
+}, []);
 
   // ── Firestore Real-Time Listeners ─────────────────────────────────────
   useEffect(() => {
@@ -385,10 +383,12 @@ const handleImportOverlay = (e) => {
   e.preventDefault(); setImportError('');
   if (!importName.trim()) { setImportError('Please enter a name.'); return; }
   let geojson;
-  try { geojson = JSON.parse(importJson); }
-  catch { setImportError('Invalid JSON — paste the full export from the Overlay Builder.'); return; }
-  if (geojson.type !== 'FeatureCollection') { setImportError('Expected a GeoJSON FeatureCollection.'); return; }
-  if (!geojson.features?.length) { setImportError('No features found in this file.'); return; }
+  try {
+    geojson = sanitizeGeoJSON(JSON.parse(importJson));   // ← validates + strips dangerous props
+  } catch (err) {
+    setImportError(err.message || 'Invalid GeoJSON.');
+    return;
+  }
   const newGroup = {
     id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     name: importName.trim(),
@@ -409,14 +409,12 @@ const handleImportOverlay = (e) => {
       const text = String(reader.result || '');
       setImportJson(text); setImportError('');
       try {
-        const parsed = JSON.parse(text);
-        if (parsed.type === 'FeatureCollection') {
-          if (!importName.trim()) setImportName(
-            (parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60)
-          );
-          const s = parsed.features?.find(f => f.properties?.stroke)?.properties?.stroke;
-          if (s) setImportColor(s);
-        }
+        const parsed = sanitizeGeoJSON(JSON.parse(text));
+        if (!importName.trim()) setImportName(
+          (parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60)
+        );
+        const s = parsed.features.find(f => f.properties?.stroke)?.properties?.stroke;
+        if (s) setImportColor(s);
       } catch {}
     };
     reader.readAsText(file); e.target.value = '';
@@ -431,22 +429,22 @@ const handleImportOverlay = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const geojson = JSON.parse(reader.result);
-        if (geojson.type !== 'FeatureCollection' || !geojson.features?.length) return;
+    try {
+        const geojson = sanitizeGeoJSON(JSON.parse(reader.result));
         setOverlayGroups(prev => [...prev, {
-          id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-          name: geojson.context?.summary
-            || file.name.replace(/\.(geo)?json$/i, '')
-            || 'Imported Overlay',
-          description: '',
-          color: geojson.features[0]?.properties?.stroke || '#3366ff',
-          geojson,
-          createdAt: new Date().toISOString(),
-        }]);
-      } catch (err) { console.error('Invalid GeoJSON file:', err); }
-    };
-    reader.readAsText(file); e.target.value = '';
+              id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              name: geojson.context?.summary
+                || file.name.replace(/\.(geo)?json$/i, '')
+                || 'Imported Overlay',
+              description: '',
+              color: geojson.features[0]?.properties?.stroke || '#3366ff',
+              geojson,
+              createdAt: new Date().toISOString(),
+            }]);
+      } catch (err) {
+        console.error('Invalid GeoJSON file:', err);
+      }
+    }
   };
 
   const openNewEvent = () => {

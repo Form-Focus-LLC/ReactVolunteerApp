@@ -1,3 +1,7 @@
 firestore.rules
 storage.rules
 firestore.indexes.json
+
+# Admin tooling — never commit (contains service account key)
+admin-tools/
+app/setAdmin.js
