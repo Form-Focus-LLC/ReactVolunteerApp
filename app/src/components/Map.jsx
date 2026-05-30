@@ -13,6 +13,12 @@ const esc = s => { const d = document.createElement('div'); d.textContent = s; r
 const hasPat = p => p && p !== 'solid' && p !== 'none';
 const toDash = (ss, w) => ss === 'dashed' ? `${w * 3},${w * 2}` : ss === 'dotted' ? `${w},${w * 2}` : null;
 
+const safeColor = c =>
+  (typeof c === 'string' &&
+   /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,20}|rgba?\([\d.,\s%]+\))$/.test(c.trim()))
+    ? c.trim() : '';
+const safeNum = (n, d) => (Number.isFinite(+n) ? +n : d);
+
 function ensurePattern(svg, pattern, fill, size) {
   let defs = svg.querySelector('defs');
   if (!defs) { defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs'); svg.insertBefore(defs, svg.firstChild); }
@@ -42,10 +48,13 @@ function featureToLayer(feature, svgR) {
 
   if (p.type === 'text' && g.type === 'Point') {
     const [lng, lat] = g.coordinates;
+    const color = safeColor(p.textColor) || '#fff';
+    const bg    = safeColor(p.textBg)    || '#ff4d6d';
+    const size  = safeNum(p.textSize, 16);
     return L.marker([lat, lng], {
       interactive: false, icon: L.divIcon({
         className: 'ol-text-wrap',
-        html: `<div class="ol-map-text" data-base-size="${p.textSize || 16}" data-base-zoom="${p.textBaseZoom ?? 14}" style="font-size:${p.textSize || 16}px;color:${p.textColor || '#fff'};background:${p.textBg || '#ff4d6d'};display:inline-block;padding:5px 10px;border-radius:6px;font-weight:700;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.28)">${esc(p.text || '')}</div>`, iconAnchor: [0, 0]
+        html: `<div class="ol-map-text" data-base-size="${size}" data-base-zoom="${p.textBaseZoom ?? 14}" style="font-size:${size}px;color:${color};background:${bg};display:inline-block;padding:5px 10px;border-radius:6px;font-weight:700;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.28)">${esc(p.text || '')}</div>`, iconAnchor: [0, 0]
       })
     });
   }
@@ -159,6 +168,7 @@ export default function Map({
 
   const gKey = overlayGroups.map(g => g.id).join(',');
   const vKey = visibleGroupIds.join(',');
+  
   useEffect(() => {
     const m = mRef.current; if (!m) return;
     const svg = svgR.current;

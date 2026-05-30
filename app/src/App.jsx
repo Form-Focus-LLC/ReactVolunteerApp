@@ -1,10 +1,10 @@
-import { useState, useEffect, useMemo } from 'react';                    // ★ added useMemo
+import { useState, useEffect, useMemo } from 'react';                   
 import {
   Users, Mail, Trash2, Edit2, Check, X, Droplets, Calendar, MapPin,
   HelpCircle, FileText, Leaf, MessageSquare, Download, ChevronDown,
   Home, Plus, User, PanelLeftClose, PanelLeft, ArrowLeft, Send, Upload,
   Eye, Flag, CheckCircle, XCircle, AlertTriangle, ThumbsUp, ThumbsDown,
-  ChevronRight, LogOut, Shield, Loader, Layers                           // ★ added Layers
+  ChevronRight, LogOut, Shield, Loader, Layers                          
 } from 'lucide-react';
 import { auth, db, storage } from './firebase';
 import {
@@ -25,7 +25,9 @@ import {
   sanitizeEventForm, LIMITS
 } from './utils/sanitize';
 import Map from './components/Map';
-import OverlayPanel from './components/OverlayPanel';                     // ★ new
+import OverlayPanel from './components/OverlayPanel';                    
+
+const MAX_FEATURES = 2000;
 
 const faqs = [
   { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
@@ -71,10 +73,10 @@ export default function App() {
   const [showRsvpModal, setShowRsvpModal] = useState(false);
   const [showEventModal, setShowEventModal] = useState(false);
   const [showNewPostModal, setShowNewPostModal] = useState(false);
-  const [showImportModal, setShowImportModal] = useState(false);           // ★ new
+  const [showImportModal, setShowImportModal] = useState(false);           
   const [authMode, setAuthMode] = useState('signin');
 
-  // ── Overlay Import Form ───────────────────────────────────────────── // ★ new block
+  // ── Overlay Import Form ───────────────────────────────────────────── 
   const [importJson, setImportJson] = useState('');
   const [importName, setImportName] = useState('');
   const [importDesc, setImportDesc] = useState('');
@@ -107,7 +109,7 @@ export default function App() {
   const [rsvps, setRsvps] = useState([]);
   const [overlayGroups, setOverlayGroups] = useState([]);
   const [hiddenGroupIds, setHiddenGroupIds] = useState([]);
-  const [hiddenItemKeys, setHiddenItemKeys] = useState([]);   // ★ NEW — "groupId::legendTitle"
+  const [hiddenItemKeys, setHiddenItemKeys] = useState([]);   
 
   // ── Firebase Auth Listener ────────────────────────────────────────────
   useEffect(() => {
@@ -218,185 +220,186 @@ const toggleOverlayItem = (groupId, title) => {
   );
 };
 
-  // ── Auth Handlers ─────────────────────────────────────────────────────
-  const handleCreateAccount = async (e) => {
-    e.preventDefault(); setAuthError('');
-    const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
-    const cleanEmail = sanitizeEmail(authForm.email);
-    if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
-    if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
-    const { blocked, reason } = detectMalicious(cleanName);
-    if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
-    try {
-      const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password);
-      await setDoc(doc(db, 'users', user.uid), { name: cleanName, email: cleanEmail, joinDate: serverTimestamp(), role: 'user', votes: {} });
-      setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
-    } catch (err) { setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim()); }
-  };
-  const handleSignIn = async (e) => {
-    e.preventDefault(); setAuthError('');
-    try { await signInWithEmailAndPassword(auth, authForm.email, authForm.password); setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' }); }
-    catch { setAuthError('Invalid email or password.'); }
-  };
-  const handleSignOut = async () => { await signOut(auth); setPage('home'); };
+// ── Auth Handlers ─────────────────────────────────────────────────────
+const handleCreateAccount = async (e) => {
+  e.preventDefault(); setAuthError('');
+  const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
+  const cleanEmail = sanitizeEmail(authForm.email);
+  if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
+  if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
+  const { blocked, reason } = detectMalicious(cleanName);
+  if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
+  try {
+    const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password);
+    await setDoc(doc(db, 'users', user.uid), { name: cleanName, email: cleanEmail, joinDate: serverTimestamp(), role: 'user', votes: {} });
+    setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
+  } catch (err) { setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim()); }
+};
+const handleSignIn = async (e) => {
+  e.preventDefault(); setAuthError('');
+  try { await signInWithEmailAndPassword(auth, authForm.email, authForm.password); setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' }); }
+  catch { setAuthError('Invalid email or password.'); }
+};
+const handleSignOut = async () => { await signOut(auth); setPage('home'); };
 
-  // ── Volunteer Signup ──────────────────────────────────────────────────
-  const handleSignup = async (e) => {
-    e.preventDefault(); setSignupError('');
-    const clean = sanitizeVolunteerForm(form);
-    if (!clean.name) { setSignupError('Please enter a valid name.'); return; }
-    if (!clean.email) { setSignupError('Please enter a valid email address.'); return; }
-    const nameCheck = detectMalicious(clean.name);
-    if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
-    try {
-      await addDoc(collection(db, 'volunteers'), { ...clean, joinDate: serverTimestamp() });
-      setForm({ name: '', email: '', phone: '' }); setSubmitted(true);
-      setTimeout(() => setSubmitted(false), 3000);
-    } catch (err) { console.error(err); }
-  };
+// ── Volunteer Signup ──────────────────────────────────────────────────
+const handleSignup = async (e) => {
+  e.preventDefault(); setSignupError('');
+  const clean = sanitizeVolunteerForm(form);
+  if (!clean.name) { setSignupError('Please enter a valid name.'); return; }
+  if (!clean.email) { setSignupError('Please enter a valid email address.'); return; }
+  const nameCheck = detectMalicious(clean.name);
+  if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
+  try {
+    await addDoc(collection(db, 'volunteers'), { ...clean, joinDate: serverTimestamp() });
+    setForm({ name: '', email: '', phone: '' }); setSubmitted(true);
+    setTimeout(() => setSubmitted(false), 3000);
+  } catch (err) { console.error(err); }
+};
 
-  // ── Mailing List ──────────────────────────────────────────────────────
-  const handleMailingList = async (e) => {
-    e.preventDefault();
-    const cleanEmail = sanitizeEmail(mailForm);
-    if (!cleanEmail) return;
-    const exists = mailingList.some(m => m.email.toLowerCase() === cleanEmail);
-    if (!exists) await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
-    setMailForm(''); setMailSubmitted(true);
-    setTimeout(() => setMailSubmitted(false), 3000);
-  };
+// ── Mailing List ──────────────────────────────────────────────────────
+const handleMailingList = async (e) => {
+  e.preventDefault();
+  const cleanEmail = sanitizeEmail(mailForm);
+  if (!cleanEmail) return;
+  const exists = mailingList.some(m => m.email.toLowerCase() === cleanEmail);
+  if (!exists) await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
+  setMailForm(''); setMailSubmitted(true);
+  setTimeout(() => setMailSubmitted(false), 3000);
+};
 
-  // ── RSVP ──────────────────────────────────────────────────────────────
-  const handleRsvpSubmit = async (e) => {
-    e.preventDefault(); setRsvpError('');
-    const clean = sanitizeRsvpForm(rsvpForm);
-    if (!clean.name) { setRsvpError('Please enter a valid name.'); return; }
-    if (!clean.email) { setRsvpError('Please enter a valid email address.'); return; }
-    const commentCheck = detectMalicious(clean.comments);
-    if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
-    await addDoc(collection(db, 'rsvps'), { eventId: rsvpForm.eventId, ...clean, userId: currentUser?.id || 'guest', createdAt: serverTimestamp() });
-    setShowRsvpModal(false); setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
-  };
-  const toggleRsvp = (eventId) => {
-    if (isRsvped(eventId)) {
-      const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser?.id);
-      if (existing) deleteDoc(doc(db, 'rsvps', existing.id));
-    } else {
-      setRsvpForm({ eventId, name: currentUser?.name || '', email: currentUser?.email || '', comments: '' });
-      setShowRsvpModal(true);
-    }
-  };
+// ── RSVP ──────────────────────────────────────────────────────────────
+const handleRsvpSubmit = async (e) => {
+  e.preventDefault(); setRsvpError('');
+  const clean = sanitizeRsvpForm(rsvpForm);
+  if (!clean.name) { setRsvpError('Please enter a valid name.'); return; }
+  if (!clean.email) { setRsvpError('Please enter a valid email address.'); return; }
+  const commentCheck = detectMalicious(clean.comments);
+  if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
+  await addDoc(collection(db, 'rsvps'), { eventId: rsvpForm.eventId, ...clean, userId: currentUser?.id || 'guest', createdAt: serverTimestamp() });
+  setShowRsvpModal(false); setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
+};
+const toggleRsvp = (eventId) => {
+  if (isRsvped(eventId)) {
+    const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser?.id);
+    if (existing) deleteDoc(doc(db, 'rsvps', existing.id));
+  } else {
+    setRsvpForm({ eventId, name: currentUser?.name || '', email: currentUser?.email || '', comments: '' });
+    setShowRsvpModal(true);
+  }
+};
 
-  // ── File Upload ───────────────────────────────────────────────────────
-  const handleFileUpload = async (e) => {
-    const file = e.target.files[0]; if (!file) return;
-    if (!currentUser) { setShowAuthModal(true); return; }
-    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
-    if (!allowedTypes.includes(file.type)) { setUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
-    if (file.size > 10 * 1024 * 1024) { setUploadError('File must be under 10 MB.'); return; }
-    setUploadError(''); setUploadLoading(true);
-    try {
-      const storageRef = ref(storage, `documents/${currentUser.id}/${Date.now()}_${file.name}`);
-      await uploadBytes(storageRef, file);
-      const url = await getDownloadURL(storageRef);
-      await addDoc(collection(db, 'documents'), { userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email, name: file.name, type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG', size: `${(file.size / 1024).toFixed(0)} KB`, uploadDate: serverTimestamp(), status: 'pending', storageUrl: url });
-    } catch (err) { setUploadError('Upload failed. Please try again.'); console.error(err); }
-    finally { setUploadLoading(false); e.target.value = ''; }
-  };
+// ── File Upload ───────────────────────────────────────────────────────
+const handleFileUpload = async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  if (!currentUser) { setShowAuthModal(true); return; }
+  const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+  if (!allowedTypes.includes(file.type)) { setUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
+  if (file.size > 10 * 1024 * 1024) { setUploadError('File must be under 10 MB.'); return; }
+  setUploadError(''); setUploadLoading(true);
+  try {
+    const storageRef = ref(storage, `documents/${currentUser.id}/${Date.now()}_${file.name}`);
+    await uploadBytes(storageRef, file);
+    const url = await getDownloadURL(storageRef);
+    await addDoc(collection(db, 'documents'), { userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email, name: file.name, type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG', size: `${(file.size / 1024).toFixed(0)} KB`, uploadDate: serverTimestamp(), status: 'pending', storageUrl: url });
+  } catch (err) { setUploadError('Upload failed. Please try again.'); console.error(err); }
+  finally { setUploadLoading(false); e.target.value = ''; }
+};
 
-  // ── Voting ────────────────────────────────────────────────────────────
-  const handleVote = async (postId, replyId, type) => {
-    if (!currentUser) { setShowAuthModal(true); return; }
-    const key = `${postId}_${replyId || 'post'}_${type}`;
-    const oppositeKey = `${postId}_${replyId || 'post'}_${type === 'up' ? 'down' : 'up'}`;
-    const hasVoted = userVotes[key]; const hasOpposite = userVotes[oppositeKey];
-    const postRef = doc(db, 'forumPosts', postId);
-    const post = forumPosts.find(p => p.id === postId);
-    if (replyId) {
-      const updatedReplies = (post.replies || []).map(r => {
-        if (r.id !== replyId) return r;
-        let up = r.upvotes || 0, down = r.downvotes || 0;
-        if (hasVoted) { type === 'up' ? up-- : down--; }
-        else { type === 'up' ? up++ : down++; if (hasOpposite) { type === 'up' ? down-- : up--; } }
-        return { ...r, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };
-      });
-      await updateDoc(postRef, { replies: updatedReplies });
-    } else {
-      const delta = {};
-      if (hasVoted) delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
-      else { delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1); if (hasOpposite) delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1); }
-      await updateDoc(postRef, delta);
-    }
-    const newVotes = { ...userVotes };
-    if (hasVoted) delete newVotes[key];
-    else { newVotes[key] = true; if (hasOpposite) delete newVotes[oppositeKey]; }
-    setUserVotes(newVotes);
-    await updateDoc(doc(db, 'users', currentUser.id), { votes: newVotes });
-  };
+// ── Voting ────────────────────────────────────────────────────────────
+const handleVote = async (postId, replyId, type) => {
+  if (!currentUser) { setShowAuthModal(true); return; }
+  const key = `${postId}_${replyId || 'post'}_${type}`;
+  const oppositeKey = `${postId}_${replyId || 'post'}_${type === 'up' ? 'down' : 'up'}`;
+  const hasVoted = userVotes[key]; const hasOpposite = userVotes[oppositeKey];
+  const postRef = doc(db, 'forumPosts', postId);
+  const post = forumPosts.find(p => p.id === postId);
+  if (replyId) {
+    const updatedReplies = (post.replies || []).map(r => {
+      if (r.id !== replyId) return r;
+      let up = r.upvotes || 0, down = r.downvotes || 0;
+      if (hasVoted) { type === 'up' ? up-- : down--; }
+      else { type === 'up' ? up++ : down++; if (hasOpposite) { type === 'up' ? down-- : up--; } }
+      return { ...r, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };
+    });
+    await updateDoc(postRef, { replies: updatedReplies });
+  } else {
+    const delta = {};
+    if (hasVoted) delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
+    else { delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1); if (hasOpposite) delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1); }
+    await updateDoc(postRef, delta);
+  }
+  const newVotes = { ...userVotes };
+  if (hasVoted) delete newVotes[key];
+  else { newVotes[key] = true; if (hasOpposite) delete newVotes[oppositeKey]; }
+  setUserVotes(newVotes);
+  await updateDoc(doc(db, 'users', currentUser.id), { votes: newVotes });
+};
 
-  // ── Forum ─────────────────────────────────────────────────────────────
-  const handleReply = async (postId) => {
-    if (!replyText.trim() || !currentUser) return;
-    setPostError('');
-    const cleanText = enforceLimit(sanitizeMultiline(replyText), LIMITS.replyText);
-    if (!cleanText) return;
-    const { blocked, reason } = detectMalicious(cleanText);
-    if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
-    const post = forumPosts.find(p => p.id === postId);
-    const newReply = { id: Date.now().toString(), author: currentUser.name, authorId: currentUser.id, text: cleanText, date: new Date().toLocaleDateString(), flagged: false, upvotes: 0, downvotes: 0 };
-    await updateDoc(doc(db, 'forumPosts', postId), { replies: [...(post.replies || []), newReply] });
-    setReplyText('');
-  };
-  const handleNewPost = async (e) => {
-    e.preventDefault(); if (!currentUser) return; setPostError('');
-    const clean = sanitizePostForm(newPostForm);
-    if (!clean.title) { setPostError('Please enter a valid title.'); return; }
-    if (!clean.content) { setPostError('Please enter post content.'); return; }
-    const titleCheck = detectMalicious(clean.title);
-    if (titleCheck.blocked) { setPostError(`Post blocked: ${titleCheck.reason}`); return; }
-    const contentCheck = detectMalicious(clean.content);
-    if (contentCheck.blocked) { setPostError(`Post blocked: ${contentCheck.reason}`); return; }
-    await addDoc(collection(db, 'forumPosts'), { author: currentUser.name, authorId: currentUser.id, title: clean.title, content: clean.content, date: new Date().toLocaleDateString(), createdAt: serverTimestamp(), flagged: false, status: 'pending', upvotes: 0, downvotes: 0, replies: [] });
-    setNewPostForm({ title: '', content: '' }); setShowNewPostModal(false);
-  };
-  const flagPost = async (postId) => await updateDoc(doc(db, 'forumPosts', postId), { flagged: true });
-  const flagReply = async (postId, replyId) => {
-    const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), { replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r) });
-  };
+// ── Forum ─────────────────────────────────────────────────────────────
+const handleReply = async (postId) => {
+  if (!replyText.trim() || !currentUser) return;
+  setPostError('');
+  const cleanText = enforceLimit(sanitizeMultiline(replyText), LIMITS.replyText);
+  if (!cleanText) return;
+  const { blocked, reason } = detectMalicious(cleanText);
+  if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
+  const post = forumPosts.find(p => p.id === postId);
+  const newReply = { id: Date.now().toString(), author: currentUser.name, authorId: currentUser.id, text: cleanText, date: new Date().toLocaleDateString(), flagged: false, upvotes: 0, downvotes: 0 };
+  await updateDoc(doc(db, 'forumPosts', postId), { replies: [...(post.replies || []), newReply] });
+  setReplyText('');
+};
+const handleNewPost = async (e) => {
+  e.preventDefault(); if (!currentUser) return; setPostError('');
+  const clean = sanitizePostForm(newPostForm);
+  if (!clean.title) { setPostError('Please enter a valid title.'); return; }
+  if (!clean.content) { setPostError('Please enter post content.'); return; }
+  const titleCheck = detectMalicious(clean.title);
+  if (titleCheck.blocked) { setPostError(`Post blocked: ${titleCheck.reason}`); return; }
+  const contentCheck = detectMalicious(clean.content);
+  if (contentCheck.blocked) { setPostError(`Post blocked: ${contentCheck.reason}`); return; }
+  await addDoc(collection(db, 'forumPosts'), { author: currentUser.name, authorId: currentUser.id, title: clean.title, content: clean.content, date: new Date().toLocaleDateString(), createdAt: serverTimestamp(), flagged: false, status: 'pending', upvotes: 0, downvotes: 0, replies: [] });
+  setNewPostForm({ title: '', content: '' }); setShowNewPostModal(false);
+};
+const flagPost = async (postId) => await updateDoc(doc(db, 'forumPosts', postId), { flagged: true });
+const flagReply = async (postId, replyId) => {
+  const post = forumPosts.find(p => p.id === postId);
+  await updateDoc(doc(db, 'forumPosts', postId), { replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r) });
+};
 
-  // ── Admin Handlers ────────────────────────────────────────────────────
-  const deleteVolunteer = async (id) => await deleteDoc(doc(db, 'volunteers', id));
-  const startEdit = (v) => { setEditingId(v.id); setEditForm(v); };
-  const saveEdit = async () => {
-    const { id, joinDate, ...data } = editForm;
-    const clean = sanitizeVolunteerForm(data);
-    if (!clean.name || !clean.email) return;
-    await updateDoc(doc(db, 'volunteers', editingId), clean);
-    setEditingId(null);
-  };
-  const removeMail = async (item) => await deleteDoc(doc(db, 'mailingList', item.id));
+// ── Admin Handlers ────────────────────────────────────────────────────
+const deleteVolunteer = async (id) => await deleteDoc(doc(db, 'volunteers', id));
+const startEdit = (v) => { setEditingId(v.id); setEditForm(v); };
+const saveEdit = async () => {
+  const { id, joinDate, ...data } = editForm;
+  const clean = sanitizeVolunteerForm(data);
+  if (!clean.name || !clean.email) return;
+  await updateDoc(doc(db, 'volunteers', editingId), clean);
+  setEditingId(null);
+};
 
-    // ── Overlay Group Handlers (local mode) ────────────────────────────── ★
-  const handleImportOverlay = (e) => {
-    e.preventDefault(); setImportError('');
-    if (!importName.trim()) { setImportError('Please enter a name.'); return; }
-    let geojson;
-    try { geojson = JSON.parse(importJson); }
-    catch { setImportError('Invalid JSON — paste the full export from the Overlay Builder.'); return; }
-    if (geojson.type !== 'FeatureCollection') { setImportError('Expected a GeoJSON FeatureCollection.'); return; }
-    if (!geojson.features?.length) { setImportError('No features found in this file.'); return; }
-    const newGroup = {
-      id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-      name: importName.trim(),
-      description: importDesc.trim(),
-      color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
-      geojson,
-      createdAt: new Date().toISOString(),
-    };
-    setOverlayGroups(prev => [...prev, newGroup]);
-    setShowImportModal(false);
-    setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
+const removeMail = async (item) => await deleteDoc(doc(db, 'mailingList', item.id));
+
+// ── Overlay Group Handlers (local mode) ────────────────────────────── ★
+const handleImportOverlay = (e) => {
+  e.preventDefault(); setImportError('');
+  if (!importName.trim()) { setImportError('Please enter a name.'); return; }
+  let geojson;
+  try { geojson = JSON.parse(importJson); }
+  catch { setImportError('Invalid JSON — paste the full export from the Overlay Builder.'); return; }
+  if (geojson.type !== 'FeatureCollection') { setImportError('Expected a GeoJSON FeatureCollection.'); return; }
+  if (!geojson.features?.length) { setImportError('No features found in this file.'); return; }
+  const newGroup = {
+    id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    name: importName.trim(),
+    description: importDesc.trim(),
+    color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
+    geojson,
+    createdAt: new Date().toISOString(),
+  };
+  setOverlayGroups(prev => [...prev, newGroup]);
+  setShowImportModal(false);
+  setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
   };
 
   const handleImportFile = (e) => {
