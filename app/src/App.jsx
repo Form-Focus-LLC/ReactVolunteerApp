@@ -105,8 +105,9 @@ export default function App() {
   const [allUserDocs, setAllUserDocs] = useState([]);
   const [mailingList, setMailingList] = useState([]);
   const [rsvps, setRsvps] = useState([]);
-  const [overlayGroups, setOverlayGroups] = useState([]);                  // ★ replaces mapOverlays
-  const [hiddenGroupIds, setHiddenGroupIds] = useState([]);                // ★ new
+  const [overlayGroups, setOverlayGroups] = useState([]);
+  const [hiddenGroupIds, setHiddenGroupIds] = useState([]);
+  const [hiddenItemKeys, setHiddenItemKeys] = useState([]);   // ★ NEW — "groupId::legendTitle"
 
   // ── Firebase Auth Listener ────────────────────────────────────────────
   useEffect(() => {
@@ -184,20 +185,38 @@ export default function App() {
     catch (e) { console.warn('Failed to save overlays to localStorage', e); }
   }, [overlayGroups]);
 
+
+  useEffect(() => {
+  try {
+    const saved = localStorage.getItem('hiddenItemKeys');
+    if (saved) setHiddenItemKeys(JSON.parse(saved));
+  } catch {}
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem('hiddenItemKeys', JSON.stringify(hiddenItemKeys)); } catch {}
+  }, [hiddenItemKeys]);
+
   // ── Derived State ─────────────────────────────────────────────────────
   const userDocs = allUserDocs.filter(d => d.userId === currentUser?.id);
   const isRsvped = (eventId) =>
     rsvps.some(r => r.eventId === eventId && r.userId === currentUser?.id);
 
-  // ★ overlay visibility — groups NOT in hiddenGroupIds are visible
   const effectiveVisibleIds = useMemo(
-    () => overlayGroups.filter(g => !hiddenGroupIds.includes(g.id)).map(g => g.id),
-    [overlayGroups, hiddenGroupIds]
+  () => overlayGroups.filter(g => !hiddenGroupIds.includes(g.id)).map(g => g.id),
+  [overlayGroups, hiddenGroupIds]
+);
+
+const toggleOverlayGroup = (id) =>
+  setHiddenGroupIds(prev =>
+    prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
   );
-  const toggleOverlayGroup = (id) =>
-    setHiddenGroupIds(prev =>
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
-    );
+
+const toggleOverlayItem = (groupId, title) => {
+  const key = `${groupId}::${title}`;
+  setHiddenItemKeys(prev =>
+    prev.includes(key) ? prev.filter(x => x !== key) : [...prev, key]
+  );
+};
 
   // ── Auth Handlers ─────────────────────────────────────────────────────
   const handleCreateAccount = async (e) => {
@@ -357,45 +376,6 @@ export default function App() {
     setEditingId(null);
   };
   const removeMail = async (item) => await deleteDoc(doc(db, 'mailingList', item.id));
-
-  // ── Overlay Group Handlers ──────────────────────────────────────────── // ★ new block
-  // const handleImportOverlay = async (e) => {
-  //   e.preventDefault(); setImportError('');
-  //   if (!importName.trim()) { setImportError('Please enter a name.'); return; }
-  //   let geojson;
-  //   try { geojson = JSON.parse(importJson); }
-  //   catch { setImportError('Invalid JSON.'); return; }
-  //   if (geojson.type !== 'FeatureCollection') { setImportError('Expected a GeoJSON FeatureCollection.'); return; }
-  //   if (!geojson.features?.length) { setImportError('No features found.'); return; }
-  //   await addDoc(collection(db, 'overlayGroups'), {
-  //     name: importName.trim(),
-  //     description: importDesc.trim(),
-  //     color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
-  //     geojson,
-  //     createdAt: serverTimestamp(),
-  //     createdBy: currentUser?.id || 'admin',
-  //   });
-  //   setShowImportModal(false);
-  //   setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
-  // };
-  // const handleImportFile = (e) => {
-  //   const file = e.target.files?.[0]; if (!file) return;
-  //   const reader = new FileReader();
-  //   reader.onload = () => {
-  //     const text = String(reader.result || '');
-  //     setImportJson(text); setImportError('');
-  //     try {
-  //       const parsed = JSON.parse(text);
-  //       if (parsed.type === 'FeatureCollection') {
-  //         if (!importName.trim()) setImportName((parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60));
-  //         const s = parsed.features?.find(f => f.properties?.stroke)?.properties?.stroke;
-  //         if (s) setImportColor(s);
-  //       }
-  //     } catch {}
-  //   };
-  //   reader.readAsText(file); e.target.value = '';
-  // };
-  // const deleteOverlayGroup = async (id) => await deleteDoc(doc(db, 'overlayGroups', id));
 
     // ── Overlay Group Handlers (local mode) ────────────────────────────── ★
   const handleImportOverlay = (e) => {
@@ -755,14 +735,6 @@ export default function App() {
         <h1 className="text-3xl font-bold mb-2">Creek & Watershed Clean-Up</h1>
         <p className="text-teal-100">Protecting our local waterways together</p>
       </div>
-      {/* <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2"><MapPin className="text-teal-600" size={24} />Service Area</h2>
-        <div className="relative">
-          <Map center={[30.244, -97.712]} zoom={14} height="350px"
-            overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
-          <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
-        </div>
-      </div> */}
        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">

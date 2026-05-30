@@ -151,7 +151,8 @@ export default function Map({
       const marker = mk.color
         ? L.marker([mk.lat, mk.lng], { icon: L.divIcon({ className: 'ol-pin', html: `<div style="width:22px;height:22px;background:${mk.color};border:3px solid #fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>`, iconAnchor: [11, 11] }) })
         : L.marker([mk.lat, mk.lng]);
-      if (mk.label) marker.bindPopup(`<b>${mk.label}</b>`);
+      // if (mk.label) marker.bindPopup(`<b>${mk.label}</b>`);
+      if (mk.label) marker.bindPopup(`<b>${esc(mk.label)}</b>`);
       marker.addTo(m); mkRef.current.push(marker);
     });
   }, [JSON.stringify(markers)]);
