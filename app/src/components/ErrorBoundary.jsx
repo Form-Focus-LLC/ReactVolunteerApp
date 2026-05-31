@@ -1,0 +1,34 @@
+import { Component } from 'react';
+import { logError } from '../utils/logError';
+
+export default class ErrorBoundary extends Component {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, info) {
+    logError(error, 'react-boundary', { componentStack: info?.componentStack });
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center text-center p-8 bg-gradient-to-br from-teal-50 to-emerald-50">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-800 mb-2">Something went wrong.</h1>
+            <p className="text-gray-500 mb-6">The team has been notified. Please reload the page.</p>
+            <button
+              onClick={() => window.location.reload()}
+              className="bg-teal-500 hover:bg-teal-600 text-white px-5 py-2.5 rounded-xl font-medium"
+            >
+              Reload
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}

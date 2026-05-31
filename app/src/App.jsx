@@ -15,7 +15,7 @@ import {
 } from 'firebase/auth';
 import {
   collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
-  onSnapshot, query, orderBy, serverTimestamp, getDoc, increment
+  onSnapshot, query, orderBy, serverTimestamp, getDoc, increment,  where
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
@@ -109,68 +109,120 @@ export default function App() {
   const [hiddenItemKeys, setHiddenItemKeys] = useState([]);   
 
   // ── Firebase Auth Listener ────────────────────────────────────────────
-  useEffect(() => {
-  const unsub = onAuthStateChanged(auth, async (user) => {
-    try {
-      if (user) {
-        const token = await user.getIdTokenResult();   // reads custom claims
-        const snap = await getDoc(doc(db, 'users', user.uid));
-        const data = snap.exists() ? snap.data() : {};
-        setCurrentUser({ id: user.uid, name: data.name || '', email: user.email });
-        setIsAdmin(token.claims.admin === true);        // ← the only admin source of truth
-        setUserVotes(data.votes || {});
-      } else {
-        setCurrentUser(null);
-        setIsAdmin(false);
-        setUserVotes({});
-        setView('user');
-      }
-    } catch (err) {
-      console.error('auth-listener', err);
-      setIsAdmin(false);
-    } finally {
-      setAuthLoading(false);
-    }
-  });
-  return unsub;
-}, []);
+  // useEffect(() => {
+  //   const unsub = onAuthStateChanged(auth, async (user) => {
+  //     try {
+  //       if (user) {
+  //         const token = await user.getIdTokenResult();   // reads custom claims
+  //         const snap = await getDoc(doc(db, 'users', user.uid));
+  //         const data = snap.exists() ? snap.data() : {};
+  //         setCurrentUser({ id: user.uid, name: data.name || '', email: user.email });
+  //         setIsAdmin(token.claims.admin === true);        // ← the only admin source of truth
+  //         setUserVotes(data.votes || {});
+  //       } else {
+  //         setCurrentUser(null);
+  //         setIsAdmin(false);
+  //         setUserVotes({});
+  //         setView('user');
+  //       }
+  //     } catch (err) {
+  //       console.error('auth-listener', err);
+  //       setIsAdmin(false);
+  //     } finally {
+  //       setAuthLoading(false);
+  //     }
+  //   });
+  //   return unsub;
+  // }, []);
 
   // ── Firestore Real-Time Listeners ─────────────────────────────────────
-  useEffect(() => {
-    const unsubVolunteers = onSnapshot(
-      query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
-      snap => setVolunteers(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    );
-    const unsubEvents = onSnapshot(
-      query(collection(db, 'events'), orderBy('date', 'asc')),
-      snap => setEvents(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    );
-    const unsubForum = onSnapshot(
-      query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
-      snap => setForumPosts(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    );
-    const unsubDocs = onSnapshot(
-      query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
-      snap => setAllUserDocs(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    );
-    const unsubMailing = onSnapshot(
-      collection(db, 'mailingList'),
-      snap => setMailingList(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    );
-    const unsubRsvps = onSnapshot(
-      collection(db, 'rsvps'),
-      snap => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    );
-    // ★ overlay groups listener (replaces old mapOverlays)
-    // const unsubOverlayGroups = onSnapshot(
-    //   query(collection(db, 'overlayGroups'), orderBy('createdAt', 'asc')),
-    //   snap => setOverlayGroups(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+  // useEffect(() => {
+  //   const unsubVolunteers = onSnapshot(
+  //     query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
+  //     snap => setVolunteers(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+  //   );
+    // const unsubEvents = onSnapshot(
+    //   query(collection(db, 'events'), orderBy('date', 'asc')),
+    //   snap => setEvents(snap.docs.map(d => ({ id: d.id, ...d.data() })))
     // );
-    return () => {
-      unsubVolunteers(); unsubEvents(); unsubForum();
-      unsubDocs(); unsubMailing(); unsubRsvps();
-      // unsubOverlayGroups();                                                // ★
-    };
+    // const unsubForum = onSnapshot(
+    //   query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
+    //   snap => setForumPosts(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+    // );
+    // const unsubDocs = onSnapshot(
+    //   query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
+    //   snap => setAllUserDocs(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+    // );
+    // const unsubMailing = onSnapshot(
+    //   collection(db, 'mailingList'),
+    //   snap => setMailingList(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+    // );
+
+    // ── Public listeners (events + approved forum posts) ──
+useEffect(() => {
+  const unsubEvents = onSnapshot(
+    query(collection(db, 'events'), orderBy('date', 'asc')),
+    snap => setEvents(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => logError(err, 'events-listener')
+  );
+  const unsubForum = onSnapshot(
+    query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
+    snap => setForumPosts(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => logError(err, 'forum-listener')
+  );
+  return () => { unsubEvents(); unsubForum(); };
+}, []);
+
+// ── User-scoped: own RSVPs only ──
+useEffect(() => {
+  if (!currentUser) { setRsvps([]); return; }
+  const unsub = onSnapshot(
+    query(collection(db, 'rsvps'), where('userId', '==', currentUser.id)),
+    snap => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => logError(err, 'rsvps-listener')
+  );
+  return unsub;
+}, [currentUser?.id]);
+
+
+// ── Admin-only listeners ──
+useEffect(() => {
+  if (!isAdmin) {
+    setVolunteers([]); setAllUserDocs([]); setMailingList([]);
+    return;
+  }
+  const unsubVolunteers = onSnapshot(
+    query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
+    snap => setVolunteers(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => logError(err, 'volunteers-listener')
+  );
+  const unsubDocs = onSnapshot(
+    query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
+    snap => setAllUserDocs(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => logError(err, 'documents-listener')
+  );
+  const unsubMailing = onSnapshot(
+    collection(db, 'mailingList'),
+    snap => setMailingList(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+    err => logError(err, 'mailing-listener')
+  );
+  return () => { unsubVolunteers(); unsubDocs(); unsubMailing(); };
+}, [isAdmin]);
+
+const unsubRsvps = onSnapshot(
+  collection(db, 'rsvps'),
+  snap => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+  );
+  // ★ overlay groups listener (replaces old mapOverlays)
+  // const unsubOverlayGroups = onSnapshot(
+  //   query(collection(db, 'overlayGroups'), orderBy('createdAt', 'asc')),
+  //   snap => setOverlayGroups(snap.docs.map(d => ({ id: d.id, ...d.data() })))
+  // );
+  return () => {
+    unsubVolunteers(); unsubEvents(); unsubForum();
+    unsubDocs(); unsubMailing(); unsubRsvps();
+    // unsubOverlayGroups();                                                // ★
+  };
   }, []);
 
    useEffect(() => {
