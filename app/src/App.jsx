@@ -24,7 +24,7 @@ import {
   sanitizeVolunteerForm, sanitizeRsvpForm, sanitizePostForm,
   sanitizeEventForm, LIMITS
 } from './utils/sanitize';
-import Map from './components/Map';
+import MapView from './components/Map';
 import OverlayPanel from './components/OverlayPanel';                    
 import { sanitizeGeoJSON } from './utils/geojson';
 import { logError } from './utils/logError';
