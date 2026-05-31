@@ -27,6 +27,7 @@ import {
 import Map from './components/Map';
 import OverlayPanel from './components/OverlayPanel';                    
 import { sanitizeGeoJSON } from './utils/geojson';
+import { logError } from './utils/logError';
 
 const faqs = [
   { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
@@ -106,72 +107,49 @@ export default function App() {
   const [rsvps, setRsvps] = useState([]);
   const [overlayGroups, setOverlayGroups] = useState([]);
   const [hiddenGroupIds, setHiddenGroupIds] = useState([]);
-  const [hiddenItemKeys, setHiddenItemKeys] = useState([]);   
-
+  const [hiddenItemKeys, setHiddenItemKeys] = useState([]);
+  
   // ── Firebase Auth Listener ────────────────────────────────────────────
-  // useEffect(() => {
-  //   const unsub = onAuthStateChanged(auth, async (user) => {
-  //     try {
-  //       if (user) {
-  //         const token = await user.getIdTokenResult();   // reads custom claims
-  //         const snap = await getDoc(doc(db, 'users', user.uid));
-  //         const data = snap.exists() ? snap.data() : {};
-  //         setCurrentUser({ id: user.uid, name: data.name || '', email: user.email });
-  //         setIsAdmin(token.claims.admin === true);        // ← the only admin source of truth
-  //         setUserVotes(data.votes || {});
-  //       } else {
-  //         setCurrentUser(null);
-  //         setIsAdmin(false);
-  //         setUserVotes({});
-  //         setView('user');
-  //       }
-  //     } catch (err) {
-  //       console.error('auth-listener', err);
-  //       setIsAdmin(false);
-  //     } finally {
-  //       setAuthLoading(false);
-  //     }
-  //   });
-  //   return unsub;
-  // }, []);
-
-  // ── Firestore Real-Time Listeners ─────────────────────────────────────
-  // useEffect(() => {
-  //   const unsubVolunteers = onSnapshot(
-  //     query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
-  //     snap => setVolunteers(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-  //   );
-    // const unsubEvents = onSnapshot(
-    //   query(collection(db, 'events'), orderBy('date', 'asc')),
-    //   snap => setEvents(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    // );
-    // const unsubForum = onSnapshot(
-    //   query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
-    //   snap => setForumPosts(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    // );
-    // const unsubDocs = onSnapshot(
-    //   query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
-    //   snap => setAllUserDocs(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    // );
-    // const unsubMailing = onSnapshot(
-    //   collection(db, 'mailingList'),
-    //   snap => setMailingList(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-    // );
-
-    // ── Public listeners (events + approved forum posts) ──
 useEffect(() => {
-  const unsubEvents = onSnapshot(
-    query(collection(db, 'events'), orderBy('date', 'asc')),
-    snap => setEvents(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-    err => logError(err, 'events-listener')
-  );
-  const unsubForum = onSnapshot(
-    query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
-    snap => setForumPosts(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-    err => logError(err, 'forum-listener')
-  );
-  return () => { unsubEvents(); unsubForum(); };
+  const unsub = onAuthStateChanged(auth, async (user) => {
+    try {
+      if (user) {
+        const token = await user.getIdTokenResult();
+        const snap = await getDoc(doc(db, 'users', user.uid));
+        const data = snap.exists() ? snap.data() : {};
+        setCurrentUser({ id: user.uid, name: data.name || '', email: user.email });
+        setIsAdmin(token.claims.admin === true);
+        setUserVotes(data.votes || {});
+      } else {
+        setCurrentUser(null);
+        setIsAdmin(false);
+        setUserVotes({});
+        setView('user');
+      }
+    } catch (err) {
+      logError(err, 'auth-listener');
+      setIsAdmin(false);
+    } finally {
+      setAuthLoading(false);
+    }
+  });
+  return unsub;
 }, []);
+
+  // ── Public listeners (events + approved forum posts) ──
+  useEffect(() => {
+    const unsubEvents = onSnapshot(
+      query(collection(db, 'events'), orderBy('date', 'asc')),
+      snap => setEvents(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'events-listener')
+    );
+    const unsubForum = onSnapshot(
+      query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
+      snap => setForumPosts(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'forum-listener')
+    );
+    return () => { unsubEvents(); unsubForum(); };
+  }, []);
 
 // ── User-scoped: own RSVPs only ──
 useEffect(() => {
@@ -182,8 +160,21 @@ useEffect(() => {
     err => logError(err, 'rsvps-listener')
   );
   return unsub;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
 }, [currentUser?.id]);
 
+const toggleRsvp = (eventId) => {
+  if (!currentUser) { setShowAuthModal(true); return; }   // ← gate it
+  if (isRsvped(eventId)) {
+    const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser.id);
+    if (existing) {
+      deleteDoc(doc(db, 'rsvps', existing.id)).catch(err => logError(err, 'toggleRsvp-delete'));
+    }
+  } else {
+    setRsvpForm({ eventId, name: currentUser.name || '', email: currentUser.email || '', comments: '' });
+    setShowRsvpModal(true);
+  }
+};
 
 // ── Admin-only listeners ──
 useEffect(() => {
@@ -209,23 +200,7 @@ useEffect(() => {
   return () => { unsubVolunteers(); unsubDocs(); unsubMailing(); };
 }, [isAdmin]);
 
-const unsubRsvps = onSnapshot(
-  collection(db, 'rsvps'),
-  snap => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-  );
-  // ★ overlay groups listener (replaces old mapOverlays)
-  // const unsubOverlayGroups = onSnapshot(
-  //   query(collection(db, 'overlayGroups'), orderBy('createdAt', 'asc')),
-  //   snap => setOverlayGroups(snap.docs.map(d => ({ id: d.id, ...d.data() })))
-  // );
-  return () => {
-    unsubVolunteers(); unsubEvents(); unsubForum();
-    unsubDocs(); unsubMailing(); unsubRsvps();
-    // unsubOverlayGroups();                                                // ★
-  };
-  }, []);
-
-   useEffect(() => {
+  useEffect(() => {
     try {
       const saved = localStorage.getItem('overlayGroups');
       if (saved) setOverlayGroups(JSON.parse(saved));
@@ -237,13 +212,13 @@ const unsubRsvps = onSnapshot(
     catch (e) { console.warn('Failed to save overlays to localStorage', e); }
   }, [overlayGroups]);
 
-
   useEffect(() => {
-  try {
-    const saved = localStorage.getItem('hiddenItemKeys');
-    if (saved) setHiddenItemKeys(JSON.parse(saved));
-  } catch {}
+    try {
+      const saved = localStorage.getItem('hiddenItemKeys');
+      if (saved) setHiddenItemKeys(JSON.parse(saved));
+    } catch {}
   }, []);
+
   useEffect(() => {
     try { localStorage.setItem('hiddenItemKeys', JSON.stringify(hiddenItemKeys)); } catch {}
   }, [hiddenItemKeys]);
@@ -263,40 +238,47 @@ const toggleOverlayGroup = (id) =>
     prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
   );
 
-const toggleOverlayItem = (groupId, title) => {
-  const key = `${groupId}::${title}`;
-  setHiddenItemKeys(prev =>
-    prev.includes(key) ? prev.filter(x => x !== key) : [...prev, key]
-  );
-};
-
 // ── Auth Handlers ─────────────────────────────────────────────────────
 const handleCreateAccount = async (e) => {
   e.preventDefault(); setAuthError('');
   const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
   const cleanEmail = sanitizeEmail(authForm.email);
-  if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
+  if (!cleanName)  { setAuthError('Please enter a valid name.'); return; }
   if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
   const { blocked, reason } = detectMalicious(cleanName);
   if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
   try {
     const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password);
-    await setDoc(doc(db, 'users', user.uid), { name: cleanName, email: cleanEmail, joinDate: serverTimestamp(), role: 'user', votes: {} });
+    await setDoc(doc(db, 'users', user.uid), {
+      name: cleanName, email: cleanEmail, joinDate: serverTimestamp(), role: 'user', votes: {},
+    });
     setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
-  } catch (err) { setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim()); }
+  } catch (err) {
+    setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim());
+    logError(err, 'handleCreateAccount', { email: cleanEmail });
+  }
 };
+
 const handleSignIn = async (e) => {
   e.preventDefault(); setAuthError('');
-  try { await signInWithEmailAndPassword(auth, authForm.email, authForm.password); setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' }); }
-  catch { setAuthError('Invalid email or password.'); }
+  try {
+    await signInWithEmailAndPassword(auth, authForm.email, authForm.password);
+    setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
+  } catch (err) {
+    setAuthError('Invalid email or password.');   // generic on purpose
+    logError(err, 'handleSignIn');                // real cause goes to errorLogs
+  }
 };
-const handleSignOut = async () => { await signOut(auth); setPage('home'); };
 
-// ── Volunteer Signup ──────────────────────────────────────────────────
+const handleSignOut = async () => {
+  try { await signOut(auth); setPage('home'); }
+  catch (err) { logError(err, 'handleSignOut'); }
+};
+
 const handleSignup = async (e) => {
   e.preventDefault(); setSignupError('');
   const clean = sanitizeVolunteerForm(form);
-  if (!clean.name) { setSignupError('Please enter a valid name.'); return; }
+  if (!clean.name)  { setSignupError('Please enter a valid name.'); return; }
   if (!clean.email) { setSignupError('Please enter a valid email address.'); return; }
   const nameCheck = detectMalicious(clean.name);
   if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
@@ -304,40 +286,46 @@ const handleSignup = async (e) => {
     await addDoc(collection(db, 'volunteers'), { ...clean, joinDate: serverTimestamp() });
     setForm({ name: '', email: '', phone: '' }); setSubmitted(true);
     setTimeout(() => setSubmitted(false), 3000);
-  } catch (err) { console.error(err); }
+  } catch (err) {
+    setSignupError('Something went wrong. Please try again.');
+    logError(err, 'handleSignup');
+  }
 };
 
-// ── Mailing List ──────────────────────────────────────────────────────
 const handleMailingList = async (e) => {
   e.preventDefault();
   const cleanEmail = sanitizeEmail(mailForm);
   if (!cleanEmail) return;
-  const exists = mailingList.some(m => m.email.toLowerCase() === cleanEmail);
-  if (!exists) await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
-  setMailForm(''); setMailSubmitted(true);
-  setTimeout(() => setMailSubmitted(false), 3000);
+  try {
+    const exists = mailingList.some(m => m.email.toLowerCase() === cleanEmail);
+    if (!exists) await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
+    setMailForm(''); setMailSubmitted(true);
+    setTimeout(() => setMailSubmitted(false), 3000);
+  } catch (err) {
+    logError(err, 'handleMailingList');
+  }
 };
 
-// ── RSVP ──────────────────────────────────────────────────────────────
 const handleRsvpSubmit = async (e) => {
   e.preventDefault(); setRsvpError('');
+  if (!currentUser) { setRsvpError('Please sign in to RSVP.'); return; }
   const clean = sanitizeRsvpForm(rsvpForm);
-  if (!clean.name) { setRsvpError('Please enter a valid name.'); return; }
+  if (!clean.name)  { setRsvpError('Please enter a valid name.'); return; }
   if (!clean.email) { setRsvpError('Please enter a valid email address.'); return; }
   const commentCheck = detectMalicious(clean.comments);
   if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
-  await addDoc(collection(db, 'rsvps'), { eventId: rsvpForm.eventId, ...clean, userId: currentUser?.id || 'guest', createdAt: serverTimestamp() });
-  setShowRsvpModal(false); setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
-};
-const toggleRsvp = (eventId) => {
-  if (isRsvped(eventId)) {
-    const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser?.id);
-    if (existing) deleteDoc(doc(db, 'rsvps', existing.id));
-  } else {
-    setRsvpForm({ eventId, name: currentUser?.name || '', email: currentUser?.email || '', comments: '' });
-    setShowRsvpModal(true);
+  try {
+    await addDoc(collection(db, 'rsvps'), {
+      eventId: rsvpForm.eventId, ...clean, userId: currentUser.id, createdAt: serverTimestamp(),
+    });
+    setShowRsvpModal(false);
+    setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
+  } catch (err) {
+    setRsvpError('Could not submit RSVP. Please try again.');
+    logError(err, 'handleRsvpSubmit', { eventId: rsvpForm.eventId });
   }
 };
+
 
 // ── File Upload ───────────────────────────────────────────────────────
 const handleFileUpload = async (e) => {
@@ -345,45 +333,63 @@ const handleFileUpload = async (e) => {
   if (!currentUser) { setShowAuthModal(true); return; }
   const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
   if (!allowedTypes.includes(file.type)) { setUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
-  if (file.size > 10 * 1024 * 1024) { setUploadError('File must be under 10 MB.'); return; }
+  if (file.size > 10 * 1024 * 1024)      { setUploadError('File must be under 10 MB.'); return; }
   setUploadError(''); setUploadLoading(true);
   try {
-    const storageRef = ref(storage, `documents/${currentUser.id}/${Date.now()}_${file.name}`);
+    const safeName = file.name.replace(/[^\w.\-]/g, '_').slice(0, 100);   // sanitize storage path
+    const storageRef = ref(storage, `documents/${currentUser.id}/${Date.now()}_${safeName}`);
     await uploadBytes(storageRef, file);
     const url = await getDownloadURL(storageRef);
-    await addDoc(collection(db, 'documents'), { userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email, name: file.name, type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG', size: `${(file.size / 1024).toFixed(0)} KB`, uploadDate: serverTimestamp(), status: 'pending', storageUrl: url });
-  } catch (err) { setUploadError('Upload failed. Please try again.'); console.error(err); }
-  finally { setUploadLoading(false); e.target.value = ''; }
+    await addDoc(collection(db, 'documents'), {
+      userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email,
+      name: safeName,
+      type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
+      size: `${(file.size / 1024).toFixed(0)} KB`,
+      uploadDate: serverTimestamp(), status: 'pending', storageUrl: url,
+    });
+  } catch (err) {
+    setUploadError('Upload failed. Please try again.');
+    logError(err, 'handleFileUpload', { fileName: file.name, size: file.size });
+  } finally {
+    setUploadLoading(false); e.target.value = '';
+  }
 };
 
 // ── Voting ────────────────────────────────────────────────────────────
 const handleVote = async (postId, replyId, type) => {
   if (!currentUser) { setShowAuthModal(true); return; }
-  const key = `${postId}_${replyId || 'post'}_${type}`;
-  const oppositeKey = `${postId}_${replyId || 'post'}_${type === 'up' ? 'down' : 'up'}`;
-  const hasVoted = userVotes[key]; const hasOpposite = userVotes[oppositeKey];
-  const postRef = doc(db, 'forumPosts', postId);
-  const post = forumPosts.find(p => p.id === postId);
-  if (replyId) {
-    const updatedReplies = (post.replies || []).map(r => {
-      if (r.id !== replyId) return r;
-      let up = r.upvotes || 0, down = r.downvotes || 0;
-      if (hasVoted) { type === 'up' ? up-- : down--; }
-      else { type === 'up' ? up++ : down++; if (hasOpposite) { type === 'up' ? down-- : up--; } }
-      return { ...r, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };
-    });
-    await updateDoc(postRef, { replies: updatedReplies });
-  } else {
-    const delta = {};
-    if (hasVoted) delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
-    else { delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1); if (hasOpposite) delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1); }
-    await updateDoc(postRef, delta);
+  try {
+    const key = `${postId}_${replyId || 'post'}_${type}`;
+    const oppositeKey = `${postId}_${replyId || 'post'}_${type === 'up' ? 'down' : 'up'}`;
+    const hasVoted = userVotes[key]; const hasOpposite = userVotes[oppositeKey];
+    const postRef = doc(db, 'forumPosts', postId);
+    const post = forumPosts.find(p => p.id === postId);
+    if (replyId) {
+      const updatedReplies = (post.replies || []).map(r => {
+        if (r.id !== replyId) return r;
+        let up = r.upvotes || 0, down = r.downvotes || 0;
+        if (hasVoted) { type === 'up' ? up-- : down--; }
+        else { type === 'up' ? up++ : down++; if (hasOpposite) { type === 'up' ? down-- : up--; } }
+        return { ...r, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };
+      });
+      await updateDoc(postRef, { replies: updatedReplies });
+    } else {
+      const delta = {};
+      if (hasVoted) delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
+      else {
+        delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1);
+        if (hasOpposite) delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1);
+      }
+      await updateDoc(postRef, delta);
+    }
+    const newVotes = { ...userVotes };
+    if (hasVoted) delete newVotes[key];
+    else { newVotes[key] = true; if (hasOpposite) delete newVotes[oppositeKey]; }
+    setUserVotes(newVotes);
+    await updateDoc(doc(db, 'users', currentUser.id), { votes: newVotes });
+  } catch (err) {
+    logError(err, 'handleVote', { postId, replyId, type });
   }
-  const newVotes = { ...userVotes };
-  if (hasVoted) delete newVotes[key];
-  else { newVotes[key] = true; if (hasOpposite) delete newVotes[oppositeKey]; }
-  setUserVotes(newVotes);
-  await updateDoc(doc(db, 'users', currentUser.id), { votes: newVotes });
 };
 
 // ── Forum ─────────────────────────────────────────────────────────────
@@ -394,41 +400,144 @@ const handleReply = async (postId) => {
   if (!cleanText) return;
   const { blocked, reason } = detectMalicious(cleanText);
   if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
-  const post = forumPosts.find(p => p.id === postId);
-  const newReply = { id: Date.now().toString(), author: currentUser.name, authorId: currentUser.id, text: cleanText, date: new Date().toLocaleDateString(), flagged: false, upvotes: 0, downvotes: 0 };
-  await updateDoc(doc(db, 'forumPosts', postId), { replies: [...(post.replies || []), newReply] });
-  setReplyText('');
+  try {
+    const post = forumPosts.find(p => p.id === postId);
+    const newReply = {
+      id: Date.now().toString(), author: currentUser.name, authorId: currentUser.id,
+      text: cleanText, date: new Date().toLocaleDateString(),
+      flagged: false, upvotes: 0, downvotes: 0,
+    };
+    await updateDoc(doc(db, 'forumPosts', postId), { replies: [...(post.replies || []), newReply] });
+    setReplyText('');
+  } catch (err) {
+    setPostError('Could not post reply. Please try again.');
+    logError(err, 'handleReply', { postId });
+  }
 };
+
 const handleNewPost = async (e) => {
   e.preventDefault(); if (!currentUser) return; setPostError('');
   const clean = sanitizePostForm(newPostForm);
-  if (!clean.title) { setPostError('Please enter a valid title.'); return; }
+  if (!clean.title)   { setPostError('Please enter a valid title.'); return; }
   if (!clean.content) { setPostError('Please enter post content.'); return; }
   const titleCheck = detectMalicious(clean.title);
   if (titleCheck.blocked) { setPostError(`Post blocked: ${titleCheck.reason}`); return; }
   const contentCheck = detectMalicious(clean.content);
   if (contentCheck.blocked) { setPostError(`Post blocked: ${contentCheck.reason}`); return; }
-  await addDoc(collection(db, 'forumPosts'), { author: currentUser.name, authorId: currentUser.id, title: clean.title, content: clean.content, date: new Date().toLocaleDateString(), createdAt: serverTimestamp(), flagged: false, status: 'pending', upvotes: 0, downvotes: 0, replies: [] });
-  setNewPostForm({ title: '', content: '' }); setShowNewPostModal(false);
+  try {
+    await addDoc(collection(db, 'forumPosts'), {
+      author: currentUser.name, authorId: currentUser.id,
+      title: clean.title, content: clean.content,
+      date: new Date().toLocaleDateString(), createdAt: serverTimestamp(),
+      flagged: false, status: 'pending', upvotes: 0, downvotes: 0, replies: [],
+    });
+    setNewPostForm({ title: '', content: '' }); setShowNewPostModal(false);
+  } catch (err) {
+    setPostError('Could not submit post. Please try again.');
+    logError(err, 'handleNewPost');
+  }
 };
-const flagPost = async (postId) => await updateDoc(doc(db, 'forumPosts', postId), { flagged: true });
+
+const flagPost = async (postId) => {
+  try { await updateDoc(doc(db, 'forumPosts', postId), { flagged: true }); }
+  catch (err) { logError(err, 'flagPost', { postId }); }
+};
 const flagReply = async (postId, replyId) => {
-  const post = forumPosts.find(p => p.id === postId);
-  await updateDoc(doc(db, 'forumPosts', postId), { replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r) });
+  try {
+    const post = forumPosts.find(p => p.id === postId);
+    await updateDoc(doc(db, 'forumPosts', postId), {
+      replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r),
+    });
+  } catch (err) { logError(err, 'flagReply', { postId, replyId }); }
 };
+
+const deleteVolunteer = async (id) => {
+  try { await deleteDoc(doc(db, 'volunteers', id)); }
+  catch (err) { logError(err, 'deleteVolunteer', { id }); }
+};
+
+const saveEdit = async () => {
+  try {
+    // eslint-disable-next-line no-unused-vars
+    const { id, joinDate, ...data } = editForm;
+    const clean = sanitizeVolunteerForm(data);
+    if (!clean.name || !clean.email) return;
+    await updateDoc(doc(db, 'volunteers', editingId), clean);
+    setEditingId(null);
+  } catch (err) { logError(err, 'saveEdit', { editingId }); }
+};
+
+const removeMail = async (item) => {
+  try { await deleteDoc(doc(db, 'mailingList', item.id)); }
+  catch (err) { logError(err, 'removeMail', { id: item?.id }); }
+};
+
+const saveEvent = async (e) => {
+  e.preventDefault(); setEventError('');
+  const clean = sanitizeEventForm(eventForm);
+  if (!clean.title)    { setEventError('Please enter a valid title.'); return; }
+  if (!clean.location) { setEventError('Please enter a valid location.'); return; }
+  const titleCheck = detectMalicious(clean.title);
+  if (titleCheck.blocked) { setEventError(`Invalid content: ${titleCheck.reason}`); return; }
+  const descCheck  = detectMalicious(clean.description);
+  if (descCheck.blocked)  { setEventError(`Invalid content: ${descCheck.reason}`); return; }
+  try {
+    if (editingEventId) await updateDoc(doc(db, 'events', editingEventId), clean);
+    else                await addDoc(collection(db, 'events'), { ...clean, createdAt: serverTimestamp() });
+    setShowEventModal(false);
+  } catch (err) {
+    setEventError('Could not save event. Please try again.');
+    logError(err, 'saveEvent', { editingEventId });
+  }
+};
+
+const deleteEvent = async (id) => {
+  try { await deleteDoc(doc(db, 'events', id)); }
+  catch (err) { logError(err, 'deleteEvent', { id }); }
+};
+
+const approveDoc = async (id) => {
+  try { await updateDoc(doc(db, 'documents', id), { status: 'approved' }); }
+  catch (err) { logError(err, 'approveDoc', { id }); }
+};
+const rejectDoc = async (id) => {
+  try { await updateDoc(doc(db, 'documents', id), { status: 'rejected' }); }
+  catch (err) { logError(err, 'rejectDoc', { id }); }
+};
+const deleteDocRecord = async (id) => {
+  try { await deleteDoc(doc(db, 'documents', id)); }
+  catch (err) { logError(err, 'deleteDocRecord', { id }); }
+};
+const approvePost = async (id) => {
+  try { await updateDoc(doc(db, 'forumPosts', id), { status: 'approved', flagged: false }); }
+  catch (err) { logError(err, 'approvePost', { id }); }
+};
+const deletePost = async (id) => {
+  try {
+    await deleteDoc(doc(db, 'forumPosts', id));
+    setAdminViewThread(null); setSelectedPost(null);
+  } catch (err) { logError(err, 'deletePost', { id }); }
+};
+const deleteReply = async (postId, replyId) => {
+  try {
+    const post = forumPosts.find(p => p.id === postId);
+    await updateDoc(doc(db, 'forumPosts', postId), {
+      replies: (post.replies || []).filter(r => r.id !== replyId),
+    });
+  } catch (err) { logError(err, 'deleteReply', { postId, replyId }); }
+};
+const unflagReply = async (postId, replyId) => {
+  try {
+    const post = forumPosts.find(p => p.id === postId);
+    await updateDoc(doc(db, 'forumPosts', postId), {
+      replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: false } : r),
+    });
+  } catch (err) { logError(err, 'unflagReply', { postId, replyId }); }
+};
+
 
 // ── Admin Handlers ────────────────────────────────────────────────────
-const deleteVolunteer = async (id) => await deleteDoc(doc(db, 'volunteers', id));
 const startEdit = (v) => { setEditingId(v.id); setEditForm(v); };
-const saveEdit = async () => {
-  const { id, joinDate, ...data } = editForm;
-  const clean = sanitizeVolunteerForm(data);
-  if (!clean.name || !clean.email) return;
-  await updateDoc(doc(db, 'volunteers', editingId), clean);
-  setEditingId(null);
-};
-
-const removeMail = async (item) => await deleteDoc(doc(db, 'mailingList', item.id));
 
 // ── Overlay Group Handlers (local mode) ────────────────────────────── ★
 const handleImportOverlay = (e) => {
@@ -507,34 +616,7 @@ const handleImportOverlay = (e) => {
     setEventForm({ title: evt.title || '', date: evt.date || '', time: evt.time || '', location: evt.location || '', lat: evt.lat ?? null, lng: evt.lng ?? null, description: evt.description || '' });
     setEditingEventId(evt.id); setShowEventModal(true);
   };
-  const saveEvent = async (e) => {
-    e.preventDefault(); setEventError('');
-    const clean = sanitizeEventForm(eventForm);
-    if (!clean.title) { setEventError('Please enter a valid title.'); return; }
-    if (!clean.location) { setEventError('Please enter a valid location.'); return; }
-    const titleCheck = detectMalicious(clean.title);
-    if (titleCheck.blocked) { setEventError(`Invalid content: ${titleCheck.reason}`); return; }
-    const descCheck = detectMalicious(clean.description);
-    if (descCheck.blocked) { setEventError(`Invalid content: ${descCheck.reason}`); return; }
-    if (editingEventId) await updateDoc(doc(db, 'events', editingEventId), clean);
-    else await addDoc(collection(db, 'events'), { ...clean, createdAt: serverTimestamp() });
-    setShowEventModal(false);
-  };
-  const deleteEvent = async (id) => await deleteDoc(doc(db, 'events', id));
 
-  const approveDoc = async (id) => await updateDoc(doc(db, 'documents', id), { status: 'approved' });
-  const rejectDoc = async (id) => await updateDoc(doc(db, 'documents', id), { status: 'rejected' });
-  const deleteDocRecord = async (id) => await deleteDoc(doc(db, 'documents', id));
-  const approvePost = async (id) => await updateDoc(doc(db, 'forumPosts', id), { status: 'approved', flagged: false });
-  const deletePost = async (id) => { await deleteDoc(doc(db, 'forumPosts', id)); setAdminViewThread(null); setSelectedPost(null); };
-  const deleteReply = async (postId, replyId) => {
-    const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), { replies: (post.replies || []).filter(r => r.id !== replyId) });
-  };
-  const unflagReply = async (postId, replyId) => {
-    const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), { replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: false } : r) });
-  };
   const getAllUserComments = (authorId) => {
     const comments = [];
     forumPosts.forEach(p => {
@@ -556,7 +638,7 @@ const handleImportOverlay = (e) => {
   const adminTabs = [
     { id: 'volunteers', icon: Users, label: 'Volunteers' },
     { id: 'events', icon: Calendar, label: 'Events' },
-    { id: 'overlays', icon: Layers, label: 'Overlays' },                  // ★ new
+    { id: 'overlays', icon: Layers, label: 'Overlays' },                  
     { id: 'documents', icon: FileText, label: 'Documents' },
     { id: 'forum', icon: MessageSquare, label: 'Forum' },
     { id: 'mailing', icon: Mail, label: 'Mailing' },
@@ -698,7 +780,6 @@ const handleImportOverlay = (e) => {
     </div>
   );
 
-  // ★ Import overlay modal — new
   const ImportOverlayModal = () => {
     let preview = null;
     try {
