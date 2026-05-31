@@ -213,15 +213,21 @@ useEffect(() => {
   }, [overlayGroups]);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('hiddenItemKeys');
-      if (saved) setHiddenItemKeys(JSON.parse(saved));
-    } catch {}
-  }, []);
+  try {
+    const saved = localStorage.getItem('hiddenItemKeys');
+    if (saved) setHiddenItemKeys(JSON.parse(saved));
+  } catch (err) {
+    logError(err, 'load-hiddenItemKeys');
+  }
+}, []);
 
-  useEffect(() => {
-    try { localStorage.setItem('hiddenItemKeys', JSON.stringify(hiddenItemKeys)); } catch {}
-  }, [hiddenItemKeys]);
+useEffect(() => {
+  try {
+    localStorage.setItem('hiddenItemKeys', JSON.stringify(hiddenItemKeys));
+  } catch (err) {
+    logError(err, 'save-hiddenItemKeys');   // quota exceeded, private mode, etc.
+  }
+}, [hiddenItemKeys]);
 
   // ── Derived State ─────────────────────────────────────────────────────
   const userDocs = allUserDocs.filter(d => d.userId === currentUser?.id);
@@ -336,7 +342,7 @@ const handleFileUpload = async (e) => {
   if (file.size > 10 * 1024 * 1024)      { setUploadError('File must be under 10 MB.'); return; }
   setUploadError(''); setUploadLoading(true);
   try {
-    const safeName = file.name.replace(/[^\w.\-]/g, '_').slice(0, 100);   // sanitize storage path
+    const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);   // sanitize storage path
     const storageRef = ref(storage, `documents/${currentUser.id}/${Date.now()}_${safeName}`);
     await uploadBytes(storageRef, file);
     const url = await getDownloadURL(storageRef);
@@ -564,22 +570,28 @@ const handleImportOverlay = (e) => {
   };
 
   const handleImportFile = (e) => {
-    const file = e.target.files?.[0]; if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result || '');
-      setImportJson(text); setImportError('');
-      try {
-        const parsed = sanitizeGeoJSON(JSON.parse(text));
-        if (!importName.trim()) setImportName(
-          (parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60)
-        );
-        const s = parsed.features.find(f => f.properties?.stroke)?.properties?.stroke;
-        if (s) setImportColor(s);
-      } catch {}
-    };
-    reader.readAsText(file); e.target.value = '';
+  const file = e.target.files?.[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const text = String(reader.result || '');
+    setImportJson(text); setImportError('');
+    try {
+      const parsed = sanitizeGeoJSON(JSON.parse(text));
+      if (!importName.trim()) setImportName(
+        (parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60)
+      );
+      const s = parsed.features.find(f => f.properties?.stroke)?.properties?.stroke;
+      if (s) setImportColor(s);
+    } catch (err) {
+      // SyntaxError = malformed JSON from user, expected. Anything else is worth logging.
+      if (!(err instanceof SyntaxError)) {
+        logError(err, 'handleImportFile-parse', { fileName: file.name });
+      }
+    }
   };
+  reader.onerror = () => logError(reader.error, 'handleImportFile-read', { fileName: file.name });
+  reader.readAsText(file); e.target.value = '';
+};
 
   const deleteOverlayGroup = (id) => {
     setOverlayGroups(prev => prev.filter(g => g.id !== id));
@@ -660,7 +672,7 @@ const handleImportOverlay = (e) => {
 
   // ── Modals ────────────────────────────────────────────────────────────
   const AuthModal = () => (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-2000 p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-800">{authMode === 'signin' ? 'Sign In' : 'Create Account'}</h2>
@@ -679,7 +691,7 @@ const handleImportOverlay = (e) => {
   );
 
   const RsvpModal = () => (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-centerz-2000 p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-800">RSVP</h2>
@@ -697,7 +709,7 @@ const handleImportOverlay = (e) => {
   );
 
   const NewPostModal = () => (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-2000 p-4">
       <div className="bg-white rounded-2xl p-8 max-w-lg w-full shadow-2xl">
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-2xl font-bold text-gray-800">New Post</h2>
@@ -719,7 +731,7 @@ const handleImportOverlay = (e) => {
 
   // ★ Event map modal — overlay panel added
   const EventMapModal = () => selectedEventMap && (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-2000 p-4">
       <div className="bg-white rounded-2xl p-6 max-w-4xl w-full shadow-2xl">
         <div className="flex justify-between items-center mb-4">
           <div>
@@ -743,7 +755,7 @@ const handleImportOverlay = (e) => {
   );
 
   const EventFormModal = () => showEventModal && (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-2000 p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl p-8 max-w-2xl w-full shadow-2xl my-8">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-800">{editingEventId ? 'Edit Event' : 'New Event'}</h2>
@@ -794,9 +806,9 @@ const handleImportOverlay = (e) => {
           })),
         };
       }
-    } catch {}
+    } catch { preview = null;}
     return (
-      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-2000 p-4 overflow-y-auto">
         <div className="bg-white rounded-2xl p-8 max-w-2xl w-full shadow-2xl my-8">
           <div className="flex justify-between items-center mb-6">
             <h2 className="text-2xl font-bold text-gray-800">Import GeoJSON Overlay</h2>
@@ -1106,7 +1118,7 @@ const handleImportOverlay = (e) => {
   // ── User Layout ───────────────────────────────────────────────────────
   const UserView = () => (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-cyan-50 to-emerald-50 flex">
-      <button onClick={() => setSidebarOpen(!sidebarOpen)} className={`fixed top-4 ${sidebarOpen ? 'left-52' : 'left-4'} z-50 bg-teal-600 hover:bg-teal-700 text-white p-2.5 rounded-xl shadow-lg transition-all duration-300 flex items-center gap-2`}>
+      <button onClick={() => setSidebarOpen(!sidebarOpen)} className={`fixed top-4 ${sidebarOpen ? 'left-52' : 'left-4'} z-2000 bg-teal-600 hover:bg-teal-700 text-white p-2.5 rounded-xl shadow-lg transition-all duration-300 flex items-center gap-2`}>
         {sidebarOpen ? <PanelLeftClose size={20} /> : <><PanelLeft size={20} /><span className="text-sm pr-1">Menu</span></>}
       </button>
       <div className={`${sidebarOpen ? 'w-64' : 'w-0'} bg-white border-r flex flex-col transition-all duration-300 overflow-hidden`}>
@@ -1125,18 +1137,18 @@ const handleImportOverlay = (e) => {
       </div>
       <div className="flex-1 p-8 overflow-auto">
         <div className={`transition-all ${sidebarOpen ? '' : 'ml-16'}`}>
-          {page === 'home' && <HomePage />}
-          {page === 'calendar' && <CalendarPage />}
-          {page === 'forum' && <ForumPage />}
-          {page === 'documents' && <DocumentsPage />}
-          {page === 'plants' && <PlantsPage />}
-          {page === 'profile' && <ProfilePage />}
+          {page === 'home' && HomePage()}
+          {page === 'calendar' && CalendarPage()}
+          {page === 'forum' && ForumPage()}
+          {page === 'documents' && DocumentsPage()}
+          {page === 'plants' && PlantsPage()}
+          {page === 'profile' && ProfilePage()}
         </div>
       </div>
-      {showAuthModal && <AuthModal />}
-      {showRsvpModal && <RsvpModal />}
-      {selectedEventMap && <EventMapModal />}
-      {showNewPostModal && <NewPostModal />}
+      {showAuthModal && AuthModal()}
+      {showRsvpModal && RsvpModal()}
+      {selectedEventMap && EventMapModal()}
+      {showNewPostModal && NewPostModal()}
     </div>
   );
 
@@ -1418,15 +1430,15 @@ const handleImportOverlay = (e) => {
             </button>
           ))}
         </div>
-        {adminTab === 'volunteers' && <AdminVolunteers />}
-        {adminTab === 'events' && <AdminEvents />}
-        {adminTab === 'overlays' && <AdminOverlays />}
-        {adminTab === 'documents' && <AdminDocuments />}
-        {adminTab === 'forum' && <AdminForum />}
-        {adminTab === 'mailing' && <AdminMailing />}
+        {adminTab === 'volunteers' && AdminVolunteers()}
+        {adminTab === 'events' && AdminEvents()}
+        {adminTab === 'overlays' && AdminOverlays()}
+        {adminTab === 'documents' && AdminDocuments()}
+        {adminTab === 'forum' && AdminForum()}
+        {adminTab === 'mailing' && AdminMailing()}
       </div>
-      {showEventModal && <EventFormModal />}
-      {showImportModal && <ImportOverlayModal />}
+      {showEventModal && EventFormModal()}
+      {showImportModal && ImportOverlayModal()}
     </div>
   );
 
@@ -1441,12 +1453,12 @@ const handleImportOverlay = (e) => {
   return (
     <div>
       {isAdmin && (
-        <div className="fixed top-4 right-4 z-50 bg-white rounded-full shadow-lg p-1 flex">
+        <div className="fixed top-4 right-4 z-2000 bg-white rounded-full shadow-lg p-1 flex">
           <button onClick={() => setView('user')} className={`px-4 py-2 rounded-full text-sm font-medium ${view === 'user' ? 'bg-teal-500 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>User View</button>
           <button onClick={() => setView('admin')} className={`px-4 py-2 rounded-full text-sm font-medium ${view === 'admin' ? 'bg-slate-700 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>Admin</button>
         </div>
       )}
-      {view === 'user' || !isAdmin ? <UserView /> : <AdminView />}
+      {view === 'user' || !isAdmin ? UserView() : AdminView()}
     </div>
   );
 }
