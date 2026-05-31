@@ -124,22 +124,31 @@ export default function OverlayPanel({ groups = [], visibleIds = [], onToggle })
   const vis = new Set(visibleIds);
 
   const getLegend = (g) => {
-    const ctx = g.geojson?.context?.legend?.items;
-    if (ctx?.length) return ctx;
-    return (g.geojson?.features || [])
-      .filter(f => f.properties?.legendTitle)
-      .map(f => ({
-        title:       f.properties.legendTitle,
-        type:        f.properties.type || f.geometry?.type || '?',
-        stroke:      f.properties.stroke      || f.properties.strokeHex || '#999',
-        fill:        f.properties.fill         || f.properties.fillHex   || 'transparent',
-        strokeStyle: f.properties.strokeStyle  || 'solid',
-        strokeWidth: f.properties.strokeWidth  || 3,
-        fillPattern: f.properties.fillPattern  || 'solid',
-        textColor:   f.properties.textColor,
-        textBg:      f.properties.textBg,
-      }));
-  };
+    const raw = g.geojson?.context?.legend?.items?.length
+      ? g.geojson.context.legend.items
+      : (g.geojson?.features || [])
+          .filter(f => f.properties?.legendTitle)
+          .map(f => ({
+            title:       f.properties.legendTitle,
+            type:        f.properties.type || f.geometry?.type || '?',
+            stroke:      f.properties.stroke      || f.properties.strokeHex || '#999',
+            fill:        f.properties.fill         || f.properties.fillHex   || 'transparent',
+            strokeStyle: f.properties.strokeStyle  || 'solid',
+            strokeWidth: f.properties.strokeWidth  || 3,
+            fillPattern: f.properties.fillPattern  || 'solid',
+            textColor:   f.properties.textColor,
+            textBg:      f.properties.textBg,
+          }));
+
+      // Dedupe by title + color so repeated zones collapse into one legend row.
+      const seen = new Set();
+      return raw.filter(it => {
+        const key = `${it.title}|${it.stroke}|${it.fill}|${it.fillPattern}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    };
 
   return (
     <div className="absolute bottom-4 left-4 z-[1000] select-none flex flex-col"

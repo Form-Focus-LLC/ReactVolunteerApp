@@ -19,7 +19,7 @@ import {
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
-  sanitizeText, sanitizeMultiline, sanitizeEmail, sanitizePhone,
+  sanitizeText, sanitizeMultiline, sanitizeEmail,
   detectMalicious, enforceLimit,
   sanitizeVolunteerForm, sanitizeRsvpForm, sanitizePostForm,
   sanitizeEventForm, LIMITS
@@ -111,31 +111,31 @@ export default function App() {
   const [hiddenItemKeys, setHiddenItemKeys] = useState([]);
   
   // ── Firebase Auth Listener ────────────────────────────────────────────
-useEffect(() => {
-  const unsub = onAuthStateChanged(auth, async (user) => {
-    try {
-      if (user) {
-        const token = await user.getIdTokenResult();
-        const snap = await getDoc(doc(db, 'users', user.uid));
-        const data = snap.exists() ? snap.data() : {};
-        setCurrentUser({ id: user.uid, name: data.name || '', email: user.email });
-        setIsAdmin(token.claims.admin === true);
-        setUserVotes(data.votes || {});
-      } else {
-        setCurrentUser(null);
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      try {
+        if (user) {
+          const token = await user.getIdTokenResult();
+          const snap = await getDoc(doc(db, 'users', user.uid));
+          const data = snap.exists() ? snap.data() : {};
+          setCurrentUser({ id: user.uid, name: data.name || '', email: user.email });
+          setIsAdmin(token.claims.admin === true);
+          setUserVotes(data.votes || {});
+        } else {
+          setCurrentUser(null);
+          setIsAdmin(false);
+          setUserVotes({});
+          setView('user');
+        }
+      } catch (err) {
+        logError(err, 'auth-listener');
         setIsAdmin(false);
-        setUserVotes({});
-        setView('user');
+      } finally {
+        setAuthLoading(false);
       }
-    } catch (err) {
-      logError(err, 'auth-listener');
-      setIsAdmin(false);
-    } finally {
-      setAuthLoading(false);
-    }
-  });
-  return unsub;
-}, []);
+    });
+    return unsub;
+  }, []);
 
   // ── Public listeners (events + approved forum posts) ──
   useEffect(() => {
@@ -152,54 +152,54 @@ useEffect(() => {
     return () => { unsubEvents(); unsubForum(); };
   }, []);
 
-// ── User-scoped: own RSVPs only ──
-useEffect(() => {
-  if (!currentUser) { setRsvps([]); return; }
-  const unsub = onSnapshot(
-    query(collection(db, 'rsvps'), where('userId', '==', currentUser.id)),
-    snap => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-    err => logError(err, 'rsvps-listener')
-  );
-  return unsub;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-}, [currentUser?.id]);
+  // ── User-scoped: own RSVPs only ──
+  useEffect(() => {
+    if (!currentUser) { setRsvps([]); return; }
+    const unsub = onSnapshot(
+      query(collection(db, 'rsvps'), where('userId', '==', currentUser.id)),
+      snap => setRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'rsvps-listener')
+    );
+    return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]);
 
-const toggleRsvp = (eventId) => {
-  if (!currentUser) { setShowAuthModal(true); return; }   // ← gate it
-  if (isRsvped(eventId)) {
-    const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser.id);
-    if (existing) {
-      deleteDoc(doc(db, 'rsvps', existing.id)).catch(err => logError(err, 'toggleRsvp-delete'));
+  const toggleRsvp = (eventId) => {
+    if (!currentUser) { setShowAuthModal(true); return; }   // ← gate it
+    if (isRsvped(eventId)) {
+      const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser.id);
+      if (existing) {
+        deleteDoc(doc(db, 'rsvps', existing.id)).catch(err => logError(err, 'toggleRsvp-delete'));
+      }
+    } else {
+      setRsvpForm({ eventId, name: currentUser.name || '', email: currentUser.email || '', comments: '' });
+      setShowRsvpModal(true);
     }
-  } else {
-    setRsvpForm({ eventId, name: currentUser.name || '', email: currentUser.email || '', comments: '' });
-    setShowRsvpModal(true);
-  }
-};
+  };
 
-// ── Admin-only listeners ──
-useEffect(() => {
-  if (!isAdmin) {
-    setVolunteers([]); setAllUserDocs([]); setMailingList([]);
-    return;
-  }
-  const unsubVolunteers = onSnapshot(
-    query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
-    snap => setVolunteers(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-    err => logError(err, 'volunteers-listener')
-  );
-  const unsubDocs = onSnapshot(
-    query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
-    snap => setAllUserDocs(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-    err => logError(err, 'documents-listener')
-  );
-  const unsubMailing = onSnapshot(
-    collection(db, 'mailingList'),
-    snap => setMailingList(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-    err => logError(err, 'mailing-listener')
-  );
-  return () => { unsubVolunteers(); unsubDocs(); unsubMailing(); };
-}, [isAdmin]);
+  // ── Admin-only listeners ──
+  useEffect(() => {
+    if (!isAdmin) {
+      setVolunteers([]); setAllUserDocs([]); setMailingList([]);
+      return;
+    }
+    const unsubVolunteers = onSnapshot(
+      query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
+      snap => setVolunteers(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'volunteers-listener')
+    );
+    const unsubDocs = onSnapshot(
+      query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
+      snap => setAllUserDocs(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'documents-listener')
+    );
+    const unsubMailing = onSnapshot(
+      collection(db, 'mailingList'),
+      snap => setMailingList(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'mailing-listener')
+    );
+    return () => { unsubVolunteers(); unsubDocs(); unsubMailing(); };
+  }, [isAdmin]);
 
   useEffect(() => {
     try {
@@ -214,21 +214,21 @@ useEffect(() => {
   }, [overlayGroups]);
 
   useEffect(() => {
-  try {
-    const saved = localStorage.getItem('hiddenItemKeys');
-    if (saved) setHiddenItemKeys(JSON.parse(saved));
-  } catch (err) {
-    logError(err, 'load-hiddenItemKeys');
-  }
-}, []);
+    try {
+      const saved = localStorage.getItem('hiddenItemKeys');
+      if (saved) setHiddenItemKeys(JSON.parse(saved));
+    } catch (err) {
+      logError(err, 'load-hiddenItemKeys');
+    }
+  }, []);
 
-useEffect(() => {
-  try {
-    localStorage.setItem('hiddenItemKeys', JSON.stringify(hiddenItemKeys));
-  } catch (err) {
-    logError(err, 'save-hiddenItemKeys');   // quota exceeded, private mode, etc.
-  }
-}, [hiddenItemKeys]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('hiddenItemKeys', JSON.stringify(hiddenItemKeys));
+    } catch (err) {
+      logError(err, 'save-hiddenItemKeys');   // quota exceeded, private mode, etc.
+    }
+  }, [hiddenItemKeys]);
 
   // ── Derived State ─────────────────────────────────────────────────────
   const userDocs = allUserDocs.filter(d => d.userId === currentUser?.id);
@@ -236,9 +236,9 @@ useEffect(() => {
     rsvps.some(r => r.eventId === eventId && r.userId === currentUser?.id);
 
   const effectiveVisibleIds = useMemo(
-  () => overlayGroups.filter(g => !hiddenGroupIds.includes(g.id)).map(g => g.id),
-  [overlayGroups, hiddenGroupIds]
-);
+    () => overlayGroups.filter(g => !hiddenGroupIds.includes(g.id)).map(g => g.id),
+    [overlayGroups, hiddenGroupIds]
+  );
 
 const toggleOverlayGroup = (id) =>
   setHiddenGroupIds(prev =>
@@ -655,29 +655,6 @@ const handleImportOverlay = (e) => {
     setOverlayGroups(prev => prev.filter(g => g.id !== id));
   };
 
-  // ★ Quick one-click file import (for user-view testing)
-  const handleQuickImport = (e) => {
-    const file = e.target.files?.[0]; if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-    try {
-        const geojson = sanitizeGeoJSON(JSON.parse(reader.result));
-        setOverlayGroups(prev => [...prev, {
-              id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-              name: geojson.context?.summary
-                || file.name.replace(/\.(geo)?json$/i, '')
-                || 'Imported Overlay',
-              description: '',
-              color: geojson.features[0]?.properties?.stroke || '#3366ff',
-              geojson,
-              createdAt: new Date().toISOString(),
-            }]);
-      } catch (err) {
-        console.error('Invalid GeoJSON file:', err);
-      }
-    }
-  };
-
   const openNewEvent = () => {
     setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
     setEditingEventId(null); setShowEventModal(true);
@@ -729,7 +706,7 @@ const handleImportOverlay = (e) => {
 
   // ── Modals ────────────────────────────────────────────────────────────
   const AuthModal = () => (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-2000 p-4">
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[3000] p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-800">{authMode === 'signin' ? 'Sign In' : 'Create Account'}</h2>
@@ -737,19 +714,27 @@ const handleImportOverlay = (e) => {
         </div>
         <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">
           {authMode === 'signup' && (
-            <input
-              type="password" placeholder="Confirm Password" required minLength={6}
-              value={authForm.confirmPassword}
+            <input type="text" placeholder="Full Name" required value={authForm.name}
+              onChange={e => setAuthForm({ ...authForm, name: e.target.value })}
+              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          )}
+          <input type="email" placeholder="Email" required value={authForm.email}
+            onChange={e => setAuthForm({ ...authForm, email: e.target.value })}
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <input type="password" placeholder="Password" required minLength={6} value={authForm.password}
+            onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          {authMode === 'signup' && (
+            <input type="password" placeholder="Confirm Password" required minLength={6} value={authForm.confirmPassword}
               onChange={e => setAuthForm({ ...authForm, confirmPassword: e.target.value })}
               className={`w-full px-4 py-3 rounded-xl border-2 outline-none transition-colors ${
                 authForm.confirmPassword && authForm.password !== authForm.confirmPassword
                   ? 'border-red-300 focus:border-red-500'
-                  : 'border-gray-200 focus:border-teal-500'
-              }`}
-            />
+                  : 'border-gray-200 focus:border-teal-500'}`} />
           )}
-          <input type="email" placeholder="Email" required value={authForm.email} onChange={e => setAuthForm({ ...authForm, email: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <input type="password" placeholder="Password" required minLength={6} value={authForm.password} onChange={e => setAuthForm({ ...authForm, password: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          {authMode === 'signup' && authForm.confirmPassword && authForm.password !== authForm.confirmPassword && (
+            <p className="text-amber-600 text-xs px-1">Passwords do not match.</p>
+          )}
           {authError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{authError}</p>}
           <button type="submit" className="w-full bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">{authMode === 'signin' ? 'Sign In' : 'Create Account'}</button>
         </form>
@@ -757,7 +742,7 @@ const handleImportOverlay = (e) => {
       </div>
     </div>
   );
-
+  
   const RsvpModal = () => (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-centerz-2000 p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
@@ -949,47 +934,42 @@ const handleImportOverlay = (e) => {
         <h1 className="text-3xl font-bold mb-2">Creek & Watershed Clean-Up</h1>
         <p className="text-teal-100">Protecting our local waterways together</p>
       </div>
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-          <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
-            <Leaf className="text-emerald-600" size={24} /> Our Mission
-          </h2>
-          <p className="text-gray-600 leading-relaxed">
-            We are a community of volunteers dedicated to protecting and restoring our local
-            creeks and watersheds. Through regular clean-ups, native planting, and education,
-            we keep our waterways healthy for wildlife and future generations.
-          </p>
+
+      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+        <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
+          <Leaf className="text-emerald-600" size={24} /> Our Mission
+        </h2>
+        <p className="text-gray-600 leading-relaxed">
+          We are a community of volunteers dedicated to protecting and restoring our local
+          creeks and watersheds. Through regular clean-ups, native planting, and education,
+          we keep our waterways healthy for wildlife and future generations.
+        </p>
+      </div>
+
+      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+        <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2 mb-3">
+          <MapPin className="text-teal-600" size={24} />Service Area
+        </h2>
+        <div className="relative mx-auto w-full max-w-[640px] aspect-square">
+          <MapView center={[30.244, -97.712]} zoom={14} height="100%"
+            overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
+          <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
         </div>
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-6">
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-              <MapPin className="text-teal-600" size={24} />Service Area
-            </h2>
-            {isAdmin && (
-              <label className="flex items-center gap-2 px-3 py-1.5 bg-teal-500 text-white rounded-lg text-xs font-medium cursor-pointer hover:bg-teal-600 transition">
-                <Upload size={14} />Load Overlay
-                <input type="file" accept=".json,.geojson" onChange={handleQuickImport} className="hidden" />
-              </label>
-            )}
-          </div>
-          <div className="relative">
-            <MapView center={[30.244, -97.712]} zoom={14} height="350px"
-              overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
-            <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
-          </div>
+          <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><Users className="text-teal-600" size={24} />Volunteer</h2>
+          {submitted
+            ? <div className="bg-emerald-50 text-emerald-700 p-4 rounded-xl flex items-center gap-2"><Check size={20} />Thanks for signing up!</div>
+            : <form onSubmit={handleSignup} className="space-y-3">
+              <input type="text" placeholder="Name" required maxLength={LIMITS.name} value={form.name} onChange={e => { setSignupError(''); setForm({ ...form, name: e.target.value }); }} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
+              <input type="email" placeholder="Email" required value={form.email} onChange={e => { setSignupError(''); setForm({ ...form, email: e.target.value }); }} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
+              <input type="tel" placeholder="Phone (optional)" maxLength={LIMITS.phone} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
+              {signupError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{signupError}</p>}
+              <button type="submit" className="w-full bg-teal-500 text-white py-2 rounded-lg font-medium hover:bg-teal-600">Sign Up</button>
+            </form>}
         </div>
-        <div className="grid md:grid-cols-2 gap-6">
-          <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-            <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><Users className="text-teal-600" size={24} />Volunteer</h2>
-            {submitted
-              ? <div className="bg-emerald-50 text-emerald-700 p-4 rounded-xl flex items-center gap-2"><Check size={20} />Thanks for signing up!</div>
-              : <form onSubmit={handleSignup} className="space-y-3">
-                <input type="text" placeholder="Name" required maxLength={LIMITS.name} value={form.name} onChange={e => { setSignupError(''); setForm({ ...form, name: e.target.value }); }} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-                <input type="email" placeholder="Email" required value={form.email} onChange={e => { setSignupError(''); setForm({ ...form, email: e.target.value }); }} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-                <input type="tel" placeholder="Phone (optional)" maxLength={LIMITS.phone} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-                {signupError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{signupError}</p>}
-                <button type="submit" className="w-full bg-teal-500 text-white py-2 rounded-lg font-medium hover:bg-teal-600">Sign Up</button>
-              </form>}
-          </div>
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
           <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><Mail className="text-emerald-600" size={24} />Newsletter</h2>
           {mailSubmitted
@@ -1000,6 +980,7 @@ const handleImportOverlay = (e) => {
             </form>}
         </div>
       </div>
+
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><HelpCircle className="text-teal-600" size={24} />FAQ</h2>
         <div className="space-y-2">{faqs.map((f, i) => (

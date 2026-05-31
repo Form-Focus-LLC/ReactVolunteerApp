@@ -14,10 +14,17 @@ const hasPat = p => p && p !== 'solid' && p !== 'none';
 const toDash = (ss, w) => ss === 'dashed' ? `${w * 3},${w * 2}` : ss === 'dotted' ? `${w},${w * 2}` : null;
 
 const safeColor = c =>
-  (typeof c === 'string' &&
-   /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,20}|rgba?\([\d.,\s%]+\))$/.test(c.trim()))
-    ? c.trim() : '';
+  (typeof c === 'string' && /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,20}|rgba?\([\d.,\s%]+\))$/.test(c.trim())) ? c.trim() : '';
+
 const safeNum = (n, d) => (Number.isFinite(+n) ? +n : d);
+
+const isSafeImageUrl = (u) => {
+  if (typeof u !== 'string') return false;
+  try {
+    const url = new URL(u);
+    return url.protocol === 'https:';
+  } catch { return false; }
+};
 
 function ensurePattern(svg, pattern, fill, size) {
   let defs = svg.querySelector('defs');
@@ -58,15 +65,24 @@ function featureToLayer(feature, svgR) {
       })
     });
   }
-  if (p.type === 'image' && g.type === 'Point') {
+   if (p.type === 'image' && g.type === 'Point') {
     const [lng, lat] = g.coordinates;
     const m = L.marker([lat, lng], {
       icon: L.divIcon({
         className: 'ol-img-wrap',
-        html: `<div style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#2b3b6f;border:2px solid #fff;color:#fff;font-size:14px;box-shadow:0 2px 6px rgba(0,0,0,.3)">📷</div>`, iconAnchor: [14, 14]
+        html: `<div style="display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#2b3b6f;border:2px solid #fff;color:#fff;font-size:14px;box-shadow:0 2px 6px rgba(0,0,0,.3)">📷</div>`,
+        iconAnchor: [14, 14]
       })
     });
-    m.bindPopup(`<b>${esc(p.imageTitle || p.legendTitle || 'Image')}</b>${p.imageRef ? `<br><small>${esc(p.imageRef)}</small>` : ''}`);
+    const title = esc(p.imageTitle || p.legendTitle || 'Image');
+    const ref = p.imageRef || '';
+    const body = isSafeImageUrl(ref)
+      ? `<a href="${esc(ref)}" target="_blank" rel="noreferrer">
+           <img src="${esc(ref)}" alt="${title}"
+             style="max-width:240px;max-height:200px;border-radius:8px;display:block;margin-top:6px" />
+         </a>`
+      : (ref ? `<br><small>${esc(ref)}</small>` : '');
+    m.bindPopup(`<b>${title}</b>${body}`, { maxWidth: 280 });
     return m;
   }
   if (p.type === 'marker' || (!p.type && g.type === 'Point')) {
