@@ -57,11 +57,12 @@ export default function App() {
   const [editForm, setEditForm] = useState({});
   const [editingEventId, setEditingEventId] = useState(null);
   const [replyText, setReplyText] = useState('');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   // ── Form State ────────────────────────────────────────────────────────
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
   const [mailForm, setMailForm] = useState('');
-  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
+  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '', confirmPassword: '' });
   const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '' });
   const [eventForm, setEventForm] = useState({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
   const [newPostForm, setNewPostForm] = useState({ title: '', content: '' });
@@ -251,6 +252,10 @@ const handleCreateAccount = async (e) => {
   const cleanEmail = sanitizeEmail(authForm.email);
   if (!cleanName)  { setAuthError('Please enter a valid name.'); return; }
   if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
+
+  if (authForm.password.length < 6) { setAuthError('Password must be at least 6 characters.'); return; }
+  if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
+
   const { blocked, reason } = detectMalicious(cleanName);
   if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
   try {
@@ -264,6 +269,59 @@ const handleCreateAccount = async (e) => {
     logError(err, 'handleCreateAccount', { email: cleanEmail });
   }
 };
+
+const AccountMenu = () => (
+  <div className="fixed top-4 right-4 z-[3000]">
+    {currentUser ? (
+      <div className="relative">
+        <button
+          onClick={() => setAccountMenuOpen(o => !o)}
+          className="w-11 h-11 rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white"
+        >
+          <User size={20} />
+        </button>
+        {accountMenuOpen && (
+          <>
+            <div className="fixed inset-0 z-[2999]" onClick={() => setAccountMenuOpen(false)} />
+            <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-[3001]">
+              <div className="px-4 py-2 border-b border-gray-100">
+                <p className="font-semibold text-gray-800 truncate">{currentUser.name || 'Account'}</p>
+                <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>
+              </div>
+              <button
+                onClick={() => { setView('user'); setPage('profile'); setSelectedPost(null); setAccountMenuOpen(false); }}
+                className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+              >
+                <User size={16} /> My Profile
+              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => { setView(view === 'admin' ? 'user' : 'admin'); setAccountMenuOpen(false); }}
+                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                >
+                  <Shield size={16} /> {view === 'admin' ? 'Switch to User View' : 'Switch to Admin Panel'}
+                </button>
+              )}
+              <button
+                onClick={() => { handleSignOut(); setAccountMenuOpen(false); }}
+                className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2"
+              >
+                <LogOut size={16} /> Sign Out
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    ) : (
+      <button
+        onClick={() => setShowAuthModal(true)}
+        className="flex items-center gap-2 px-4 py-2 bg-white rounded-full shadow-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+      >
+        <User size={18} /> Sign In
+      </button>
+    )}
+  </div>
+);
 
 const handleSignIn = async (e) => {
   e.preventDefault(); setAuthError('');
@@ -645,7 +703,6 @@ const handleImportOverlay = (e) => {
     { id: 'forum', icon: MessageSquare, label: 'Forum' },
     { id: 'documents', icon: FileText, label: 'Documents' },
     { id: 'plants', icon: Leaf, label: 'Plant ID' },
-    ...(currentUser ? [{ id: 'profile', icon: User, label: 'My Profile' }] : []),
   ];
   const adminTabs = [
     { id: 'volunteers', icon: Users, label: 'Volunteers' },
@@ -679,7 +736,18 @@ const handleImportOverlay = (e) => {
           <button onClick={() => { setShowAuthModal(false); setAuthError(''); }} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">
-          {authMode === 'signup' && <input type="text" placeholder="Full Name" required value={authForm.name} onChange={e => setAuthForm({ ...authForm, name: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />}
+          {authMode === 'signup' && (
+            <input
+              type="password" placeholder="Confirm Password" required minLength={6}
+              value={authForm.confirmPassword}
+              onChange={e => setAuthForm({ ...authForm, confirmPassword: e.target.value })}
+              className={`w-full px-4 py-3 rounded-xl border-2 outline-none transition-colors ${
+                authForm.confirmPassword && authForm.password !== authForm.confirmPassword
+                  ? 'border-red-300 focus:border-red-500'
+                  : 'border-gray-200 focus:border-teal-500'
+              }`}
+            />
+          )}
           <input type="email" placeholder="Email" required value={authForm.email} onChange={e => setAuthForm({ ...authForm, email: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           <input type="password" placeholder="Password" required minLength={6} value={authForm.password} onChange={e => setAuthForm({ ...authForm, password: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           {authError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{authError}</p>}
@@ -742,7 +810,7 @@ const handleImportOverlay = (e) => {
         </div>
         {selectedEventMap.lat ? (
           <div className="relative">
-            <Map center={[selectedEventMap.lat, selectedEventMap.lng]} zoom={15} height="400px"
+            <MapView center={[selectedEventMap.lat, selectedEventMap.lng]} zoom={15} height="400px"
               markers={[{ lat: selectedEventMap.lat, lng: selectedEventMap.lng, label: selectedEventMap.title, color: '#0f766e' }]}
               overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
             <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
@@ -771,7 +839,7 @@ const handleImportOverlay = (e) => {
           <textarea placeholder="Description" value={eventForm.description} onChange={e => setEventForm({ ...eventForm, description: e.target.value })} rows={2} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           <div>
             <p className="text-xs text-gray-500 mb-1">Click the map to pin the event location</p>
-            <Map center={eventForm.lat ? [eventForm.lat, eventForm.lng] : [30.244, -97.712]} zoom={eventForm.lat ? 15 : 13} height="200px"
+            <MapView center={eventForm.lat ? [eventForm.lat, eventForm.lng] : [30.244, -97.712]} zoom={eventForm.lat ? 15 : 13} height="200px"
               pickMode={true} onPick={(latlng) => setEventForm({ ...eventForm, lat: latlng.lat, lng: latlng.lng })}
               pickedLocation={eventForm.lat ? { lat: eventForm.lat, lng: eventForm.lng } : null}
               overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
@@ -881,35 +949,47 @@ const handleImportOverlay = (e) => {
         <h1 className="text-3xl font-bold mb-2">Creek & Watershed Clean-Up</h1>
         <p className="text-teal-100">Protecting our local waterways together</p>
       </div>
-       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-            <MapPin className="text-teal-600" size={24} />Service Area
-          </h2>
-          <label className="flex items-center gap-2 px-3 py-1.5 bg-teal-500 text-white rounded-lg text-xs font-medium cursor-pointer hover:bg-teal-600 transition">
-            <Upload size={14} />Load Overlay
-            <input type="file" accept=".json,.geojson" onChange={handleQuickImport} className="hidden" />
-          </label>
-        </div>
-        <div className="relative">
-          <Map center={[30.244, -97.712]} zoom={14} height="350px"
-            overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
-          <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
-        </div>
-      </div>
-      <div className="grid md:grid-cols-2 gap-6">
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-          <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><Users className="text-teal-600" size={24} />Volunteer</h2>
-          {submitted
-            ? <div className="bg-emerald-50 text-emerald-700 p-4 rounded-xl flex items-center gap-2"><Check size={20} />Thanks for signing up!</div>
-            : <form onSubmit={handleSignup} className="space-y-3">
-              <input type="text" placeholder="Name" required maxLength={LIMITS.name} value={form.name} onChange={e => { setSignupError(''); setForm({ ...form, name: e.target.value }); }} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-              <input type="email" placeholder="Email" required value={form.email} onChange={e => { setSignupError(''); setForm({ ...form, email: e.target.value }); }} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-              <input type="tel" placeholder="Phone (optional)" maxLength={LIMITS.phone} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-              {signupError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{signupError}</p>}
-              <button type="submit" className="w-full bg-teal-500 text-white py-2 rounded-lg font-medium hover:bg-teal-600">Sign Up</button>
-            </form>}
+          <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
+            <Leaf className="text-emerald-600" size={24} /> Our Mission
+          </h2>
+          <p className="text-gray-600 leading-relaxed">
+            We are a community of volunteers dedicated to protecting and restoring our local
+            creeks and watersheds. Through regular clean-ups, native planting, and education,
+            we keep our waterways healthy for wildlife and future generations.
+          </p>
         </div>
+        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+              <MapPin className="text-teal-600" size={24} />Service Area
+            </h2>
+            {isAdmin && (
+              <label className="flex items-center gap-2 px-3 py-1.5 bg-teal-500 text-white rounded-lg text-xs font-medium cursor-pointer hover:bg-teal-600 transition">
+                <Upload size={14} />Load Overlay
+                <input type="file" accept=".json,.geojson" onChange={handleQuickImport} className="hidden" />
+              </label>
+            )}
+          </div>
+          <div className="relative">
+            <MapView center={[30.244, -97.712]} zoom={14} height="350px"
+              overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
+            <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
+          </div>
+        </div>
+        <div className="grid md:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+            <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><Users className="text-teal-600" size={24} />Volunteer</h2>
+            {submitted
+              ? <div className="bg-emerald-50 text-emerald-700 p-4 rounded-xl flex items-center gap-2"><Check size={20} />Thanks for signing up!</div>
+              : <form onSubmit={handleSignup} className="space-y-3">
+                <input type="text" placeholder="Name" required maxLength={LIMITS.name} value={form.name} onChange={e => { setSignupError(''); setForm({ ...form, name: e.target.value }); }} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
+                <input type="email" placeholder="Email" required value={form.email} onChange={e => { setSignupError(''); setForm({ ...form, email: e.target.value }); }} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
+                <input type="tel" placeholder="Phone (optional)" maxLength={LIMITS.phone} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
+                {signupError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{signupError}</p>}
+                <button type="submit" className="w-full bg-teal-500 text-white py-2 rounded-lg font-medium hover:bg-teal-600">Sign Up</button>
+              </form>}
+          </div>
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
           <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><Mail className="text-emerald-600" size={24} />Newsletter</h2>
           {mailSubmitted
@@ -1045,25 +1125,6 @@ const handleImportOverlay = (e) => {
           </div>
         ))}</div>
       </div>
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2"><Upload className="text-emerald-600" />My Uploads</h2>
-          <label className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm ${currentUser && !uploadLoading ? 'bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
-            {uploadLoading ? <><Loader size={16} className="animate-spin" />Uploading...</> : <><Upload size={16} />Upload</>}
-            {currentUser && !uploadLoading && <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFileUpload} className="hidden" />}
-          </label>
-        </div>
-        {!currentUser && <p className="text-sm text-amber-600 bg-amber-50 px-4 py-2 rounded-lg mb-3">Sign in to upload documents.</p>}
-        {uploadError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg mb-3">{uploadError}</p>}
-        {userDocs.length > 0
-          ? <div className="space-y-3">{userDocs.map((d, i) => (
-            <div key={i} className="flex items-center justify-between p-4 border border-emerald-100 bg-emerald-50/30 rounded-xl">
-              <div className="flex items-center gap-3"><span className="bg-emerald-100 text-emerald-600 px-2 py-1 rounded text-xs">{d.type}</span><span className="text-gray-700">{d.name}</span><span className={`px-2 py-0.5 rounded text-xs ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : d.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>{d.status}</span></div>
-              {d.storageUrl && <a href={d.storageUrl} target="_blank" rel="noreferrer" className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16} /></a>}
-            </div>
-          ))}</div>
-          : <div className="text-center py-8 border-2 border-dashed rounded-xl text-gray-400">No uploads yet</div>}
-      </div>
     </div>
   );
 
@@ -1100,9 +1161,59 @@ const handleImportOverlay = (e) => {
               </div>
             ))}</div>}
         </div>
+        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+              <Upload className="text-emerald-600" size={20} />My Documents
+            </h3>
+            <label className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm ${
+              !uploadLoading ? 'bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
+              {uploadLoading ? <><Loader size={16} className="animate-spin" />Uploading...</> : <><Upload size={16} />Upload</>}
+              {!uploadLoading && <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFileUpload} className="hidden" />}
+            </label>
+          </div>
+          {uploadError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg mb-3">{uploadError}</p>}
+          {userDocs.length > 0
+            ? <div className="space-y-3">{userDocs.map((d, i) => (
+                <div key={i} className="flex items-center justify-between p-4 border border-emerald-100 bg-emerald-50/30 rounded-xl">
+                  <div className="flex items-center gap-3">
+                    <span className="bg-emerald-100 text-emerald-600 px-2 py-1 rounded text-xs">{d.type}</span>
+                    <span className="text-gray-700">{d.name}</span>
+                    <span className={`px-2 py-0.5 rounded text-xs ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : d.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>{d.status}</span>
+                  </div>
+                  {d.storageUrl && <a href={d.storageUrl} target="_blank" rel="noreferrer" className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16} /></a>}
+                </div>
+              ))}</div>
+            : <div className="text-center py-8 border-2 border-dashed rounded-xl text-gray-400">No uploads yet</div>}
+        </div>
       </div>
     );
   };
+
+  const PrivacyPage = () => (
+    <div className="bg-white rounded-2xl p-8 shadow-sm border border-gray-100 max-w-3xl mx-auto">
+      <button onClick={() => setPage('home')} className="flex items-center gap-2 text-teal-600 hover:text-teal-700 mb-4"><ArrowLeft size={18} />Back</button>
+      <h1 className="text-2xl font-bold text-gray-800 mb-4">Privacy Policy</h1>
+      <div className="prose text-gray-600 space-y-3 text-sm leading-relaxed">
+        <p>We collect the information you provide when you volunteer, subscribe, or create an account (name, email, and any documents you upload).</p>
+        <p>We use this data only to coordinate volunteer activities and communicate with you. We do not sell your data.</p>
+        <p>Contact us to request deletion of your account or data.</p>
+        {/* TODO: replace with your group's reviewed policy */}
+      </div>
+    </div>
+  );
+
+  const CookiePage = () => (
+    <div className="bg-white rounded-2xl p-8 shadow-sm border border-gray-100 max-w-3xl mx-auto">
+      <button onClick={() => setPage('home')} className="flex items-center gap-2 text-teal-600 hover:text-teal-700 mb-4"><ArrowLeft size={18} />Back</button>
+      <h1 className="text-2xl font-bold text-gray-800 mb-4">Cookie Policy</h1>
+      <div className="text-gray-600 space-y-3 text-sm leading-relaxed">
+        <p>We use cookies for authentication (keeping you signed in), security (Firebase App Check / reCAPTCHA), and anonymous usage analytics.</p>
+        <p>You can block cookies in your browser, though some features (like signing in) may stop working.</p>
+        {/* TODO: replace with your group's reviewed policy */}
+      </div>
+    </div>
+  );
 
   const PlantsPage = () => (
     <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
@@ -1118,23 +1229,32 @@ const handleImportOverlay = (e) => {
   // ── User Layout ───────────────────────────────────────────────────────
   const UserView = () => (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-cyan-50 to-emerald-50 flex">
-      <button onClick={() => setSidebarOpen(!sidebarOpen)} className={`fixed top-4 ${sidebarOpen ? 'left-52' : 'left-4'} z-2000 bg-teal-600 hover:bg-teal-700 text-white p-2.5 rounded-xl shadow-lg transition-all duration-300 flex items-center gap-2`}>
+      <button
+        onClick={() => setSidebarOpen(!sidebarOpen)}
+        className={`fixed top-4 ${sidebarOpen ? 'left-52' : 'left-4'} z-[2000] bg-teal-600 hover:bg-teal-700 text-white p-2.5 rounded-xl shadow-lg transition-all duration-300 flex items-center gap-2`}
+      >
         {sidebarOpen ? <PanelLeftClose size={20} /> : <><PanelLeft size={20} /><span className="text-sm pr-1">Menu</span></>}
       </button>
+
       <div className={`${sidebarOpen ? 'w-64' : 'w-0'} bg-white border-r flex flex-col transition-all duration-300 overflow-hidden`}>
-        <div className="flex items-center gap-2 p-4 pt-6 mb-4"><Droplets className="text-teal-600" size={28} /><span className="font-bold text-gray-800 whitespace-nowrap">WatershedCrew</span></div>
+        <div className="flex items-center gap-2 p-4 pt-6 mb-4">
+          <Droplets className="text-teal-600" size={28} />
+          <span className="font-bold text-gray-800 whitespace-nowrap">WatershedCrew</span>
+        </div>
         <nav className="space-y-1 flex-1 px-4">
           {navItems.map(n => (
-            <button key={n.id} onClick={() => { setPage(n.id); setSelectedPost(null); }}
-              className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left whitespace-nowrap ${page === n.id ? 'bg-teal-100 text-teal-700' : 'text-gray-600 hover:bg-gray-100'}`}>
+            <button
+              key={n.id}
+              onClick={() => { setPage(n.id); setSelectedPost(null); }}
+              className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left whitespace-nowrap ${page === n.id ? 'bg-teal-100 text-teal-700' : 'text-gray-600 hover:bg-gray-100'}`}
+            >
               <n.icon size={20} />{n.label}
             </button>
           ))}
         </nav>
-        {currentUser
-          ? <div className="border-t p-4"><div className="flex items-center gap-2 text-sm text-gray-600"><div className="w-8 h-8 bg-teal-100 rounded-full flex items-center justify-center text-teal-600"><User size={16} /></div><span className="truncate">{currentUser.name || currentUser.email}</span></div></div>
-          : <button onClick={() => setShowAuthModal(true)} className="m-4 text-sm text-teal-600 hover:text-teal-700 text-left">Sign In / Sign Up</button>}
+        {/* sign-in / profile block intentionally removed — now in the account dropdown */}
       </div>
+
       <div className="flex-1 p-8 overflow-auto">
         <div className={`transition-all ${sidebarOpen ? '' : 'ml-16'}`}>
           {page === 'home' && HomePage()}
@@ -1143,8 +1263,21 @@ const handleImportOverlay = (e) => {
           {page === 'documents' && DocumentsPage()}
           {page === 'plants' && PlantsPage()}
           {page === 'profile' && ProfilePage()}
+          {page === 'privacy' && PrivacyPage()}
+          {page === 'cookies' && CookiePage()}
+
+          {/* ── Footer ── */}
+          <footer className="mt-10 pt-6 border-t border-gray-200 text-center text-sm text-gray-400">
+            <div className="flex items-center justify-center gap-4">
+              <button onClick={() => { setPage('privacy'); setSelectedPost(null); }} className="hover:text-teal-600">Privacy Policy</button>
+              <span>•</span>
+              <button onClick={() => { setPage('cookies'); setSelectedPost(null); }} className="hover:text-teal-600">Cookie Policy</button>
+            </div>
+            <p className="mt-2">© {new Date().getFullYear()} WatershedCrew</p>
+          </footer>
         </div>
       </div>
+
       {showAuthModal && AuthModal()}
       {showRsvpModal && RsvpModal()}
       {selectedEventMap && EventMapModal()}
@@ -1230,7 +1363,7 @@ const handleImportOverlay = (e) => {
         {overlayGroups.length > 0 && (
           <div className="px-6 pt-4">
             <div className="relative">
-              <Map center={[30.244, -97.712]} zoom={14} height="250px"
+              <MapView center={[30.244, -97.712]} zoom={14} height="250px"
                 overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
               <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
             </div>
@@ -1452,12 +1585,7 @@ const handleImportOverlay = (e) => {
   // ── Root ──────────────────────────────────────────────────────────────
   return (
     <div>
-      {isAdmin && (
-        <div className="fixed top-4 right-4 z-2000 bg-white rounded-full shadow-lg p-1 flex">
-          <button onClick={() => setView('user')} className={`px-4 py-2 rounded-full text-sm font-medium ${view === 'user' ? 'bg-teal-500 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>User View</button>
-          <button onClick={() => setView('admin')} className={`px-4 py-2 rounded-full text-sm font-medium ${view === 'admin' ? 'bg-slate-700 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>Admin</button>
-        </div>
-      )}
+      <AccountMenu />
       {view === 'user' || !isAdmin ? UserView() : AdminView()}
     </div>
   );
