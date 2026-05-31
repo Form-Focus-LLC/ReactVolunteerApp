@@ -1,5 +1,8 @@
 {
   "projects": {
-    "default": "tillerystreettrail"
-  }
+    "default": "tillerystreettrail",
+    "staging_dev": "tillerystreettrail"
+  },
+  "targets": {},
+  "etags": {}
 }

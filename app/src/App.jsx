@@ -17,7 +17,8 @@ import {
   collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
   onSnapshot, query, orderBy, serverTimestamp, getDoc, increment,  where
 } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
+import { makeThumbnail } from './utils/thumbnail';
 import {
   sanitizeText, sanitizeMultiline, sanitizeEmail,
   detectMalicious, enforceLimit,
@@ -29,16 +30,11 @@ import OverlayPanel from './components/OverlayPanel';
 import { sanitizeGeoJSON } from './utils/geojson';
 import { logError } from './utils/logError';
 
+
 const faqs = [
   { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
   { q: 'Age requirement?', a: 'Under 16 must be with an adult.' },
   { q: 'What if it rains?', a: 'Check email morning-of for updates.' },
-];
-
-const orgDocuments = [
-  { name: 'Volunteer Waiver Form', type: 'PDF', size: '124 KB' },
-  { name: 'Safety Guidelines', type: 'PDF', size: '89 KB' },
-  { name: 'Plant ID Guide', type: 'PDF', size: '2.1 MB' },
 ];
 
 export default function App() {
@@ -66,6 +62,7 @@ export default function App() {
   const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '' });
   const [eventForm, setEventForm] = useState({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
   const [newPostForm, setNewPostForm] = useState({ title: '', content: '' });
+  const [uploadForm, setUploadForm] = useState({ title: '', notes: '', visibility: 'private', file: null });
 
   // ── Modal State ───────────────────────────────────────────────────────
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -109,6 +106,7 @@ export default function App() {
   const [overlayGroups, setOverlayGroups] = useState([]);
   const [hiddenGroupIds, setHiddenGroupIds] = useState([]);
   const [hiddenItemKeys, setHiddenItemKeys] = useState([]);
+  const [publicDocs, setPublicDocs] = useState([]);
   
   // ── Firebase Auth Listener ────────────────────────────────────────────
   useEffect(() => {
@@ -202,16 +200,13 @@ export default function App() {
   }, [isAdmin]);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('overlayGroups');
-      if (saved) setOverlayGroups(JSON.parse(saved));
-    } catch (e) { console.warn('Failed to load overlays from localStorage', e); }
+    const unsub = onSnapshot(
+      query(collection(db, 'overlays'), orderBy('createdAt', 'asc')),
+      snap => setOverlayGroups(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'overlays-listener')
+    );
+    return unsub;
   }, []);
-
-  useEffect(() => {
-    try { localStorage.setItem('overlayGroups', JSON.stringify(overlayGroups)); }
-    catch (e) { console.warn('Failed to save overlays to localStorage', e); }
-  }, [overlayGroups]);
 
   useEffect(() => {
     try {
@@ -229,6 +224,16 @@ export default function App() {
       logError(err, 'save-hiddenItemKeys');   // quota exceeded, private mode, etc.
     }
   }, [hiddenItemKeys]);
+
+  
+  useEffect(() => {
+    const unsub = onSnapshot(
+      query(collection(db, 'documents'), where('published', '==', true)),
+      snap => setPublicDocs(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'publicDocs-listener')
+    );
+    return unsub;
+  }, []);
 
   // ── Derived State ─────────────────────────────────────────────────────
   const userDocs = allUserDocs.filter(d => d.userId === currentUser?.id);
@@ -390,32 +395,63 @@ const handleRsvpSubmit = async (e) => {
   }
 };
 
-
-// ── File Upload ───────────────────────────────────────────────────────
-const handleFileUpload = async (e) => {
-  const file = e.target.files[0]; if (!file) return;
+const handleDocumentUpload = async (e) => {
+  e.preventDefault();
   if (!currentUser) { setShowAuthModal(true); return; }
-  const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
-  if (!allowedTypes.includes(file.type)) { setUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
-  if (file.size > 10 * 1024 * 1024)      { setUploadError('File must be under 10 MB.'); return; }
+  const file = uploadForm.file;
+  if (!file) { setUploadError('Please choose a file.'); return; }
+
+  const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+  if (!allowed.includes(file.type)) { setUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
+  if (file.size > 10 * 1024 * 1024) { setUploadError('File must be under 10 MB.'); return; }
+
+  const cleanTitle = enforceLimit(sanitizeText(uploadForm.title), LIMITS.name) || file.name;
+  const cleanNotes = enforceLimit(sanitizeMultiline(uploadForm.notes), LIMITS.comment);
+  const tCheck = detectMalicious(cleanTitle);
+  if (tCheck.blocked) { setUploadError(`Invalid title: ${tCheck.reason}`); return; }
+  const nCheck = detectMalicious(cleanNotes);
+  if (nCheck.blocked) { setUploadError(`Invalid notes: ${nCheck.reason}`); return; }
+
   setUploadError(''); setUploadLoading(true);
   try {
-    const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);   // sanitize storage path
-    const storageRef = ref(storage, `documents/${currentUser.id}/${Date.now()}_${safeName}`);
-    await uploadBytes(storageRef, file);
-    const url = await getDownloadURL(storageRef);
+    const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);
+    const stamp = Date.now();
+    const filePath  = `documents/${currentUser.id}/${stamp}_${safeName}`;
+    const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
+
+    const fileRef = ref(storage, filePath);
+    await uploadBytes(fileRef, file);
+    const storageUrl = await getDownloadURL(fileRef);
+
+    let thumbnailUrl = '', thumbnailPath = '';
+    const thumbBlob = await makeThumbnail(file);
+    if (thumbBlob) {
+      const tRef = ref(storage, thumbPath);
+      await uploadBytes(tRef, thumbBlob);
+      thumbnailUrl = await getDownloadURL(tRef);
+      thumbnailPath = thumbPath;
+    }
+
     await addDoc(collection(db, 'documents'), {
       userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email,
+      title: cleanTitle,
+      notes: cleanNotes,
       name: safeName,
       type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
       size: `${(file.size / 1024).toFixed(0)} KB`,
-      uploadDate: serverTimestamp(), status: 'pending', storageUrl: url,
+      visibility: uploadForm.visibility === 'public' ? 'public' : 'private',
+      published: false,                 // admin flips this to surface in the public tab
+      uploadDate: serverTimestamp(),
+      status: 'pending',
+      storageUrl, storagePath: filePath,
+      thumbnailUrl, thumbnailPath,
     });
+    setUploadForm({ title: '', notes: '', visibility: 'private', file: null });
   } catch (err) {
     setUploadError('Upload failed. Please try again.');
-    logError(err, 'handleFileUpload', { fileName: file.name, size: file.size });
+    logError(err, 'handleDocumentUpload', { fileName: file.name, size: file.size });
   } finally {
-    setUploadLoading(false); e.target.value = '';
+    setUploadLoading(false);
   }
 };
 
@@ -568,10 +604,7 @@ const rejectDoc = async (id) => {
   try { await updateDoc(doc(db, 'documents', id), { status: 'rejected' }); }
   catch (err) { logError(err, 'rejectDoc', { id }); }
 };
-const deleteDocRecord = async (id) => {
-  try { await deleteDoc(doc(db, 'documents', id)); }
-  catch (err) { logError(err, 'deleteDocRecord', { id }); }
-};
+
 const approvePost = async (id) => {
   try { await updateDoc(doc(db, 'forumPosts', id), { status: 'approved', flagged: false }); }
   catch (err) { logError(err, 'approvePost', { id }); }
@@ -599,35 +632,47 @@ const unflagReply = async (postId, replyId) => {
   } catch (err) { logError(err, 'unflagReply', { postId, replyId }); }
 };
 
+const togglePublishDoc = async (d) => {
+  try { await updateDoc(doc(db, 'documents', d.id), { published: !d.published }); }
+  catch (err) { logError(err, 'togglePublishDoc', { id: d.id }); }
+};
+
+const deleteDocRecord = async (d) => {
+  try {
+    if (d.storagePath)   await deleteObject(ref(storage, d.storagePath)).catch(() => {});
+    if (d.thumbnailPath) await deleteObject(ref(storage, d.thumbnailPath)).catch(() => {});
+    await deleteDoc(doc(db, 'documents', d.id));
+  } catch (err) { logError(err, 'deleteDocRecord', { id: d?.id }); }
+};
+
 
 // ── Admin Handlers ────────────────────────────────────────────────────
 const startEdit = (v) => { setEditingId(v.id); setEditForm(v); };
 
 // ── Overlay Group Handlers (local mode) ────────────────────────────── ★
-const handleImportOverlay = (e) => {
+const handleImportOverlay = async (e) => {
   e.preventDefault(); setImportError('');
   if (!importName.trim()) { setImportError('Please enter a name.'); return; }
   let geojson;
+  try { geojson = sanitizeGeoJSON(JSON.parse(importJson)); }
+  catch (err) { setImportError(err.message || 'Invalid GeoJSON.'); return; }
   try {
-    geojson = sanitizeGeoJSON(JSON.parse(importJson));   // ← validates + strips dangerous props
+    await addDoc(collection(db, 'overlays'), {
+      name: importName.trim(),
+      description: importDesc.trim(),
+      color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
+      geojson,
+      createdAt: serverTimestamp(),
+    });
+    setShowImportModal(false);
+    setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
   } catch (err) {
-    setImportError(err.message || 'Invalid GeoJSON.');
-    return;
+    setImportError('Could not save overlay. Please try again.');
+    logError(err, 'handleImportOverlay');
   }
-  const newGroup = {
-    id: 'overlay_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-    name: importName.trim(),
-    description: importDesc.trim(),
-    color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
-    geojson,
-    createdAt: new Date().toISOString(),
-  };
-  setOverlayGroups(prev => [...prev, newGroup]);
-  setShowImportModal(false);
-  setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
-  };
+};
 
-  const handleImportFile = (e) => {
+const handleImportFile = (e) => {
   const file = e.target.files?.[0]; if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
@@ -651,27 +696,29 @@ const handleImportOverlay = (e) => {
   reader.readAsText(file); e.target.value = '';
 };
 
-  const deleteOverlayGroup = (id) => {
-    setOverlayGroups(prev => prev.filter(g => g.id !== id));
-  };
+const deleteOverlayGroup = async (id) => {
+  try { await deleteDoc(doc(db, 'overlays', id)); }
+  catch (err) { logError(err, 'deleteOverlayGroup', { id }); }
+};
 
-  const openNewEvent = () => {
+const openNewEvent = () => {
     setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
     setEditingEventId(null); setShowEventModal(true);
-  };
-  const openEditEvent = (evt) => {
+};
+
+const openEditEvent = (evt) => {
     setEventForm({ title: evt.title || '', date: evt.date || '', time: evt.time || '', location: evt.location || '', lat: evt.lat ?? null, lng: evt.lng ?? null, description: evt.description || '' });
     setEditingEventId(evt.id); setShowEventModal(true);
-  };
+};
 
-  const getAllUserComments = (authorId) => {
-    const comments = [];
-    forumPosts.forEach(p => {
-      if (p.authorId === authorId) comments.push({ type: 'post', ...p });
-      (p.replies || []).filter(r => r.authorId === authorId).forEach(r => comments.push({ type: 'reply', postId: p.id, postTitle: p.title, ...r }));
-    });
-    return comments;
-  };
+const getAllUserComments = (authorId) => {
+  const comments = [];
+  forumPosts.forEach(p => {
+    if (p.authorId === authorId) comments.push({ type: 'post', ...p });
+    (p.replies || []).filter(r => r.authorId === authorId).forEach(r => comments.push({ type: 'reply', postId: p.id, postTitle: p.title, ...r }));
+  });
+  return comments;
+};
 
   // ── Navigation ────────────────────────────────────────────────────────
   const navItems = [
@@ -1096,16 +1143,26 @@ const handleImportOverlay = (e) => {
   };
 
   const DocumentsPage = () => (
-    <div className="space-y-6">
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <h2 className="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-2"><FileText className="text-teal-600" />Documents</h2>
-        <div className="space-y-3">{orgDocuments.map((d, i) => (
-          <div key={i} className="flex items-center justify-between p-4 border border-gray-100 rounded-xl hover:border-teal-200">
-            <div className="flex items-center gap-3"><span className="bg-red-100 text-red-600 px-2 py-1 rounded text-xs">{d.type}</span><span className="font-medium text-gray-700">{d.name}</span><span className="text-gray-400 text-sm">{d.size}</span></div>
-            <button className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={18} /></button>
-          </div>
-        ))}</div>
-      </div>
+    <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+      <h2 className="text-2xl font-bold text-gray-800 mb-4 flex items-center gap-2"><FileText className="text-teal-600" />Documents</h2>
+      {publicDocs.length === 0
+        ? <p className="text-gray-400 text-center py-12">No documents posted yet.</p>
+        : <div className="grid sm:grid-cols-2 gap-4">{publicDocs.map(d => (
+            <a key={d.id} href={d.storageUrl} target="_blank" rel="noreferrer"
+              className="flex gap-3 p-4 border border-gray-100 rounded-xl hover:border-teal-200">
+              {d.thumbnailUrl
+                ? <img src={d.thumbnailUrl} alt="" className="w-20 h-20 object-cover rounded-lg flex-shrink-0" />
+                : <div className="w-20 h-20 rounded-lg bg-red-50 flex items-center justify-center text-red-500 flex-shrink-0"><FileText size={28} /></div>}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">{d.type}</span>
+                  <span className="font-medium text-gray-800 truncate">{d.title || d.name}</span>
+                </div>
+                {d.notes && <p className="text-sm text-gray-500 line-clamp-3">{d.notes}</p>}
+                <span className="text-xs text-gray-400">{d.size}</span>
+              </div>
+            </a>
+          ))}</div>}
     </div>
   );
 
@@ -1142,27 +1199,57 @@ const handleImportOverlay = (e) => {
               </div>
             ))}</div>}
         </div>
+      
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-              <Upload className="text-emerald-600" size={20} />My Documents
-            </h3>
-            <label className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm ${
-              !uploadLoading ? 'bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}>
-              {uploadLoading ? <><Loader size={16} className="animate-spin" />Uploading...</> : <><Upload size={16} />Upload</>}
-              {!uploadLoading && <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={handleFileUpload} className="hidden" />}
-            </label>
-          </div>
-          {uploadError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg mb-3">{uploadError}</p>}
+          <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+            <Upload className="text-emerald-600" size={20} />Upload a Document
+          </h3>
+          <form onSubmit={handleDocumentUpload} className="space-y-3">
+            <input type="text" placeholder="Title" maxLength={LIMITS.name} value={uploadForm.title}
+              onChange={e => { setUploadError(''); setUploadForm({ ...uploadForm, title: e.target.value }); }}
+              className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
+            <textarea placeholder="Notes / description (optional)" maxLength={LIMITS.comment} rows={3} value={uploadForm.notes}
+              onChange={e => { setUploadError(''); setUploadForm({ ...uploadForm, notes: e.target.value }); }}
+              className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
+            <div className="flex items-center gap-4">
+              <label className="flex items-center gap-2 text-sm text-gray-600">
+                <input type="radio" name="vis" checked={uploadForm.visibility === 'private'}
+                  onChange={() => setUploadForm({ ...uploadForm, visibility: 'private' })} /> Private
+              </label>
+              <label className="flex items-center gap-2 text-sm text-gray-600">
+                <input type="radio" name="vis" checked={uploadForm.visibility === 'public'}
+                  onChange={() => setUploadForm({ ...uploadForm, visibility: 'public' })} /> Public (request listing)
+              </label>
+            </div>
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png"
+              onChange={e => { setUploadError(''); setUploadForm({ ...uploadForm, file: e.target.files[0] || null }); }}
+              className="block w-full text-sm text-gray-500 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" />
+            {uploadError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{uploadError}</p>}
+            <button type="submit" disabled={uploadLoading}
+              className={`w-full py-2 rounded-lg font-medium text-white ${uploadLoading ? 'bg-gray-300' : 'bg-emerald-500 hover:bg-emerald-600'}`}>
+              {uploadLoading ? <span className="flex items-center justify-center gap-2"><Loader size={16} className="animate-spin" />Uploading…</span> : 'Upload'}
+            </button>
+          </form>
+        </div>
+
+        {/* "My Documents" list card stays below, now showing thumbnails */}
+        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+          <h3 className="text-xl font-bold text-gray-800 mb-4">My Documents</h3>
           {userDocs.length > 0
-            ? <div className="space-y-3">{userDocs.map((d, i) => (
-                <div key={i} className="flex items-center justify-between p-4 border border-emerald-100 bg-emerald-50/30 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <span className="bg-emerald-100 text-emerald-600 px-2 py-1 rounded text-xs">{d.type}</span>
-                    <span className="text-gray-700">{d.name}</span>
-                    <span className={`px-2 py-0.5 rounded text-xs ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : d.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>{d.status}</span>
+            ? <div className="grid sm:grid-cols-2 gap-3">{userDocs.map(d => (
+                <div key={d.id} className="flex gap-3 p-3 border border-emerald-100 bg-emerald-50/30 rounded-xl">
+                  {d.thumbnailUrl
+                    ? <img src={d.thumbnailUrl} alt="" className="w-16 h-16 object-cover rounded-lg flex-shrink-0" />
+                    : <div className="w-16 h-16 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-500 flex-shrink-0"><FileText size={24} /></div>}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-gray-800 truncate">{d.title || d.name}</p>
+                    {d.notes && <p className="text-xs text-gray-500 line-clamp-2">{d.notes}</p>}
+                    <div className="flex items-center gap-2 mt-1">
+                      <span className={`px-2 py-0.5 rounded text-xs ${d.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : d.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'}`}>{d.status}</span>
+                      <span className="text-xs text-gray-400">{d.visibility}</span>
+                      {d.published && <span className="text-xs text-teal-600">• listed</span>}
+                    </div>
                   </div>
-                  {d.storageUrl && <a href={d.storageUrl} target="_blank" rel="noreferrer" className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16} /></a>}
                 </div>
               ))}</div>
             : <div className="text-center py-8 border-2 border-dashed rounded-xl text-gray-400">No uploads yet</div>}
@@ -1419,6 +1506,15 @@ const handleImportOverlay = (e) => {
               <td className="px-6 py-3"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs mr-2">{d.type}</span>{d.name}</td>
               <td className="px-6 py-3"><span className={`px-2 py-1 rounded-full text-xs ${d.status==='approved'?'bg-emerald-100 text-emerald-700':d.status==='rejected'?'bg-red-100 text-red-700':'bg-orange-100 text-orange-700'}`}>{d.status}</span></td>
               <td className="px-6 py-3 text-right space-x-1">{d.storageUrl&&<a href={d.storageUrl} target="_blank" rel="noreferrer" className="inline-flex text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16}/></a>}<button onClick={()=>deleteDocRecord(d.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={16}/></button></td>
+              <td className="px-6 py-3 text-right space-x-1">{d.storageUrl && <a href={d.storageUrl} target="_blank" rel="noreferrer" className="inline-flex text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16}/></a>}
+                {d.status === 'approved' && d.visibility === 'public' && (
+                  <button onClick={() => togglePublishDoc(d)}
+                    className={`px-2 py-1 rounded text-xs ${d.published ? 'bg-teal-100 text-teal-700' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                    {d.published ? 'Listed' : 'List publicly'}
+                  </button>
+                )}
+                <button onClick={() => deleteDocRecord(d)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={16}/></button>
+              </td>
             </tr>
           ))}</tbody></table>
           {allUserDocs.length===0 && <p className="text-gray-400 text-center py-8">No uploads yet.</p>}
