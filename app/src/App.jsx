@@ -107,6 +107,10 @@ export default function App() {
   const [hiddenGroupIds, setHiddenGroupIds] = useState([]);
   const [hiddenItemKeys, setHiddenItemKeys] = useState([]);
   const [publicDocs, setPublicDocs] = useState([]);
+
+  const [adminUploadForm, setAdminUploadForm] = useState({ title: '', notes: '', publish: true, file: null });
+  const [adminUploadError, setAdminUploadError] = useState('');
+  const [adminUploadLoading, setAdminUploadLoading] = useState(false);
   
   // ── Firebase Auth Listener ────────────────────────────────────────────
   useEffect(() => {
@@ -455,6 +459,65 @@ const handleDocumentUpload = async (e) => {
   }
 };
 
+const handleAdminUpload = async (e) => {
+  e.preventDefault();
+  if (!isAdmin) return;
+  const file = adminUploadForm.file;
+  if (!file) { setAdminUploadError('Please choose a file.'); return; }
+
+  const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+  if (!allowed.includes(file.type)) { setAdminUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
+  if (file.size > 10 * 1024 * 1024) { setAdminUploadError('File must be under 10 MB.'); return; }
+
+  const cleanTitle = enforceLimit(sanitizeText(adminUploadForm.title), LIMITS.name) || file.name;
+  const cleanNotes = enforceLimit(sanitizeMultiline(adminUploadForm.notes), LIMITS.comment);
+  const tCheck = detectMalicious(cleanTitle);
+  if (tCheck.blocked) { setAdminUploadError(`Invalid title: ${tCheck.reason}`); return; }
+  const nCheck = detectMalicious(cleanNotes);
+  if (nCheck.blocked) { setAdminUploadError(`Invalid notes: ${nCheck.reason}`); return; }
+
+  setAdminUploadError(''); setAdminUploadLoading(true);
+  try {
+    const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);
+    const stamp = Date.now();
+    const filePath  = `documents/${currentUser.id}/${stamp}_${safeName}`;
+    const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
+
+    const fileRef = ref(storage, filePath);
+    await uploadBytes(fileRef, file);
+    const storageUrl = await getDownloadURL(fileRef);
+
+    let thumbnailUrl = '', thumbnailPath = '';
+    const thumbBlob = await makeThumbnail(file);
+    if (thumbBlob) {
+      const tRef = ref(storage, thumbPath);
+      await uploadBytes(tRef, thumbBlob);
+      thumbnailUrl = await getDownloadURL(tRef);
+      thumbnailPath = thumbPath;
+    }
+
+    await addDoc(collection(db, 'documents'), {
+      userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email,
+      title: cleanTitle, notes: cleanNotes, name: safeName,
+      type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
+      size: `${(file.size / 1024).toFixed(0)} KB`,
+      visibility: 'public',
+      published: !!adminUploadForm.publish,   // admins can publish on upload
+      uploadDate: serverTimestamp(),
+      status: 'approved',                      // admin uploads are pre-approved
+      storageUrl, storagePath: filePath,
+      thumbnailUrl, thumbnailPath,
+      uploadedByAdmin: true,
+    });
+    setAdminUploadForm({ title: '', notes: '', publish: true, file: null });
+  } catch (err) {
+    setAdminUploadError('Upload failed. Please try again.');
+    logError(err, 'handleAdminUpload', { fileName: file.name });
+  } finally {
+    setAdminUploadLoading(false);
+  }
+};
+
 // ── Voting ────────────────────────────────────────────────────────────
 const handleVote = async (postId, replyId, type) => {
   if (!currentUser) { setShowAuthModal(true); return; }
@@ -657,11 +720,13 @@ const handleImportOverlay = async (e) => {
   try { geojson = sanitizeGeoJSON(JSON.parse(importJson)); }
   catch (err) { setImportError(err.message || 'Invalid GeoJSON.'); return; }
   try {
+    // Strip undefined values — Firestore rejects them.
+    const cleanGeojson = JSON.parse(JSON.stringify(geojson));
     await addDoc(collection(db, 'overlays'), {
       name: importName.trim(),
-      description: importDesc.trim(),
-      color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
-      geojson,
+      description: importDesc.trim() || '',
+      color: importColor || cleanGeojson.features?.[0]?.properties?.stroke || '#3366ff',
+      geojson: cleanGeojson,
       createdAt: serverTimestamp(),
     });
     setShowImportModal(false);
@@ -671,6 +736,27 @@ const handleImportOverlay = async (e) => {
     logError(err, 'handleImportOverlay');
   }
 };
+// const handleImportOverlay = async (e) => {
+//   e.preventDefault(); setImportError('');
+//   if (!importName.trim()) { setImportError('Please enter a name.'); return; }
+//   let geojson;
+//   try { geojson = sanitizeGeoJSON(JSON.parse(importJson)); }
+//   catch (err) { setImportError(err.message || 'Invalid GeoJSON.'); return; }
+//   try {
+//     await addDoc(collection(db, 'overlays'), {
+//       name: importName.trim(),
+//       description: importDesc.trim(),
+//       color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
+//       geojson,
+//       createdAt: serverTimestamp(),
+//     });
+//     setShowImportModal(false);
+//     setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
+//   } catch (err) {
+//     setImportError('Could not save overlay. Please try again.');
+//     logError(err, 'handleImportOverlay');
+//   }
+// };
 
 const handleImportFile = (e) => {
   const file = e.target.files?.[0]; if (!file) return;
@@ -1497,6 +1583,32 @@ const getAllUserComments = (authorId) => {
             ))}</div>
           </div>
         )}
+        <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
+          <div className="px-6 py-4 border-b flex items-center gap-3"><Upload className="text-emerald-600" /><h2 className="text-xl font-bold text-gray-800">Upload Document</h2></div>
+          <form onSubmit={handleAdminUpload} className="p-6 space-y-3">
+            <div className="grid md:grid-cols-2 gap-3">
+              <input type="text" placeholder="Title" maxLength={LIMITS.name} value={adminUploadForm.title}
+                onChange={e => { setAdminUploadError(''); setAdminUploadForm({ ...adminUploadForm, title: e.target.value }); }}
+                className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
+              <input type="file" accept=".pdf,.jpg,.jpeg,.png"
+                onChange={e => { setAdminUploadError(''); setAdminUploadForm({ ...adminUploadForm, file: e.target.files[0] || null }); }}
+                className="block w-full text-sm text-gray-500 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" />
+            </div>
+            <textarea placeholder="Notes / description (optional)" maxLength={LIMITS.comment} rows={2} value={adminUploadForm.notes}
+              onChange={e => { setAdminUploadError(''); setAdminUploadForm({ ...adminUploadForm, notes: e.target.value }); }}
+              className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
+            <label className="flex items-center gap-2 text-sm text-gray-600">
+              <input type="checkbox" checked={adminUploadForm.publish}
+                onChange={e => setAdminUploadForm({ ...adminUploadForm, publish: e.target.checked })} />
+              Publish to public Documents tab immediately
+            </label>
+            {adminUploadError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{adminUploadError}</p>}
+            <button type="submit" disabled={adminUploadLoading}
+              className={`px-6 py-2 rounded-lg font-medium text-white ${adminUploadLoading ? 'bg-gray-300' : 'bg-emerald-500 hover:bg-emerald-600'}`}>
+              {adminUploadLoading ? <span className="flex items-center gap-2"><Loader size={16} className="animate-spin" />Uploading…</span> : 'Upload'}
+            </button>
+          </form>
+        </div>
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
           <div className="px-6 py-4 border-b flex items-center gap-3"><FileText className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">All Uploads ({allUserDocs.length})</h2></div>
           <table className="w-full"><thead className="bg-gray-50 text-gray-600 text-sm"><tr><th className="px-6 py-3 text-left">User</th><th className="px-6 py-3 text-left">Document</th><th className="px-6 py-3 text-left">Status</th><th className="px-6 py-3 text-right">Actions</th></tr></thead>
