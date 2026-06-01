@@ -7,6 +7,7 @@ import {
   ChevronRight, LogOut, Shield, Loader, Layers                         
 } from 'lucide-react';
 import { auth, db, storage } from './firebase';
+import { ref, uploadBytes, getDownloadURL, deleteObject,  updateMetadata } from 'firebase/storage';
 import {
   onAuthStateChanged,
   createUserWithEmailAndPassword,
@@ -17,7 +18,7 @@ import {
   collection, doc, addDoc, setDoc, updateDoc, deleteDoc,
   onSnapshot, query, orderBy, serverTimestamp, getDoc, increment,  where
 } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
+
 
 import {
   sanitizeText, sanitizeMultiline, sanitizeEmail,
@@ -435,7 +436,10 @@ const handleDocumentUpload = async (e) => {
     const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
 
     const fileRef = ref(storage, filePath);
-    await uploadBytes(fileRef, file);
+    await uploadBytes(fileRef, file, {
+      contentType: file.type,
+      customMetadata: { published: 'false' },
+    });
     const storageUrl = await getDownloadURL(fileRef);
 
     let thumbnailUrl = '', thumbnailPath = '';
@@ -495,7 +499,12 @@ const handleAdminUpload = async (e) => {
     const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
 
     const fileRef = ref(storage, filePath);
-    await uploadBytes(fileRef, file);
+    await uploadBytes(fileRef, file, {
+      contentType: file.type,
+      customMetadata: {
+        published: adminUploadForm.publish ? 'true' : 'false',
+      },
+    });
     const storageUrl = await getDownloadURL(fileRef);
 
     let thumbnailUrl = '', thumbnailPath = '';
@@ -707,8 +716,17 @@ const unflagReply = async (postId, replyId) => {
 };
 
 const togglePublishDoc = async (d) => {
-  try { await updateDoc(doc(db, 'documents', d.id), { published: !d.published }); }
-  catch (err) { logError(err, 'togglePublishDoc', { id: d.id }); }
+  try {
+    const next = !d.published;
+    await updateDoc(doc(db, 'documents', d.id), { published: next });
+    if (d.storagePath) {
+      await updateMetadata(ref(storage, d.storagePath), {
+        customMetadata: { published: next ? 'true' : 'false' },
+      });
+    }
+  } catch (err) {
+    logError(err, 'togglePublishDoc', { id: d.id });
+  }
 };
 
 const deleteDocRecord = async (d) => {
