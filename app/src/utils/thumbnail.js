@@ -1,12 +1,19 @@
+// Polyfill for pdfjs-dist v5+ (TC39 Map upsert proposal, not yet shipped).
+if (typeof Map.prototype.getOrInsertComputed !== 'function') {
+  // eslint-disable-next-line no-extend-native
+  Map.prototype.getOrInsertComputed = function (key, callback) {
+    if (!this.has(key)) this.set(key, callback(key));
+    return this.get(key);
+  };
+}
+
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
-const MAX = 320; // longest thumbnail edge, px
-
-const toBlob = (canvas) =>
-  new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.7));
+const MAX = 320;
+const toBlob = (canvas) => new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.7));
 
 async function imageThumb(file) {
   const bmp = await createImageBitmap(file);
@@ -24,7 +31,7 @@ async function pdfThumb(file) {
   const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
   const page = await pdf.getPage(1);
   const base = page.getViewport({ scale: 1 });
-  const scale = (Math.min(1, MAX / Math.max(base.width, base.height))) * 2; // sharper
+  const scale = Math.min(1, MAX / Math.max(base.width, base.height)) * 2;
   const v = page.getViewport({ scale });
   const c = document.createElement('canvas');
   c.width = v.width; c.height = v.height;
@@ -39,5 +46,5 @@ export async function makeThumbnail(file) {
   } catch (e) {
     console.warn('thumbnail generation failed', e);
   }
-  return null; // upload proceeds without a thumbnail
+  return null;
 }

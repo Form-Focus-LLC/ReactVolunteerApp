@@ -4,7 +4,7 @@ import {
   HelpCircle, FileText, Leaf, MessageSquare, Download, ChevronDown,
   Home, Plus, User, PanelLeftClose, PanelLeft, ArrowLeft, Send, Upload,
   Eye, Flag, CheckCircle, XCircle, AlertTriangle, ThumbsUp, ThumbsDown,
-  ChevronRight, LogOut, Shield, Loader, Layers                          
+  ChevronRight, LogOut, Shield, Loader, Layers                         
 } from 'lucide-react';
 import { auth, db, storage } from './firebase';
 import {
@@ -18,18 +18,20 @@ import {
   onSnapshot, query, orderBy, serverTimestamp, getDoc, increment,  where
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
-import { makeThumbnail } from './utils/thumbnail';
+
 import {
   sanitizeText, sanitizeMultiline, sanitizeEmail,
   detectMalicious, enforceLimit,
   sanitizeVolunteerForm, sanitizeRsvpForm, sanitizePostForm,
   sanitizeEventForm, LIMITS
 } from './utils/sanitize';
-import MapView from './components/Map';
-import OverlayPanel from './components/OverlayPanel';                    
 import { sanitizeGeoJSON } from './utils/geojson';
 import { logError } from './utils/logError';
+import { makeThumbnail } from './utils/thumbnail';
 
+import MapView from './components/Map';
+import OverlayPanel from './components/OverlayPanel';
+import DocumentViewer from './components/DocumentViewer';                    
 
 const faqs = [
   { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
@@ -54,6 +56,7 @@ export default function App() {
   const [editingEventId, setEditingEventId] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [viewingDoc, setViewingDoc] = useState(null);
 
   // ── Form State ────────────────────────────────────────────────────────
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
@@ -206,7 +209,15 @@ export default function App() {
   useEffect(() => {
     const unsub = onSnapshot(
       query(collection(db, 'overlays'), orderBy('createdAt', 'asc')),
-      snap => setOverlayGroups(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      snap => setOverlayGroups(snap.docs.map(d => {
+        const data = d.data();
+        let geojson = data.geojson;
+        if (typeof geojson === 'string') {
+          try { geojson = JSON.parse(geojson); }
+          catch (e) { logError(e, 'overlay-parse', { id: d.id }); geojson = null; }
+        }
+        return { id: d.id, ...data, geojson };
+      })),
       err => logError(err, 'overlays-listener')
     );
     return unsub;
@@ -720,13 +731,13 @@ const handleImportOverlay = async (e) => {
   try { geojson = sanitizeGeoJSON(JSON.parse(importJson)); }
   catch (err) { setImportError(err.message || 'Invalid GeoJSON.'); return; }
   try {
-    // Strip undefined values — Firestore rejects them.
-    const cleanGeojson = JSON.parse(JSON.stringify(geojson));
+    const cleanGeojson = JSON.parse(JSON.stringify(geojson)); // strip undefineds
     await addDoc(collection(db, 'overlays'), {
       name: importName.trim(),
       description: importDesc.trim() || '',
       color: importColor || cleanGeojson.features?.[0]?.properties?.stroke || '#3366ff',
-      geojson: cleanGeojson,
+      geojson: JSON.stringify(cleanGeojson),                       // ← stringify
+      featureCount: cleanGeojson.features?.length || 0,            // for quick admin display
       createdAt: serverTimestamp(),
     });
     setShowImportModal(false);
@@ -1214,8 +1225,8 @@ const getAllUserComments = (authorId) => {
       {publicDocs.length === 0
         ? <p className="text-gray-400 text-center py-12">No documents posted yet.</p>
         : <div className="grid sm:grid-cols-2 gap-4">{publicDocs.map(d => (
-            <a key={d.id} href={d.storageUrl} target="_blank" rel="noreferrer"
-              className="flex gap-3 p-4 border border-gray-100 rounded-xl hover:border-teal-200">
+          <button key={d.id} onClick={() => setViewingDoc(d)}  
+               className="text-left flex gap-3 p-4 border border-gray-100 rounded-xl hover:border-teal-200">
               {d.thumbnailUrl
                 ? <img src={d.thumbnailUrl} alt="" className="w-20 h-20 object-cover rounded-lg flex-shrink-0" />
                 : <div className="w-20 h-20 rounded-lg bg-red-50 flex items-center justify-center text-red-500 flex-shrink-0"><FileText size={28} /></div>}
@@ -1227,7 +1238,7 @@ const getAllUserComments = (authorId) => {
                 {d.notes && <p className="text-sm text-gray-500 line-clamp-3">{d.notes}</p>}
                 <span className="text-xs text-gray-400">{d.size}</span>
               </div>
-            </a>
+            </button>
           ))}</div>}
     </div>
   );
@@ -1399,7 +1410,7 @@ const getAllUserComments = (authorId) => {
           {page === 'profile' && ProfilePage()}
           {page === 'privacy' && PrivacyPage()}
           {page === 'cookies' && CookiePage()}
-
+          {viewingDoc && <DocumentViewer doc={viewingDoc} onClose={() => setViewingDoc(null)} />}
           {/* ── Footer ── */}
           <footer className="mt-10 pt-6 border-t border-gray-200 text-center text-sm text-gray-400">
             <div className="flex items-center justify-center gap-4">
@@ -1411,7 +1422,6 @@ const getAllUserComments = (authorId) => {
           </footer>
         </div>
       </div>
-
       {showAuthModal && AuthModal()}
       {showRsvpModal && RsvpModal()}
       {selectedEventMap && EventMapModal()}
