@@ -1,4 +1,5 @@
-firestore.rules
+firebase_rules/
+firestore_v0.rules
 storage.rules
 firestore.indexes.json
 
