@@ -45,7 +45,6 @@ export default function App() {
   // ── UI State ──────────────────────────────────────────────────────────
   const [view, setView] = useState('user');
   const [page, setPage] = useState('home');
-  const [adminTab, setAdminTab] = useState('volunteers');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [openFaq, setOpenFaq] = useState(null);
   const [selectedPost, setSelectedPost] = useState(null);
@@ -115,6 +114,13 @@ export default function App() {
   const [adminUploadForm, setAdminUploadForm] = useState({ title: '', notes: '', publish: true, file: null });
   const [adminUploadError, setAdminUploadError] = useState('');
   const [adminUploadLoading, setAdminUploadLoading] = useState(false);
+
+  const [allUsers, setAllUsers] = useState([]);
+  const [adminRsvps, setAdminRsvps] = useState([]);
+  const [errorLogs, setErrorLogs] = useState([]);
+  const [adminProfileUser, setAdminProfileUser] = useState(null);
+
+  const [adminTab, setAdminTab] = useState('dashboard');
   
   // ── Firebase Auth Listener ────────────────────────────────────────────
   useEffect(() => {
@@ -124,7 +130,12 @@ export default function App() {
           const token = await user.getIdTokenResult();
           const snap = await getDoc(doc(db, 'users', user.uid));
           const data = snap.exists() ? snap.data() : {};
-          setCurrentUser({ id: user.uid, name: data.name || '', email: user.email });
+          setCurrentUser({
+            id: user.uid,
+            name: data.name || '',
+            email: user.email,
+            moderated: data.moderated === true,
+          });
           setIsAdmin(token.claims.admin === true);
           setUserVotes(data.votes || {});
         } else {
@@ -142,6 +153,28 @@ export default function App() {
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (!isAdmin) { setAllUsers([]); setAdminRsvps([]); setErrorLogs([]); return; }
+
+    const unsubUsers = onSnapshot(
+      collection(db, 'users'),
+      snap => setAllUsers(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'users-listener')
+    );
+    const unsubRsvps = onSnapshot(
+      query(collection(db, 'rsvps'), orderBy('createdAt', 'desc')),
+      snap => setAdminRsvps(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'admin-rsvps-listener')
+    );
+    const unsubLogs = onSnapshot(
+      query(collection(db, 'errorLogs'), orderBy('at', 'desc')),
+      snap => setErrorLogs(snap.docs.slice(0, 50).map(d => ({ id: d.id, ...d.data() }))),
+      err => logError(err, 'errorLogs-listener')
+    );
+
+    return () => { unsubUsers(); unsubRsvps(); unsubLogs(); };
+  }, [isAdmin]);
 
   // ── Public listeners (events + approved forum posts) ──
   useEffect(() => {
@@ -261,559 +294,625 @@ export default function App() {
     [overlayGroups, hiddenGroupIds]
   );
 
-const toggleOverlayGroup = (id) =>
-  setHiddenGroupIds(prev =>
-    prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+  const toggleOverlayGroup = (id) =>
+    setHiddenGroupIds(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
   );
 
-// ── Auth Handlers ─────────────────────────────────────────────────────
-const handleCreateAccount = async (e) => {
-  e.preventDefault(); setAuthError('');
-  const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
-  const cleanEmail = sanitizeEmail(authForm.email);
-  if (!cleanName)  { setAuthError('Please enter a valid name.'); return; }
-  if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
+  // ── Auth Handlers ─────────────────────────────────────────────────────
+  const handleCreateAccount = async (e) => {
+    e.preventDefault(); setAuthError('');
+    const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
+    const cleanEmail = sanitizeEmail(authForm.email);
+    if (!cleanName)  { setAuthError('Please enter a valid name.'); return; }
+    if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
 
-  if (authForm.password.length < 6) { setAuthError('Password must be at least 6 characters.'); return; }
-  if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
+    if (authForm.password.length < 6) { setAuthError('Password must be at least 6 characters.'); return; }
+    if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
 
-  const { blocked, reason } = detectMalicious(cleanName);
-  if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
-  try {
-    const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password);
-    await setDoc(doc(db, 'users', user.uid), {
-      name: cleanName, email: cleanEmail, joinDate: serverTimestamp(), role: 'user', votes: {},
-    });
-    setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
-  } catch (err) {
-    setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim());
-    logError(err, 'handleCreateAccount', { email: cleanEmail });
-  }
-};
-
-const AccountMenu = () => (
-  <div className="fixed top-4 right-4 z-[3000]">
-    {currentUser ? (
-      <div className="relative">
-        <button
-          onClick={() => setAccountMenuOpen(o => !o)}
-          className="w-11 h-11 rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white"
-        >
-          <User size={20} />
-        </button>
-        {accountMenuOpen && (
-          <>
-            <div className="fixed inset-0 z-[2999]" onClick={() => setAccountMenuOpen(false)} />
-            <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-[3001]">
-              <div className="px-4 py-2 border-b border-gray-100">
-                <p className="font-semibold text-gray-800 truncate">{currentUser.name || 'Account'}</p>
-                <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>
-              </div>
-              <button
-                onClick={() => { setView('user'); setPage('profile'); setSelectedPost(null); setAccountMenuOpen(false); }}
-                className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-              >
-                <User size={16} /> My Profile
-              </button>
-              {isAdmin && (
-                <button
-                  onClick={() => { setView(view === 'admin' ? 'user' : 'admin'); setAccountMenuOpen(false); }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-                >
-                  <Shield size={16} /> {view === 'admin' ? 'Switch to User View' : 'Switch to Admin Panel'}
-                </button>
-              )}
-              <button
-                onClick={() => { handleSignOut(); setAccountMenuOpen(false); }}
-                className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2"
-              >
-                <LogOut size={16} /> Sign Out
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    ) : (
-      <button
-        onClick={() => setShowAuthModal(true)}
-        className="flex items-center gap-2 px-4 py-2 bg-white rounded-full shadow-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
-      >
-        <User size={18} /> Sign In
-      </button>
-    )}
-  </div>
-);
-
-const handleSignIn = async (e) => {
-  e.preventDefault(); setAuthError('');
-  try {
-    await signInWithEmailAndPassword(auth, authForm.email, authForm.password);
-    setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
-  } catch (err) {
-    setAuthError('Invalid email or password.');   // generic on purpose
-    logError(err, 'handleSignIn');                // real cause goes to errorLogs
-  }
-};
-
-const handleSignOut = async () => {
-  try { await signOut(auth); setPage('home'); }
-  catch (err) { logError(err, 'handleSignOut'); }
-};
-
-const handleSignup = async (e) => {
-  e.preventDefault(); setSignupError('');
-  const clean = sanitizeVolunteerForm(form);
-  if (!clean.name)  { setSignupError('Please enter a valid name.'); return; }
-  if (!clean.email) { setSignupError('Please enter a valid email address.'); return; }
-  const nameCheck = detectMalicious(clean.name);
-  if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
-  try {
-    await addDoc(collection(db, 'volunteers'), { ...clean, joinDate: serverTimestamp() });
-    setForm({ name: '', email: '', phone: '' }); setSubmitted(true);
-    setTimeout(() => setSubmitted(false), 3000);
-  } catch (err) {
-    setSignupError('Something went wrong. Please try again.');
-    logError(err, 'handleSignup');
-  }
-};
-
-const handleMailingList = async (e) => {
-  e.preventDefault();
-  const cleanEmail = sanitizeEmail(mailForm);
-  if (!cleanEmail) return;
-  try {
-    const exists = mailingList.some(m => m.email.toLowerCase() === cleanEmail);
-    if (!exists) await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
-    setMailForm(''); setMailSubmitted(true);
-    setTimeout(() => setMailSubmitted(false), 3000);
-  } catch (err) {
-    logError(err, 'handleMailingList');
-  }
-};
-
-const handleRsvpSubmit = async (e) => {
-  e.preventDefault(); setRsvpError('');
-  if (!currentUser) { setRsvpError('Please sign in to RSVP.'); return; }
-  const clean = sanitizeRsvpForm(rsvpForm);
-  if (!clean.name)  { setRsvpError('Please enter a valid name.'); return; }
-  if (!clean.email) { setRsvpError('Please enter a valid email address.'); return; }
-  const commentCheck = detectMalicious(clean.comments);
-  if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
-  try {
-    await addDoc(collection(db, 'rsvps'), {
-      eventId: rsvpForm.eventId, ...clean, userId: currentUser.id, createdAt: serverTimestamp(),
-    });
-    setShowRsvpModal(false);
-    setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
-  } catch (err) {
-    setRsvpError('Could not submit RSVP. Please try again.');
-    logError(err, 'handleRsvpSubmit', { eventId: rsvpForm.eventId });
-  }
-};
-
-const handleDocumentUpload = async (e) => {
-  e.preventDefault();
-  if (!currentUser) { setShowAuthModal(true); return; }
-  const file = uploadForm.file;
-  if (!file) { setUploadError('Please choose a file.'); return; }
-
-  const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
-  if (!allowed.includes(file.type)) { setUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
-  if (file.size > 10 * 1024 * 1024) { setUploadError('File must be under 10 MB.'); return; }
-
-  const cleanTitle = enforceLimit(sanitizeText(uploadForm.title), LIMITS.name) || file.name;
-  const cleanNotes = enforceLimit(sanitizeMultiline(uploadForm.notes), LIMITS.comment);
-  const tCheck = detectMalicious(cleanTitle);
-  if (tCheck.blocked) { setUploadError(`Invalid title: ${tCheck.reason}`); return; }
-  const nCheck = detectMalicious(cleanNotes);
-  if (nCheck.blocked) { setUploadError(`Invalid notes: ${nCheck.reason}`); return; }
-
-  setUploadError(''); setUploadLoading(true);
-  try {
-    const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);
-    const stamp = Date.now();
-    const filePath  = `documents/${currentUser.id}/${stamp}_${safeName}`;
-    const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
-
-    const fileRef = ref(storage, filePath);
-    await uploadBytes(fileRef, file, {
-      contentType: file.type,
-      customMetadata: { published: 'false' },
-    });
-    const storageUrl = await getDownloadURL(fileRef);
-
-    let thumbnailUrl = '', thumbnailPath = '';
-    const thumbBlob = await makeThumbnail(file);
-    if (thumbBlob) {
-      const tRef = ref(storage, thumbPath);
-      await uploadBytes(tRef, thumbBlob);
-      thumbnailUrl = await getDownloadURL(tRef);
-      thumbnailPath = thumbPath;
-    }
-
-    await addDoc(collection(db, 'documents'), {
-      userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email,
-      title: cleanTitle,
-      notes: cleanNotes,
-      name: safeName,
-      type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
-      size: `${(file.size / 1024).toFixed(0)} KB`,
-      visibility: uploadForm.visibility === 'public' ? 'public' : 'private',
-      published: false,                 // admin flips this to surface in the public tab
-      uploadDate: serverTimestamp(),
-      status: 'pending',
-      storageUrl, storagePath: filePath,
-      thumbnailUrl, thumbnailPath,
-    });
-    setUploadForm({ title: '', notes: '', visibility: 'private', file: null });
-  } catch (err) {
-    setUploadError('Upload failed. Please try again.');
-    logError(err, 'handleDocumentUpload', { fileName: file.name, size: file.size });
-  } finally {
-    setUploadLoading(false);
-  }
-};
-
-const handleAdminUpload = async (e) => {
-  e.preventDefault();
-  if (!isAdmin) return;
-  const file = adminUploadForm.file;
-  if (!file) { setAdminUploadError('Please choose a file.'); return; }
-
-  const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
-  if (!allowed.includes(file.type)) { setAdminUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
-  if (file.size > 10 * 1024 * 1024) { setAdminUploadError('File must be under 10 MB.'); return; }
-
-  const cleanTitle = enforceLimit(sanitizeText(adminUploadForm.title), LIMITS.name) || file.name;
-  const cleanNotes = enforceLimit(sanitizeMultiline(adminUploadForm.notes), LIMITS.comment);
-  const tCheck = detectMalicious(cleanTitle);
-  if (tCheck.blocked) { setAdminUploadError(`Invalid title: ${tCheck.reason}`); return; }
-  const nCheck = detectMalicious(cleanNotes);
-  if (nCheck.blocked) { setAdminUploadError(`Invalid notes: ${nCheck.reason}`); return; }
-
-  setAdminUploadError(''); setAdminUploadLoading(true);
-  try {
-    const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);
-    const stamp = Date.now();
-    const filePath  = `documents/${currentUser.id}/${stamp}_${safeName}`;
-    const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
-
-    const fileRef = ref(storage, filePath);
-    await uploadBytes(fileRef, file, {
-      contentType: file.type,
-      customMetadata: {
-        published: adminUploadForm.publish ? 'true' : 'false',
-      },
-    });
-    const storageUrl = await getDownloadURL(fileRef);
-
-    let thumbnailUrl = '', thumbnailPath = '';
-    const thumbBlob = await makeThumbnail(file);
-    if (thumbBlob) {
-      const tRef = ref(storage, thumbPath);
-      await uploadBytes(tRef, thumbBlob);
-      thumbnailUrl = await getDownloadURL(tRef);
-      thumbnailPath = thumbPath;
-    }
-
-    await addDoc(collection(db, 'documents'), {
-      userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email,
-      title: cleanTitle, notes: cleanNotes, name: safeName,
-      type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
-      size: `${(file.size / 1024).toFixed(0)} KB`,
-      visibility: 'public',
-      published: !!adminUploadForm.publish,   // admins can publish on upload
-      uploadDate: serverTimestamp(),
-      status: 'approved',                      // admin uploads are pre-approved
-      storageUrl, storagePath: filePath,
-      thumbnailUrl, thumbnailPath,
-      uploadedByAdmin: true,
-    });
-    setAdminUploadForm({ title: '', notes: '', publish: true, file: null });
-  } catch (err) {
-    setAdminUploadError('Upload failed. Please try again.');
-    logError(err, 'handleAdminUpload', { fileName: file.name });
-  } finally {
-    setAdminUploadLoading(false);
-  }
-};
-
-// ── Voting ────────────────────────────────────────────────────────────
-const handleVote = async (postId, replyId, type) => {
-  if (!currentUser) { setShowAuthModal(true); return; }
-  try {
-    const key = `${postId}_${replyId || 'post'}_${type}`;
-    const oppositeKey = `${postId}_${replyId || 'post'}_${type === 'up' ? 'down' : 'up'}`;
-    const hasVoted = userVotes[key]; const hasOpposite = userVotes[oppositeKey];
-    const postRef = doc(db, 'forumPosts', postId);
-    const post = forumPosts.find(p => p.id === postId);
-    if (replyId) {
-      const updatedReplies = (post.replies || []).map(r => {
-        if (r.id !== replyId) return r;
-        let up = r.upvotes || 0, down = r.downvotes || 0;
-        if (hasVoted) { type === 'up' ? up-- : down--; }
-        else { type === 'up' ? up++ : down++; if (hasOpposite) { type === 'up' ? down-- : up--; } }
-        return { ...r, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };
-      });
-      await updateDoc(postRef, { replies: updatedReplies });
-    } else {
-      const delta = {};
-      if (hasVoted) delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
-      else {
-        delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1);
-        if (hasOpposite) delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1);
-      }
-      await updateDoc(postRef, delta);
-    }
-    const newVotes = { ...userVotes };
-    if (hasVoted) delete newVotes[key];
-    else { newVotes[key] = true; if (hasOpposite) delete newVotes[oppositeKey]; }
-    setUserVotes(newVotes);
-    await updateDoc(doc(db, 'users', currentUser.id), { votes: newVotes });
-  } catch (err) {
-    logError(err, 'handleVote', { postId, replyId, type });
-  }
-};
-
-// ── Forum ─────────────────────────────────────────────────────────────
-const handleReply = async (postId) => {
-  if (!replyText.trim() || !currentUser) return;
-  setPostError('');
-  const cleanText = enforceLimit(sanitizeMultiline(replyText), LIMITS.replyText);
-  if (!cleanText) return;
-  const { blocked, reason } = detectMalicious(cleanText);
-  if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
-  try {
-    const post = forumPosts.find(p => p.id === postId);
-    const newReply = {
-      id: Date.now().toString(), author: currentUser.name, authorId: currentUser.id,
-      text: cleanText, date: new Date().toLocaleDateString(),
-      flagged: false, upvotes: 0, downvotes: 0,
-    };
-    await updateDoc(doc(db, 'forumPosts', postId), { replies: [...(post.replies || []), newReply] });
-    setReplyText('');
-  } catch (err) {
-    setPostError('Could not post reply. Please try again.');
-    logError(err, 'handleReply', { postId });
-  }
-};
-
-const handleNewPost = async (e) => {
-  e.preventDefault(); if (!currentUser) return; setPostError('');
-  const clean = sanitizePostForm(newPostForm);
-  if (!clean.title)   { setPostError('Please enter a valid title.'); return; }
-  if (!clean.content) { setPostError('Please enter post content.'); return; }
-  const titleCheck = detectMalicious(clean.title);
-  if (titleCheck.blocked) { setPostError(`Post blocked: ${titleCheck.reason}`); return; }
-  const contentCheck = detectMalicious(clean.content);
-  if (contentCheck.blocked) { setPostError(`Post blocked: ${contentCheck.reason}`); return; }
-  try {
-    await addDoc(collection(db, 'forumPosts'), {
-      author: currentUser.name, authorId: currentUser.id,
-      title: clean.title, content: clean.content,
-      date: new Date().toLocaleDateString(), createdAt: serverTimestamp(),
-      flagged: false, status: 'pending', upvotes: 0, downvotes: 0, replies: [],
-    });
-    setNewPostForm({ title: '', content: '' }); setShowNewPostModal(false);
-  } catch (err) {
-    setPostError('Could not submit post. Please try again.');
-    logError(err, 'handleNewPost');
-  }
-};
-
-const flagPost = async (postId) => {
-  try { await updateDoc(doc(db, 'forumPosts', postId), { flagged: true }); }
-  catch (err) { logError(err, 'flagPost', { postId }); }
-};
-const flagReply = async (postId, replyId) => {
-  try {
-    const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), {
-      replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r),
-    });
-  } catch (err) { logError(err, 'flagReply', { postId, replyId }); }
-};
-
-const deleteVolunteer = async (id) => {
-  try { await deleteDoc(doc(db, 'volunteers', id)); }
-  catch (err) { logError(err, 'deleteVolunteer', { id }); }
-};
-
-const saveEdit = async () => {
-  try {
-    // eslint-disable-next-line no-unused-vars
-    const { id, joinDate, ...data } = editForm;
-    const clean = sanitizeVolunteerForm(data);
-    if (!clean.name || !clean.email) return;
-    await updateDoc(doc(db, 'volunteers', editingId), clean);
-    setEditingId(null);
-  } catch (err) { logError(err, 'saveEdit', { editingId }); }
-};
-
-const removeMail = async (item) => {
-  try { await deleteDoc(doc(db, 'mailingList', item.id)); }
-  catch (err) { logError(err, 'removeMail', { id: item?.id }); }
-};
-
-const saveEvent = async (e) => {
-  e.preventDefault(); setEventError('');
-  const clean = sanitizeEventForm(eventForm);
-  if (!clean.title)    { setEventError('Please enter a valid title.'); return; }
-  if (!clean.location) { setEventError('Please enter a valid location.'); return; }
-  const titleCheck = detectMalicious(clean.title);
-  if (titleCheck.blocked) { setEventError(`Invalid content: ${titleCheck.reason}`); return; }
-  const descCheck  = detectMalicious(clean.description);
-  if (descCheck.blocked)  { setEventError(`Invalid content: ${descCheck.reason}`); return; }
-  try {
-    if (editingEventId) await updateDoc(doc(db, 'events', editingEventId), clean);
-    else                await addDoc(collection(db, 'events'), { ...clean, createdAt: serverTimestamp() });
-    setShowEventModal(false);
-  } catch (err) {
-    setEventError('Could not save event. Please try again.');
-    logError(err, 'saveEvent', { editingEventId });
-  }
-};
-
-const deleteEvent = async (id) => {
-  try { await deleteDoc(doc(db, 'events', id)); }
-  catch (err) { logError(err, 'deleteEvent', { id }); }
-};
-
-const approveDoc = async (id) => {
-  try { await updateDoc(doc(db, 'documents', id), { status: 'approved' }); }
-  catch (err) { logError(err, 'approveDoc', { id }); }
-};
-const rejectDoc = async (id) => {
-  try { await updateDoc(doc(db, 'documents', id), { status: 'rejected' }); }
-  catch (err) { logError(err, 'rejectDoc', { id }); }
-};
-
-const approvePost = async (id) => {
-  try { await updateDoc(doc(db, 'forumPosts', id), { status: 'approved', flagged: false }); }
-  catch (err) { logError(err, 'approvePost', { id }); }
-};
-const deletePost = async (id) => {
-  try {
-    await deleteDoc(doc(db, 'forumPosts', id));
-    setAdminViewThread(null); setSelectedPost(null);
-  } catch (err) { logError(err, 'deletePost', { id }); }
-};
-const deleteReply = async (postId, replyId) => {
-  try {
-    const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), {
-      replies: (post.replies || []).filter(r => r.id !== replyId),
-    });
-  } catch (err) { logError(err, 'deleteReply', { postId, replyId }); }
-};
-const unflagReply = async (postId, replyId) => {
-  try {
-    const post = forumPosts.find(p => p.id === postId);
-    await updateDoc(doc(db, 'forumPosts', postId), {
-      replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: false } : r),
-    });
-  } catch (err) { logError(err, 'unflagReply', { postId, replyId }); }
-};
-
-const togglePublishDoc = async (d) => {
-  try {
-    const next = !d.published;
-    await updateDoc(doc(db, 'documents', d.id), { published: next });
-    if (d.storagePath) {
-      await updateMetadata(ref(storage, d.storagePath), {
-        customMetadata: { published: next ? 'true' : 'false' },
-      });
-    }
-  } catch (err) {
-    logError(err, 'togglePublishDoc', { id: d.id });
-  }
-};
-
-const deleteDocRecord = async (d) => {
-  try {
-    if (d.storagePath)   await deleteObject(ref(storage, d.storagePath)).catch(() => {});
-    if (d.thumbnailPath) await deleteObject(ref(storage, d.thumbnailPath)).catch(() => {});
-    await deleteDoc(doc(db, 'documents', d.id));
-  } catch (err) { logError(err, 'deleteDocRecord', { id: d?.id }); }
-};
-
-
-// ── Admin Handlers ────────────────────────────────────────────────────
-const startEdit = (v) => { setEditingId(v.id); setEditForm(v); };
-
-// ── Overlay Group Handlers (local mode) ────────────────────────────── ★
-const handleImportOverlay = async (e) => {
-  e.preventDefault(); setImportError('');
-  if (!importName.trim()) { setImportError('Please enter a name.'); return; }
-  let geojson;
-  try { geojson = sanitizeGeoJSON(JSON.parse(importJson)); }
-  catch (err) { setImportError(err.message || 'Invalid GeoJSON.'); return; }
-  try {
-    const cleanGeojson = JSON.parse(JSON.stringify(geojson)); // strip undefineds
-    await addDoc(collection(db, 'overlays'), {
-      name: importName.trim(),
-      description: importDesc.trim() || '',
-      color: importColor || cleanGeojson.features?.[0]?.properties?.stroke || '#3366ff',
-      geojson: JSON.stringify(cleanGeojson),                       // ← stringify
-      featureCount: cleanGeojson.features?.length || 0,            // for quick admin display
-      createdAt: serverTimestamp(),
-    });
-    setShowImportModal(false);
-    setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
-  } catch (err) {
-    setImportError('Could not save overlay. Please try again.');
-    logError(err, 'handleImportOverlay');
-  }
-};
-
-
-const handleImportFile = (e) => {
-  const file = e.target.files?.[0]; if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const text = String(reader.result || '');
-    setImportJson(text); setImportError('');
+    const { blocked, reason } = detectMalicious(cleanName);
+    if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
     try {
-      const parsed = sanitizeGeoJSON(JSON.parse(text));
-      if (!importName.trim()) setImportName(
-        (parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60)
-      );
-      const s = parsed.features.find(f => f.properties?.stroke)?.properties?.stroke;
-      if (s) setImportColor(s);
+      const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password);
+      await setDoc(doc(db, 'users', user.uid), {
+        name: cleanName,
+        email: cleanEmail,
+        joinDate: serverTimestamp(),
+        role: 'user',
+        votes: {},
+        moderated: false,        
+      });
+      setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
     } catch (err) {
-      // SyntaxError = malformed JSON from user, expected. Anything else is worth logging.
-      if (!(err instanceof SyntaxError)) {
-        logError(err, 'handleImportFile-parse', { fileName: file.name });
-      }
+      setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim());
+      logError(err, 'handleCreateAccount', { email: cleanEmail });
     }
   };
-  reader.onerror = () => logError(reader.error, 'handleImportFile-read', { fileName: file.name });
-  reader.readAsText(file); e.target.value = '';
-};
 
-const deleteOverlayGroup = async (id) => {
-  try { await deleteDoc(doc(db, 'overlays', id)); }
-  catch (err) { logError(err, 'deleteOverlayGroup', { id }); }
-};
+  const AccountMenu = () => (
+    <div className="fixed top-4 right-4 z-[3000]">
+      {currentUser ? (
+        <div className="relative">
+          <button
+            onClick={() => setAccountMenuOpen(o => !o)}
+            className="w-11 h-11 rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white"
+          >
+            <User size={20} />
+          </button>
+          {accountMenuOpen && (
+            <>
+              <div className="fixed inset-0 z-[2999]" onClick={() => setAccountMenuOpen(false)} />
+              <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-[3001]">
+                <div className="px-4 py-2 border-b border-gray-100">
+                  <p className="font-semibold text-gray-800 truncate">{currentUser.name || 'Account'}</p>
+                  <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>
+                </div>
+                <button
+                  onClick={() => { setView('user'); setPage('profile'); setSelectedPost(null); setAccountMenuOpen(false); }}
+                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                >
+                  <User size={16} /> My Profile
+                </button>
+                {isAdmin && (
+                  <button
+                    onClick={() => { setView(view === 'admin' ? 'user' : 'admin'); setAccountMenuOpen(false); }}
+                    className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                  >
+                    <Shield size={16} /> {view === 'admin' ? 'Switch to User View' : 'Switch to Admin Panel'}
+                  </button>
+                )}
+                <button
+                  onClick={() => { handleSignOut(); setAccountMenuOpen(false); }}
+                  className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2"
+                >
+                  <LogOut size={16} /> Sign Out
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        <button
+          onClick={() => setShowAuthModal(true)}
+          className="flex items-center gap-2 px-4 py-2 bg-white rounded-full shadow-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+        >
+          <User size={18} /> Sign In
+        </button>
+      )}
+    </div>
+  );  
 
-const openNewEvent = () => {
-    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
-    setEditingEventId(null); setShowEventModal(true);
-};
+  const handleSignIn = async (e) => {
+    e.preventDefault(); setAuthError('');
+    try {
+      await signInWithEmailAndPassword(auth, authForm.email, authForm.password);
+      setShowAuthModal(false); setAuthForm({ name: '', email: '', password: '' });
+    } catch (err) {
+      setAuthError('Invalid email or password.');   // generic on purpose
+      logError(err, 'handleSignIn');                // real cause goes to errorLogs
+    }
+  };
 
-const openEditEvent = (evt) => {
-    setEventForm({ title: evt.title || '', date: evt.date || '', time: evt.time || '', location: evt.location || '', lat: evt.lat ?? null, lng: evt.lng ?? null, description: evt.description || '' });
-    setEditingEventId(evt.id); setShowEventModal(true);
-};
+  const handleSignOut = async () => {
+    try { await signOut(auth); setPage('home'); }
+    catch (err) { logError(err, 'handleSignOut'); }
+  };
 
-const getAllUserComments = (authorId) => {
-  const comments = [];
-  forumPosts.forEach(p => {
-    if (p.authorId === authorId) comments.push({ type: 'post', ...p });
-    (p.replies || []).filter(r => r.authorId === authorId).forEach(r => comments.push({ type: 'reply', postId: p.id, postTitle: p.title, ...r }));
-  });
-  return comments;
-};
+  const handleSignup = async (e) => {
+    e.preventDefault(); setSignupError('');
+    const clean = sanitizeVolunteerForm(form);
+    if (!clean.name)  { setSignupError('Please enter a valid name.'); return; }
+    if (!clean.email) { setSignupError('Please enter a valid email address.'); return; }
+    const nameCheck = detectMalicious(clean.name);
+    if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
+    try {
+      await addDoc(collection(db, 'volunteers'), { ...clean, joinDate: serverTimestamp() });
+      setForm({ name: '', email: '', phone: '' }); setSubmitted(true);
+      setTimeout(() => setSubmitted(false), 3000);
+    } catch (err) {
+      setSignupError('Something went wrong. Please try again.');
+      logError(err, 'handleSignup');
+    }
+  };
+
+  const handleMailingList = async (e) => {
+    e.preventDefault();
+    const cleanEmail = sanitizeEmail(mailForm);
+    if (!cleanEmail) return;
+    try {
+      const exists = mailingList.some(m => m.email.toLowerCase() === cleanEmail);
+      if (!exists) await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
+      setMailForm(''); setMailSubmitted(true);
+      setTimeout(() => setMailSubmitted(false), 3000);
+    } catch (err) {
+      logError(err, 'handleMailingList');
+    }
+  };
+
+  const handleRsvpSubmit = async (e) => {
+    e.preventDefault(); setRsvpError('');
+    if (!currentUser) { setRsvpError('Please sign in to RSVP.'); return; }
+    const clean = sanitizeRsvpForm(rsvpForm);
+    if (!clean.name)  { setRsvpError('Please enter a valid name.'); return; }
+    if (!clean.email) { setRsvpError('Please enter a valid email address.'); return; }
+    const commentCheck = detectMalicious(clean.comments);
+    if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
+    try {
+      await addDoc(collection(db, 'rsvps'), {
+        eventId: rsvpForm.eventId, ...clean, userId: currentUser.id, createdAt: serverTimestamp(),
+      });
+      setShowRsvpModal(false);
+      setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
+    } catch (err) {
+      setRsvpError('Could not submit RSVP. Please try again.');
+      logError(err, 'handleRsvpSubmit', { eventId: rsvpForm.eventId });
+    }
+  };
+
+  const handleDocumentUpload = async (e) => {
+    e.preventDefault();
+    if (!currentUser) { setShowAuthModal(true); return; }
+    const file = uploadForm.file;
+    if (!file) { setUploadError('Please choose a file.'); return; }
+
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!allowed.includes(file.type)) { setUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
+    if (file.size > 10 * 1024 * 1024) { setUploadError('File must be under 10 MB.'); return; }
+
+    const cleanTitle = enforceLimit(sanitizeText(uploadForm.title), LIMITS.name) || file.name;
+    const cleanNotes = enforceLimit(sanitizeMultiline(uploadForm.notes), LIMITS.comment);
+    const tCheck = detectMalicious(cleanTitle);
+    if (tCheck.blocked) { setUploadError(`Invalid title: ${tCheck.reason}`); return; }
+    const nCheck = detectMalicious(cleanNotes);
+    if (nCheck.blocked) { setUploadError(`Invalid notes: ${nCheck.reason}`); return; }
+
+    setUploadError(''); setUploadLoading(true);
+    try {
+      const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);
+      const stamp = Date.now();
+      const filePath  = `documents/${currentUser.id}/${stamp}_${safeName}`;
+      const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
+
+      const fileRef = ref(storage, filePath);
+      await uploadBytes(fileRef, file, {
+        contentType: file.type,
+        customMetadata: { published: 'false' },
+      });
+      const storageUrl = await getDownloadURL(fileRef);
+
+      let thumbnailUrl = '', thumbnailPath = '';
+      const thumbBlob = await makeThumbnail(file);
+      if (thumbBlob) {
+        const tRef = ref(storage, thumbPath);
+        await uploadBytes(tRef, thumbBlob);
+        thumbnailUrl = await getDownloadURL(tRef);
+        thumbnailPath = thumbPath;
+      }
+
+      await addDoc(collection(db, 'documents'), {
+        userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email,
+        title: cleanTitle,
+        notes: cleanNotes,
+        name: safeName,
+        type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
+        size: `${(file.size / 1024).toFixed(0)} KB`,
+        visibility: uploadForm.visibility === 'public' ? 'public' : 'private',
+        published: false,                 // admin flips this to surface in the public tab
+        uploadDate: serverTimestamp(),
+        status: 'pending',
+        storageUrl, storagePath: filePath,
+        thumbnailUrl, thumbnailPath,
+      });
+      setUploadForm({ title: '', notes: '', visibility: 'private', file: null });
+    } catch (err) {
+      setUploadError('Upload failed. Please try again.');
+      logError(err, 'handleDocumentUpload', { fileName: file.name, size: file.size });
+    } finally {
+      setUploadLoading(false);
+    }
+  };
+
+  const handleAdminUpload = async (e) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    const file = adminUploadForm.file;
+    if (!file) { setAdminUploadError('Please choose a file.'); return; }
+
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!allowed.includes(file.type)) { setAdminUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
+    if (file.size > 10 * 1024 * 1024) { setAdminUploadError('File must be under 10 MB.'); return; }
+
+    const cleanTitle = enforceLimit(sanitizeText(adminUploadForm.title), LIMITS.name) || file.name;
+    const cleanNotes = enforceLimit(sanitizeMultiline(adminUploadForm.notes), LIMITS.comment);
+    const tCheck = detectMalicious(cleanTitle);
+    if (tCheck.blocked) { setAdminUploadError(`Invalid title: ${tCheck.reason}`); return; }
+    const nCheck = detectMalicious(cleanNotes);
+    if (nCheck.blocked) { setAdminUploadError(`Invalid notes: ${nCheck.reason}`); return; }
+
+    setAdminUploadError(''); setAdminUploadLoading(true);
+    try {
+      const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);
+      const stamp = Date.now();
+      const filePath  = `documents/${currentUser.id}/${stamp}_${safeName}`;
+      const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
+
+      const fileRef = ref(storage, filePath);
+      await uploadBytes(fileRef, file, {
+        contentType: file.type,
+        customMetadata: {
+          published: adminUploadForm.publish ? 'true' : 'false',
+        },
+      });
+      const storageUrl = await getDownloadURL(fileRef);
+
+      let thumbnailUrl = '', thumbnailPath = '';
+      const thumbBlob = await makeThumbnail(file);
+      if (thumbBlob) {
+        const tRef = ref(storage, thumbPath);
+        await uploadBytes(tRef, thumbBlob);
+        thumbnailUrl = await getDownloadURL(tRef);
+        thumbnailPath = thumbPath;
+      }
+
+      await addDoc(collection(db, 'documents'), {
+        userId: currentUser.id, userName: currentUser.name, userEmail: currentUser.email,
+        title: cleanTitle, notes: cleanNotes, name: safeName,
+        type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
+        size: `${(file.size / 1024).toFixed(0)} KB`,
+        visibility: 'public',
+        published: !!adminUploadForm.publish,   // admins can publish on upload
+        uploadDate: serverTimestamp(),
+        status: 'approved',                      // admin uploads are pre-approved
+        storageUrl, storagePath: filePath,
+        thumbnailUrl, thumbnailPath,
+        uploadedByAdmin: true,
+      });
+      setAdminUploadForm({ title: '', notes: '', publish: true, file: null });
+    } catch (err) {
+      setAdminUploadError('Upload failed. Please try again.');
+      logError(err, 'handleAdminUpload', { fileName: file.name });
+    } finally {
+      setAdminUploadLoading(false);
+    }
+  };
+
+  // ── Voting ────────────────────────────────────────────────────────────
+  const handleVote = async (postId, replyId, type) => {
+    if (!currentUser) { setShowAuthModal(true); return; }
+    try {
+      const key = `${postId}_${replyId || 'post'}_${type}`;
+      const oppositeKey = `${postId}_${replyId || 'post'}_${type === 'up' ? 'down' : 'up'}`;
+      const hasVoted = userVotes[key]; const hasOpposite = userVotes[oppositeKey];
+      const postRef = doc(db, 'forumPosts', postId);
+      const post = forumPosts.find(p => p.id === postId);
+      if (replyId) {
+        const updatedReplies = (post.replies || []).map(r => {
+          if (r.id !== replyId) return r;
+          let up = r.upvotes || 0, down = r.downvotes || 0;
+          if (hasVoted) { type === 'up' ? up-- : down--; }
+          else { type === 'up' ? up++ : down++; if (hasOpposite) { type === 'up' ? down-- : up--; } }
+          return { ...r, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };
+        });
+        await updateDoc(postRef, { replies: updatedReplies });
+      } else {
+        const delta = {};
+        if (hasVoted) delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
+        else {
+          delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1);
+          if (hasOpposite) delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1);
+        }
+        await updateDoc(postRef, delta);
+      }
+      const newVotes = { ...userVotes };
+      if (hasVoted) delete newVotes[key];
+      else { newVotes[key] = true; if (hasOpposite) delete newVotes[oppositeKey]; }
+      setUserVotes(newVotes);
+      await updateDoc(doc(db, 'users', currentUser.id), { votes: newVotes });
+    } catch (err) {
+      logError(err, 'handleVote', { postId, replyId, type });
+    }
+  };
+
+  // ── Forum ─────────────────────────────────────────────────────────────
+  const handleReply = async (postId) => {
+    if (!replyText.trim() || !currentUser) return;
+    setPostError('');
+    const cleanText = enforceLimit(sanitizeMultiline(replyText), LIMITS.replyText);
+    if (!cleanText) return;
+    const { blocked, reason } = detectMalicious(cleanText);
+    if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
+    try {
+      const post = forumPosts.find(p => p.id === postId);
+      const newReply = {
+        id: Date.now().toString(), author: currentUser.name, authorId: currentUser.id,
+        text: cleanText, date: new Date().toLocaleDateString(),
+        flagged: false, upvotes: 0, downvotes: 0,
+      };
+      await updateDoc(doc(db, 'forumPosts', postId), { replies: [...(post.replies || []), newReply] });
+      setReplyText('');
+    } catch (err) {
+      setPostError('Could not post reply. Please try again.');
+      logError(err, 'handleReply', { postId });
+    }
+  };
+
+  const handleNewPost = async (e) => {
+    e.preventDefault(); if (!currentUser) return; setPostError('');
+    const clean = sanitizePostForm(newPostForm);
+    if (!clean.title)   { setPostError('Please enter a valid title.'); return; }
+    if (!clean.content) { setPostError('Please enter post content.'); return; }
+    const titleCheck = detectMalicious(clean.title);
+    if (titleCheck.blocked) { setPostError(`Post blocked: ${titleCheck.reason}`); return; }
+    const contentCheck = detectMalicious(clean.content);
+    if (contentCheck.blocked) { setPostError(`Post blocked: ${contentCheck.reason}`); return; }
+    try {
+      await addDoc(collection(db, 'forumPosts'), {
+        author: currentUser.name, authorId: currentUser.id,
+        title: clean.title, content: clean.content,
+        date: new Date().toLocaleDateString(),
+        createdAt: serverTimestamp(),
+        flagged: false,
+        status: currentUser.moderated ? 'pending' : 'approved',   // ← new
+        upvotes: 0, downvotes: 0, replies: [],
+      });
+      setNewPostForm({ title: '', content: '' }); setShowNewPostModal(false);
+    } catch (err) {
+      setPostError('Could not submit post. Please try again.');
+      logError(err, 'handleNewPost');
+    }
+  };
+
+  const flagPost = async (postId) => {
+    try { await updateDoc(doc(db, 'forumPosts', postId), { flagged: true }); }
+    catch (err) { logError(err, 'flagPost', { postId }); }
+  };
+
+  const flagReply = async (postId, replyId) => {
+    try {
+      const post = forumPosts.find(p => p.id === postId);
+      await updateDoc(doc(db, 'forumPosts', postId), {
+        replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r),
+      });
+    } catch (err) { logError(err, 'flagReply', { postId, replyId }); }
+  };
+
+  const deleteVolunteer = async (id) => {
+    try { await deleteDoc(doc(db, 'volunteers', id)); }
+    catch (err) { logError(err, 'deleteVolunteer', { id }); }
+  };
+
+  const saveEdit = async () => {
+    try {
+      // eslint-disable-next-line no-unused-vars
+      const { id, joinDate, ...data } = editForm;
+      const clean = sanitizeVolunteerForm(data);
+      if (!clean.name || !clean.email) return;
+      await updateDoc(doc(db, 'volunteers', editingId), clean);
+      setEditingId(null);
+    } catch (err) { logError(err, 'saveEdit', { editingId }); }
+  };
+
+  const removeMail = async (item) => {
+    try { await deleteDoc(doc(db, 'mailingList', item.id)); }
+    catch (err) { logError(err, 'removeMail', { id: item?.id }); }
+  };
+
+  const saveEvent = async (e) => {
+    e.preventDefault(); setEventError('');
+    const clean = sanitizeEventForm(eventForm);
+    if (!clean.title)    { setEventError('Please enter a valid title.'); return; }
+    if (!clean.location) { setEventError('Please enter a valid location.'); return; }
+    const titleCheck = detectMalicious(clean.title);
+    if (titleCheck.blocked) { setEventError(`Invalid content: ${titleCheck.reason}`); return; }
+    const descCheck  = detectMalicious(clean.description);
+    if (descCheck.blocked)  { setEventError(`Invalid content: ${descCheck.reason}`); return; }
+    try {
+      if (editingEventId) await updateDoc(doc(db, 'events', editingEventId), clean);
+      else                await addDoc(collection(db, 'events'), { ...clean, createdAt: serverTimestamp() });
+      setShowEventModal(false);
+    } catch (err) {
+      setEventError('Could not save event. Please try again.');
+      logError(err, 'saveEvent', { editingEventId });
+    }
+  };
+
+  const deleteEvent = async (id) => {
+    try { await deleteDoc(doc(db, 'events', id)); }
+    catch (err) { logError(err, 'deleteEvent', { id }); }
+  };
+
+  const approveDoc = async (id) => {
+    try { await updateDoc(doc(db, 'documents', id), { status: 'approved' }); }
+    catch (err) { logError(err, 'approveDoc', { id }); }
+  };
+
+  const rejectDoc = async (id) => {
+    try { await updateDoc(doc(db, 'documents', id), { status: 'rejected' }); }
+    catch (err) { logError(err, 'rejectDoc', { id }); }
+  };
+
+  const approvePost = async (id) => {
+    try { await updateDoc(doc(db, 'forumPosts', id), { status: 'approved', flagged: false }); }
+    catch (err) { logError(err, 'approvePost', { id }); }
+  };
+
+  const deletePost = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'forumPosts', id));
+      setAdminViewThread(null); setSelectedPost(null);
+    } catch (err) { logError(err, 'deletePost', { id }); }
+  };
+
+  const deleteReply = async (postId, replyId) => {
+    try {
+      const post = forumPosts.find(p => p.id === postId);
+      await updateDoc(doc(db, 'forumPosts', postId), {
+        replies: (post.replies || []).filter(r => r.id !== replyId),
+      });
+    } catch (err) { logError(err, 'deleteReply', { postId, replyId }); }
+  };
+
+  const unflagReply = async (postId, replyId) => {
+    try {
+      const post = forumPosts.find(p => p.id === postId);
+      await updateDoc(doc(db, 'forumPosts', postId), {
+        replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: false } : r),
+      });
+    } catch (err) { logError(err, 'unflagReply', { postId, replyId }); }
+  };
+
+  const togglePublishDoc = async (d) => {
+    try {
+      const next = !d.published;
+      await updateDoc(doc(db, 'documents', d.id), { published: next });
+      if (d.storagePath) {
+        await updateMetadata(ref(storage, d.storagePath), {
+          customMetadata: { published: next ? 'true' : 'false' },
+        });
+      }
+    } catch (err) {
+      logError(err, 'togglePublishDoc', { id: d.id });
+    }
+  };
+
+  const deleteDocRecord = async (d) => {
+    try {
+      if (d.storagePath)   await deleteObject(ref(storage, d.storagePath)).catch(() => {});
+      if (d.thumbnailPath) await deleteObject(ref(storage, d.thumbnailPath)).catch(() => {});
+      await deleteDoc(doc(db, 'documents', d.id));
+    } catch (err) { logError(err, 'deleteDocRecord', { id: d?.id }); }
+  };
+
+
+  // ── Admin Handlers ────────────────────────────────────────────────────
+  const startEdit = (v) => { setEditingId(v.id); setEditForm(v); };
+
+  // ── Overlay Group Handlers (local mode) ────────────────────────────── ★
+  const handleImportOverlay = async (e) => {
+    e.preventDefault(); setImportError('');
+    if (!importName.trim()) { setImportError('Please enter a name.'); return; }
+    let geojson;
+    try { geojson = sanitizeGeoJSON(JSON.parse(importJson)); }
+    catch (err) { setImportError(err.message || 'Invalid GeoJSON.'); return; }
+    try {
+      const cleanGeojson = JSON.parse(JSON.stringify(geojson)); // strip undefineds
+      await addDoc(collection(db, 'overlays'), {
+        name: importName.trim(),
+        description: importDesc.trim() || '',
+        color: importColor || cleanGeojson.features?.[0]?.properties?.stroke || '#3366ff',
+        geojson: JSON.stringify(cleanGeojson),                       // ← stringify
+        featureCount: cleanGeojson.features?.length || 0,            // for quick admin display
+        createdAt: serverTimestamp(),
+      });
+      setShowImportModal(false);
+      setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
+    } catch (err) {
+      setImportError('Could not save overlay. Please try again.');
+      logError(err, 'handleImportOverlay');
+    }
+  };
+
+
+  const handleImportFile = (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      setImportJson(text); setImportError('');
+      try {
+        const parsed = sanitizeGeoJSON(JSON.parse(text));
+        if (!importName.trim()) setImportName(
+          (parsed.context?.summary || file.name.replace(/\.(geo)?json$/i, '')).slice(0, 60)
+        );
+        const s = parsed.features.find(f => f.properties?.stroke)?.properties?.stroke;
+        if (s) setImportColor(s);
+      } catch (err) {
+        // SyntaxError = malformed JSON from user, expected. Anything else is worth logging.
+        if (!(err instanceof SyntaxError)) {
+          logError(err, 'handleImportFile-parse', { fileName: file.name });
+        }
+      }
+    };
+    reader.onerror = () => logError(reader.error, 'handleImportFile-read', { fileName: file.name });
+    reader.readAsText(file); e.target.value = '';
+  };
+
+  const deleteOverlayGroup = async (id) => {
+    try { await deleteDoc(doc(db, 'overlays', id)); }
+    catch (err) { logError(err, 'deleteOverlayGroup', { id }); }
+  };
+
+  const openNewEvent = () => {
+      setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
+      setEditingEventId(null); setShowEventModal(true);
+  };
+
+  const openEditEvent = (evt) => {
+      setEventForm({ title: evt.title || '', date: evt.date || '', time: evt.time || '', location: evt.location || '', lat: evt.lat ?? null, lng: evt.lng ?? null, description: evt.description || '' });
+      setEditingEventId(evt.id); setShowEventModal(true);
+  };
+
+  const getAllUserComments = (authorId) => {
+    const comments = [];
+    forumPosts.forEach(p => {
+      if (p.authorId === authorId) comments.push({ type: 'post', ...p });
+      (p.replies || []).filter(r => r.authorId === authorId).forEach(r => comments.push({ type: 'reply', postId: p.id, postTitle: p.title, ...r }));
+    });
+    return comments;
+  };
+
+  const toggleUserModeration = async (uid, current) => {
+    try {
+      await updateDoc(doc(db, 'users', uid), { moderated: !current });
+    } catch (err) {
+      logError(err, 'toggleUserModeration', { uid });
+    }
+  };
+
+  const TabBadge = ({ count }) =>
+    count > 0
+      ? <span className="ml-1 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full bg-red-500 text-white">
+          {count > 99 ? '99+' : count}
+        </span>
+      : null;
+
+  const pendingDocsCount   = allUserDocs.filter(d => d.status === 'pending').length;
+  const flaggedPostsCount  = forumPosts.filter(p => p.flagged || p.status === 'pending').length;
+  const flaggedRepliesCount = forumPosts.reduce(
+    (n, p) => n + (p.replies || []).filter(r => r.flagged).length, 0
+  );
+
+  const adminBadges = {
+    dashboard: 0,
+    documents: pendingDocsCount,
+    forum: flaggedPostsCount + flaggedRepliesCount,
+  };
+
+  const openProfileForVolunteer = (v) => {
+    const linked = allUsers.find(u => u.email?.toLowerCase() === v.email?.toLowerCase());
+    setAdminProfileUser({
+      volunteerId: v.id,
+      uid: linked?.id || null,
+      name: v.name,
+      email: v.email,
+      phone: v.phone,
+      moderated: !!linked?.moderated,
+    });
+  };
+
+  const openProfileForUser = (uid) => {
+    const u = allUsers.find(x => x.id === uid);
+    if (!u) return;
+    const linkedVol = volunteers.find(v => v.email?.toLowerCase() === u.email?.toLowerCase());
+    setAdminProfileUser({
+      volunteerId: linkedVol?.id || null,
+      uid: u.id,
+      name: u.name || linkedVol?.name || 'User',
+      email: u.email,
+      phone: linkedVol?.phone || '',
+      moderated: !!u.moderated,
+    });
+  };
 
   // ── Navigation ────────────────────────────────────────────────────────
   const navItems = [
@@ -823,10 +922,12 @@ const getAllUserComments = (authorId) => {
     { id: 'documents', icon: FileText, label: 'Documents' },
     { id: 'plants', icon: Leaf, label: 'Plant ID' },
   ];
+  
   const adminTabs = [
+    { id: 'dashboard', icon: Home, label: 'Dashboard' },
     { id: 'volunteers', icon: Users, label: 'Volunteers' },
     { id: 'events', icon: Calendar, label: 'Events' },
-    { id: 'overlays', icon: Layers, label: 'Overlays' },                  
+    { id: 'overlays', icon: Layers, label: 'Overlays' },
     { id: 'documents', icon: FileText, label: 'Documents' },
     { id: 'forum', icon: MessageSquare, label: 'Forum' },
     { id: 'mailing', icon: Mail, label: 'Mailing' },
@@ -884,6 +985,199 @@ const getAllUserComments = (authorId) => {
       </div>
     </div>
   );
+
+  const UserProfileModal = () => {
+    const u = adminProfileUser;
+    if (!u) return null;
+
+    const userComments = u.uid ? getAllUserComments(u.uid) : [];
+    const userOwnedDocs = allUserDocs.filter(
+      d => (u.uid && d.userId === u.uid) ||
+          d.userEmail?.toLowerCase() === u.email?.toLowerCase()
+    );
+    const userRsvps = adminRsvps.filter(
+      r => (u.uid && r.userId === u.uid) ||
+          r.email?.toLowerCase() === u.email?.toLowerCase()
+    );
+
+    const saveVolunteer = async () => {
+      if (!u.volunteerId) return;
+      try {
+        await updateDoc(doc(db, 'volunteers', u.volunteerId), {
+          name: u.name, email: u.email, phone: u.phone || '',
+        });
+      } catch (err) { logError(err, 'saveVolunteer', { id: u.volunteerId }); }
+    };
+
+    return (
+      <div className="fixed inset-0 bg-black/50 z-[3000] flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-auto shadow-2xl">
+          <div className="px-6 py-4 border-b flex items-center justify-between sticky top-0 bg-white z-10">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-full bg-teal-100 flex items-center justify-center text-teal-600">
+                <User size={22}/>
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-gray-800">{u.name}</h2>
+                <p className="text-gray-500 text-sm">{u.email}</p>
+                {u.moderated && (
+                  <span className="inline-flex items-center gap-1 text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full mt-1">
+                    <Shield size={10}/> Moderated
+                  </span>
+                )}
+              </div>
+            </div>
+            <button onClick={() => setAdminProfileUser(null)}
+                    className="text-gray-400 hover:text-gray-600">
+              <X size={22}/>
+            </button>
+          </div>
+
+          <div className="p-6 space-y-6">
+            {/* Volunteer record */}
+            {u.volunteerId && (
+              <section>
+                <h3 className="font-semibold text-gray-800 mb-3">Volunteer Record</h3>
+                <div className="grid grid-cols-3 gap-3">
+                  <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Name"
+                    value={u.name||''}
+                    onChange={e=>setAdminProfileUser({...u, name: e.target.value})}/>
+                  <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Email"
+                    value={u.email||''}
+                    onChange={e=>setAdminProfileUser({...u, email: e.target.value})}/>
+                  <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Phone"
+                    value={u.phone||''}
+                    onChange={e=>setAdminProfileUser({...u, phone: e.target.value})}/>
+                </div>
+                <button onClick={saveVolunteer}
+                  className="mt-3 px-4 py-2 bg-teal-500 text-white rounded-lg text-sm hover:bg-teal-600">
+                  Save
+                </button>
+              </section>
+            )}
+
+            {/* Moderation */}
+            {u.uid ? (
+              <section className={`rounded-xl p-4 ${u.moderated ? 'bg-orange-50' : 'bg-emerald-50'}`}>
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className={`font-semibold ${u.moderated ? 'text-orange-800' : 'text-emerald-800'}`}>
+                      Forum Posting
+                    </p>
+                    <p className={`text-sm ${u.moderated ? 'text-orange-700' : 'text-emerald-700'}`}>
+                      {u.moderated
+                        ? 'All posts require admin approval before appearing.'
+                        : 'Posts are auto-approved.'}
+                    </p>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      await toggleUserModeration(u.uid, u.moderated);
+                      setAdminProfileUser({ ...u, moderated: !u.moderated });
+                    }}
+                    className={`px-4 py-2 rounded-lg text-sm font-medium text-white ${
+                      u.moderated ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-orange-500 hover:bg-orange-600'
+                    }`}
+                  >
+                    {u.moderated ? 'Lift restriction' : 'Require approval'}
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <section className="bg-gray-50 rounded-xl p-4 text-sm text-gray-500">
+                No linked account — this volunteer signed up via the public form
+                but has not created a login. Forum moderation only applies to
+                logged-in users.
+              </section>
+            )}
+
+            {/* Summary tiles */}
+            <section className="grid grid-cols-3 gap-3 text-center">
+              <div className="bg-gray-50 rounded-xl p-3">
+                <div className="text-xl font-bold text-teal-600">{userComments.length}</div>
+                <div className="text-xs text-gray-500">Forum activity</div>
+              </div>
+              <div className="bg-gray-50 rounded-xl p-3">
+                <div className="text-xl font-bold text-emerald-600">{userOwnedDocs.length}</div>
+                <div className="text-xs text-gray-500">Documents</div>
+              </div>
+              <div className="bg-gray-50 rounded-xl p-3">
+                <div className="text-xl font-bold text-cyan-600">{userRsvps.length}</div>
+                <div className="text-xs text-gray-500">RSVPs</div>
+              </div>
+            </section>
+
+            {/* Documents */}
+            {userOwnedDocs.length > 0 && (
+              <section>
+                <h3 className="font-semibold text-gray-800 mb-2">Documents</h3>
+                <div className="space-y-2">
+                  {userOwnedDocs.map(d => (
+                    <button key={d.id}
+                      onClick={() => setViewingDoc(d)}
+                      className="w-full text-left flex items-center justify-between p-3 border rounded-lg hover:border-teal-200">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">{d.type}</span>
+                        <span className="text-sm truncate">{d.title || d.name}</span>
+                      </div>
+                      <span className={`text-xs px-2 py-0.5 rounded ${
+                        d.status === 'approved' ? 'bg-emerald-100 text-emerald-700'
+                        : d.status === 'rejected' ? 'bg-red-100 text-red-700'
+                        : 'bg-orange-100 text-orange-700'}`}>{d.status}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* RSVPs */}
+            {userRsvps.length > 0 && (
+              <section>
+                <h3 className="font-semibold text-gray-800 mb-2">RSVPs</h3>
+                <ul className="text-sm space-y-1">
+                  {userRsvps.map(r => {
+                    const evt = events.find(e => e.id === r.eventId);
+                    return (
+                      <li key={r.id} className="border rounded-lg p-2">
+                        <span className="font-medium">{evt?.title || 'Event'}</span>
+                        <span className="text-gray-500"> • {evt?.date}</span>
+                        {r.comments && <p className="text-xs text-gray-500 mt-1">"{r.comments}"</p>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+
+            {/* Forum activity */}
+            {userComments.length > 0 && (
+              <section>
+                <h3 className="font-semibold text-gray-800 mb-2">Forum Activity</h3>
+                <ul className="space-y-2">
+                  {userComments.map((c, i) => (
+                    <li key={i} className="border rounded-lg p-3">
+                      <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                        {c.type === 'post'
+                          ? <span className="bg-teal-100 text-teal-700 px-2 py-0.5 rounded">Post: {c.title}</span>
+                          : <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded">Reply on "{c.postTitle}"</span>}
+                        <span>{c.date}</span>
+                        <button
+                          onClick={() => c.type === 'post' ? deletePost(c.id) : deleteReply(c.postId, c.id)}
+                          className="ml-auto text-red-500 hover:bg-red-50 p-1 rounded">
+                          <Trash2 size={14}/>
+                        </button>
+                      </div>
+                      <p className="text-sm text-gray-700">{c.type === 'post' ? c.content : c.text}</p>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
   
   const RsvpModal = () => (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-centerz-2000 p-4">
@@ -910,7 +1204,15 @@ const getAllUserComments = (authorId) => {
           <h2 className="text-2xl font-bold text-gray-800">New Post</h2>
           <button onClick={() => setShowNewPostModal(false)} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
-        <p className="text-sm text-amber-600 bg-amber-50 px-4 py-2 rounded-lg mb-4">Posts are reviewed before appearing publicly.</p>
+        {currentUser?.moderated ? (
+          <p className="text-sm text-amber-600 bg-amber-50 px-4 py-2 rounded-lg mb-4">
+            Your account is under review — posts will be checked by a moderator before appearing.
+          </p>
+        ) : (
+          <p className="text-sm text-emerald-600 bg-emerald-50 px-4 py-2 rounded-lg mb-4">
+            Your post will appear immediately.
+          </p>
+        )}
         <form onSubmit={handleNewPost} className="space-y-4">
           <input type="text" placeholder="Title" required maxLength={100} value={newPostForm.title} onChange={e => setNewPostForm({ ...newPostForm, title: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           <textarea placeholder="What's on your mind?" required maxLength={1000} value={newPostForm.content} onChange={e => setNewPostForm({ ...newPostForm, content: e.target.value })} rows={5} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
@@ -1448,14 +1750,18 @@ const getAllUserComments = (authorId) => {
   );
 
   // ── Admin Pages ───────────────────────────────────────────────────────
-  const AdminVolunteers = () => (
+   const AdminVolunteers = () => (
     <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
       <div className="px-6 py-4 border-b flex items-center gap-3"><Users className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">Volunteers ({volunteers.length})</h2></div>
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="bg-gray-50 text-gray-600 text-sm"><tr><th className="px-6 py-3 text-left">Name</th><th className="px-6 py-3 text-left">Email</th><th className="px-6 py-3 text-left">Phone</th><th className="px-6 py-3 text-left">Joined</th><th className="px-6 py-3 text-right">Actions</th></tr></thead>
           <tbody className="divide-y">{volunteers.map(u => (
-            <tr key={u.id} className="hover:bg-gray-50">
+            <tr
+              key={u.id}
+              onClick={() => editingId !== u.id && openProfileForVolunteer(u)}
+              className={`hover:bg-gray-50 ${editingId !== u.id ? 'cursor-pointer' : ''}`}
+            >
               {editingId === u.id ? (<>
                 <td className="px-6 py-3"><input value={editForm.name||''} onChange={e=>setEditForm({...editForm,name:e.target.value})} className="border rounded px-2 py-1 w-full"/></td>
                 <td className="px-6 py-3"><input value={editForm.email||''} onChange={e=>setEditForm({...editForm,email:e.target.value})} className="border rounded px-2 py-1 w-full"/></td>
@@ -1470,9 +1776,13 @@ const getAllUserComments = (authorId) => {
                 <td className="px-6 py-3 text-gray-600">{u.email}</td>
                 <td className="px-6 py-3 text-gray-600">{u.phone||'—'}</td>
                 <td className="px-6 py-3 text-gray-500 text-sm">{u.joinDate?.toDate?.()?.toLocaleDateString()||'—'}</td>
-                <td className="px-6 py-3 text-right space-x-2">
-                  <button onClick={()=>startEdit(u)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Edit2 size={18}/></button>
-                  <button onClick={()=>deleteVolunteer(u.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18}/></button>
+                <td className="px-6 py-3 text-right space-x-2" onClick={e => e.stopPropagation()}>
+                  <button onClick={()=>startEdit(u)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg">
+                    <Edit2 size={18}/>
+                  </button>
+                  <button onClick={()=>deleteVolunteer(u.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg">
+                    <Trash2 size={18}/>
+                  </button>
                 </td>
               </>)}
             </tr>
@@ -1482,7 +1792,7 @@ const getAllUserComments = (authorId) => {
       </div>
     </div>
   );
-
+  
   const AdminEvents = () => (
     <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
       <div className="px-6 py-4 border-b flex items-center justify-between">
@@ -1622,20 +1932,36 @@ const getAllUserComments = (authorId) => {
           <table className="w-full"><thead className="bg-gray-50 text-gray-600 text-sm"><tr><th className="px-6 py-3 text-left">User</th><th className="px-6 py-3 text-left">Document</th><th className="px-6 py-3 text-left">Status</th><th className="px-6 py-3 text-right">Actions</th></tr></thead>
           <tbody className="divide-y">{allUserDocs.map(d=>(
             <tr key={d.id} className="hover:bg-gray-50">
-              <td className="px-6 py-3"><p className="font-medium">{d.userName}</p><p className="text-gray-500 text-sm">{d.userEmail}</p></td>
-              <td className="px-6 py-3"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs mr-2">{d.type}</span>{d.name}</td>
-              <td className="px-6 py-3"><span className={`px-2 py-1 rounded-full text-xs ${d.status==='approved'?'bg-emerald-100 text-emerald-700':d.status==='rejected'?'bg-red-100 text-red-700':'bg-orange-100 text-orange-700'}`}>{d.status}</span></td>
-              <td className="px-6 py-3 text-right space-x-1">{d.storageUrl&&<a href={d.storageUrl} target="_blank" rel="noreferrer" className="inline-flex text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16}/></a>}<button onClick={()=>deleteDocRecord(d.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={16}/></button></td>
-              <td className="px-6 py-3 text-right space-x-1">{d.storageUrl && <a href={d.storageUrl} target="_blank" rel="noreferrer" className="inline-flex text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Download size={16}/></a>}
+              <td className="px-6 py-3">
+                <p className="font-medium">{d.userName}</p>
+                <p className="text-gray-500 text-sm">{d.userEmail}</p>
+              </td>
+              <td className="px-6 py-3">
+                <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs mr-2">{d.type}</span>{d.name}
+              </td>
+              <td className="px-6 py-3">
+                <span className={`px-2 py-1 rounded-full text-xs ${
+                  d.status === 'approved' ? 'bg-emerald-100 text-emerald-700'
+                  : d.status === 'rejected' ? 'bg-red-100 text-red-700'
+                  : 'bg-orange-100 text-orange-700'}`}>{d.status}</span>
+              </td>
+              <td className="px-6 py-3 text-right space-x-1">
+                <button onClick={() => setViewingDoc(d)}
+                  className="inline-flex text-teal-600 hover:bg-teal-50 p-2 rounded-lg">
+                  <Eye size={16}/>
+                </button>
                 {d.status === 'approved' && d.visibility === 'public' && (
                   <button onClick={() => togglePublishDoc(d)}
-                    className={`px-2 py-1 rounded text-xs ${d.published ? 'bg-teal-100 text-teal-700' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                    className={`px-2 py-1 rounded text-xs ${
+                      d.published ? 'bg-teal-100 text-teal-700' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
                     {d.published ? 'Listed' : 'List publicly'}
                   </button>
                 )}
-                <button onClick={() => deleteDocRecord(d)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={16}/></button>
+                <button onClick={() => deleteDocRecord(d)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg">
+                  <Trash2 size={16}/>
+                </button>
               </td>
-            </tr>
+            </tr>  
           ))}</tbody></table>
           {allUserDocs.length===0 && <p className="text-gray-400 text-center py-8">No uploads yet.</p>}
         </div>
@@ -1721,7 +2047,7 @@ const getAllUserComments = (authorId) => {
         </div>
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
           <div className="px-6 py-4 border-b flex items-center gap-3"><Users className="text-cyan-600"/><h2 className="text-xl font-bold text-gray-800">Forum Users</h2></div>
-          <div className="p-4 flex flex-wrap gap-2">{allAuthors.map((a,i)=>(<button key={i} onClick={()=>setAdminViewUser(a)} className="px-3 py-2 bg-gray-100 hover:bg-teal-100 rounded-lg text-sm flex items-center gap-2"><User size={14}/>{a.name}<ChevronRight size={14}/></button>))}{allAuthors.length===0&&<p className="text-gray-400">No forum activity yet.</p>}</div>
+          <div className="p-4 flex flex-wrap gap-2">{allAuthors.map((a,i)=>(<button key={i} onClick={() => openProfileForUser(a.id)} className="px-3 py-2 bg-gray-100 hover:bg-teal-100 rounded-lg text-sm flex items-center gap-2"><User size={14}/>{a.name}<ChevronRight size={14}/></button>))}{allAuthors.length===0&&<p className="text-gray-400">No forum activity yet.</p>}</div>
         </div>
       </div>
     );
@@ -1738,6 +2064,159 @@ const getAllUserComments = (authorId) => {
   );
 
   // ── Admin Layout ──────────────────────────────────────────────────────
+  const AdminDashboard = () => {
+    const today = new Date();
+    const upcomingEvents = [...events]
+      .filter(e => new Date(e.date + 'T12:00:00') >= new Date(today.toDateString()))
+      .slice(0, 5);
+    const recentPosts = forumPosts.slice(0, 5);
+    const recentRsvps = adminRsvps.slice(0, 5);
+    const recentUploads = allUserDocs.slice(0, 5);
+
+    // Naive weekly forum activity for the last 4 weeks
+    const weeks = [3, 2, 1, 0].map(w => {
+      const end = new Date(); end.setDate(end.getDate() - w * 7);
+      const start = new Date(end); start.setDate(start.getDate() - 7);
+      const count = forumPosts.reduce((n, p) => {
+        const created = p.createdAt?.toDate?.();
+        let total = (created && created >= start && created < end) ? 1 : 0;
+        total += (p.replies || []).filter(r => {
+          const d = new Date(r.date);
+          return !isNaN(d) && d >= start && d < end;
+        }).length;
+        return n + total;
+      }, 0);
+      return {
+        label: w === 0 ? 'This week' : `${w}w ago`,
+        count,
+      };
+    });
+    const peak = Math.max(1, ...weeks.map(w => w.count));
+
+    return (
+      <div className="space-y-6">
+        {/* Summary tiles */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[
+            { label: 'Volunteers', count: volunteers.length, color: 'teal' },
+            { label: 'Subscribers', count: mailingList.length, color: 'emerald' },
+            { label: 'Forum Posts', count: forumPosts.length, color: 'cyan' },
+            { label: 'RSVPs', count: adminRsvps.length, color: 'orange' },
+          ].map(c => (
+            <div key={c.label} className="bg-white rounded-2xl p-5 shadow-sm">
+              <p className="text-sm text-gray-500">{c.label}</p>
+              <p className={`text-3xl font-bold text-${c.color}-600`}>{c.count}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Needs attention */}
+        <div className="grid md:grid-cols-3 gap-4">
+          <div className="bg-orange-50 rounded-2xl p-5">
+            <p className="text-sm text-orange-700">Pending documents</p>
+            <p className="text-3xl font-bold text-orange-700">{pendingDocsCount}</p>
+          </div>
+          <div className="bg-red-50 rounded-2xl p-5">
+            <p className="text-sm text-red-700">Forum needs review</p>
+            <p className="text-3xl font-bold text-red-700">{flaggedPostsCount + flaggedRepliesCount}</p>
+          </div>
+          <div className="bg-cyan-50 rounded-2xl p-5">
+            <p className="text-sm text-cyan-700">Moderated users</p>
+            <p className="text-3xl font-bold text-cyan-700">
+              {allUsers.filter(u => u.moderated).length}
+            </p>
+          </div>
+        </div>
+
+        {/* Forum trend */}
+        <div className="bg-white rounded-2xl p-5 shadow-sm">
+          <h3 className="font-bold text-gray-800 mb-3">Forum activity (last 4 weeks)</h3>
+          <div className="flex items-end gap-4 h-32">
+            {weeks.map((w, i) => (
+              <div key={i} className="flex-1 flex flex-col items-center gap-1">
+                <div className="text-xs text-gray-500">{w.count}</div>
+                <div className="w-full bg-teal-100 rounded-t" style={{ height: `${(w.count / peak) * 100}%` }} />
+                <div className="text-xs text-gray-400">{w.label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Two-column feeds */}
+        <div className="grid md:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl p-5 shadow-sm">
+            <h3 className="font-bold text-gray-800 mb-3">Upcoming Events</h3>
+            {upcomingEvents.length === 0 ? <p className="text-sm text-gray-400">None scheduled.</p>
+              : upcomingEvents.map(e => (
+                <div key={e.id} className="py-2 border-b last:border-0 text-sm">
+                  <p className="font-medium">{e.title}</p>
+                  <p className="text-gray-500">{e.date} • {e.location}</p>
+                  <p className="text-gray-400 text-xs">
+                    {adminRsvps.filter(r => r.eventId === e.id).length} RSVPs
+                  </p>
+                </div>
+              ))}
+          </div>
+          <div className="bg-white rounded-2xl p-5 shadow-sm">
+            <h3 className="font-bold text-gray-800 mb-3">Recent Forum Posts</h3>
+            {recentPosts.length === 0 ? <p className="text-sm text-gray-400">No posts yet.</p>
+              : recentPosts.map(p => (
+                <button key={p.id}
+                  onClick={() => { setAdminTab('forum'); setAdminViewThread(p); }}
+                  className="w-full text-left py-2 border-b last:border-0 text-sm hover:bg-gray-50">
+                  <p className="font-medium truncate">{p.title}</p>
+                  <p className="text-gray-500">{p.author} • {p.date} • {p.status}</p>
+                </button>
+              ))}
+          </div>
+          <div className="bg-white rounded-2xl p-5 shadow-sm">
+            <h3 className="font-bold text-gray-800 mb-3">Recent RSVPs</h3>
+            {recentRsvps.length === 0 ? <p className="text-sm text-gray-400">None yet.</p>
+              : recentRsvps.map(r => {
+                const evt = events.find(e => e.id === r.eventId);
+                return (
+                  <div key={r.id} className="py-2 border-b last:border-0 text-sm">
+                    <p className="font-medium">{r.name}</p>
+                    <p className="text-gray-500">{evt?.title || 'Event'} • {evt?.date}</p>
+                  </div>
+                );
+              })}
+          </div>
+          <div className="bg-white rounded-2xl p-5 shadow-sm">
+            <h3 className="font-bold text-gray-800 mb-3">Recent Uploads</h3>
+            {recentUploads.length === 0 ? <p className="text-sm text-gray-400">No uploads.</p>
+              : recentUploads.map(d => (
+                <button key={d.id}
+                  onClick={() => setViewingDoc(d)}
+                  className="w-full text-left py-2 border-b last:border-0 text-sm hover:bg-gray-50">
+                  <p className="font-medium truncate">{d.title || d.name}</p>
+                  <p className="text-gray-500">{d.userName} • {d.status}</p>
+                </button>
+              ))}
+          </div>
+        </div>
+
+        {/* Error log */}
+        <div className="bg-white rounded-2xl p-5 shadow-sm">
+          <h3 className="font-bold text-gray-800 mb-3">Error Log (latest 50)</h3>
+          <div className="text-xs font-mono max-h-80 overflow-auto space-y-1">
+            {errorLogs.length === 0
+              ? <p className="text-gray-400 font-sans">No errors logged 🎉</p>
+              : errorLogs.map(l => (
+                  <div key={l.id} className="border-b py-1">
+                    <span className="text-gray-400">
+                      {l.at?.toDate?.()?.toLocaleString() || '—'}
+                    </span>{' '}
+                    <span className="text-red-600">{l.context || 'unknown'}</span>:{' '}
+                    <span className="text-gray-700">{l.message || JSON.stringify(l)}</span>
+                  </div>
+                ))}
+          </div>
+        </div>
+      </div>
+    );
+  };
+  
   const AdminView = () => (
     <div className="min-h-screen bg-gray-100">
       <div className="bg-gradient-to-r from-slate-800 to-slate-700 text-white px-6 py-4">
@@ -1754,21 +2233,28 @@ const getAllUserComments = (authorId) => {
       <div className="max-w-7xl mx-auto px-6 py-6">
         <div className="flex gap-2 mb-6 bg-white rounded-xl p-1.5 shadow-sm overflow-x-auto">
           {adminTabs.map(t => (
-            <button key={t.id} onClick={() => { setAdminTab(t.id); setAdminViewThread(null); setAdminViewUser(null); }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap ${adminTab === t.id ? 'bg-teal-500 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+            <button
+              key={t.id}
+              onClick={() => { setAdminTab(t.id); setAdminViewThread(null); setAdminViewUser(null); }}
+              className={`relative flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap ${
+                adminTab === t.id ? 'bg-teal-500 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+            >
               <t.icon size={18} />{t.label}
+              <TabBadge count={adminBadges[t.id] || 0} />
             </button>
           ))}
         </div>
-        {adminTab === 'volunteers' && AdminVolunteers()}
         {adminTab === 'events' && AdminEvents()}
         {adminTab === 'overlays' && AdminOverlays()}
         {adminTab === 'documents' && AdminDocuments()}
         {adminTab === 'forum' && AdminForum()}
         {adminTab === 'mailing' && AdminMailing()}
+        {adminTab === 'dashboard' && AdminDashboard()}
+        {adminTab === 'volunteers' && AdminVolunteers()}
       </div>
       {showEventModal && EventFormModal()}
       {showImportModal && ImportOverlayModal()}
+      {adminProfileUser && UserProfileModal()}
     </div>
   );
 
