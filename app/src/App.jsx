@@ -736,27 +736,7 @@ const handleImportOverlay = async (e) => {
     logError(err, 'handleImportOverlay');
   }
 };
-// const handleImportOverlay = async (e) => {
-//   e.preventDefault(); setImportError('');
-//   if (!importName.trim()) { setImportError('Please enter a name.'); return; }
-//   let geojson;
-//   try { geojson = sanitizeGeoJSON(JSON.parse(importJson)); }
-//   catch (err) { setImportError(err.message || 'Invalid GeoJSON.'); return; }
-//   try {
-//     await addDoc(collection(db, 'overlays'), {
-//       name: importName.trim(),
-//       description: importDesc.trim(),
-//       color: importColor || geojson.features[0]?.properties?.stroke || '#3366ff',
-//       geojson,
-//       createdAt: serverTimestamp(),
-//     });
-//     setShowImportModal(false);
-//     setImportJson(''); setImportName(''); setImportDesc(''); setImportColor('#3366ff'); setImportError('');
-//   } catch (err) {
-//     setImportError('Could not save overlay. Please try again.');
-//     logError(err, 'handleImportOverlay');
-//   }
-// };
+
 
 const handleImportFile = (e) => {
   const file = e.target.files?.[0]; if (!file) return;
