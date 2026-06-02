@@ -484,7 +484,10 @@ export default function App() {
       const thumbBlob = await makeThumbnail(file);
       if (thumbBlob) {
         const tRef = ref(storage, thumbPath);
-        await uploadBytes(tRef, thumbBlob);
+        await uploadBytes(tRef, thumbBlob, {
+          contentType: 'image/jpeg',
+          customMetadata: { published: 'false' },
+        });
         thumbnailUrl = await getDownloadURL(tRef);
         thumbnailPath = thumbPath;
       }
@@ -549,7 +552,12 @@ export default function App() {
       const thumbBlob = await makeThumbnail(file);
       if (thumbBlob) {
         const tRef = ref(storage, thumbPath);
-        await uploadBytes(tRef, thumbBlob);
+        await uploadBytes(tRef, thumbBlob, {
+          contentType: 'image/jpeg',
+          customMetadata: {
+            published: adminUploadForm.publish ? 'true' : 'false',
+          },
+        });
         thumbnailUrl = await getDownloadURL(tRef);
         thumbnailPath = thumbPath;
       }
@@ -667,15 +675,6 @@ export default function App() {
     catch (err) { logError(err, 'flagPost', { postId }); }
   };
 
-  const flagReply = async (postId, replyId) => {
-    try {
-      const post = forumPosts.find(p => p.id === postId);
-      await updateDoc(doc(db, 'forumPosts', postId), {
-        replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r),
-      });
-    } catch (err) { logError(err, 'flagReply', { postId, replyId }); }
-  };
-
   const deleteVolunteer = async (id) => {
     try { await deleteDoc(doc(db, 'volunteers', id)); }
     catch (err) { logError(err, 'deleteVolunteer', { id }); }
@@ -764,12 +763,14 @@ export default function App() {
   const togglePublishDoc = async (d) => {
     try {
       const next = !d.published;
-      await updateDoc(doc(db, 'documents', d.id), { published: next });
+      const metadata = {
+        customMetadata: { published: next ? 'true' : 'false' },
+      };
       if (d.storagePath) {
-        await updateMetadata(ref(storage, d.storagePath), {
-          customMetadata: { published: next ? 'true' : 'false' },
-        });
+        await updateMetadata(ref(storage, d.storagePath), metadata);
       }
+      if (d.thumbnailPath) await updateMetadata(ref(storage, d.thumbnailPath), metadata);
+      await updateDoc(doc(db, 'documents', d.id), { published: next });
     } catch (err) {
       logError(err, 'togglePublishDoc', { id: d.id });
     }
@@ -1489,10 +1490,6 @@ export default function App() {
                 <div className="flex-1 bg-gray-50 rounded-xl p-4">
                   <div className="flex items-center justify-between mb-1">
                     <div className="flex items-center gap-2"><span className="font-medium text-gray-800">{r.author}</span><span className="text-xs text-gray-400">{r.date}</span></div>
-                    <div className="flex items-center gap-2">
-                      <VoteButtons postId={selectedPost.id} replyId={r.id} upvotes={r.upvotes} downvotes={r.downvotes} />
-                      {currentUser && currentUser.id !== r.authorId && <button onClick={() => flagReply(selectedPost.id, r.id)} className="text-xs text-gray-400 hover:text-red-500"><Flag size={12} /></button>}
-                    </div>
                   </div>
                   <p className="text-gray-600">{r.text}</p>
                 </div>
@@ -2273,4 +2270,3 @@ export default function App() {
     </div>
   );
 }
-
