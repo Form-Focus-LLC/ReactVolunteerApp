@@ -484,7 +484,10 @@ export default function App() {
       const thumbBlob = await makeThumbnail(file);
       if (thumbBlob) {
         const tRef = ref(storage, thumbPath);
-        await uploadBytes(tRef, thumbBlob);
+        await uploadBytes(tRef, thumbBlob, {
+          contentType: 'image/jpeg',
+          customMetadata: { published: 'false' },
+        });
         thumbnailUrl = await getDownloadURL(tRef);
         thumbnailPath = thumbPath;
       }
