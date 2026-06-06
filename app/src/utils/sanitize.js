@@ -17,7 +17,19 @@ export const LIMITS = {
   eventDescription:500,
   eventTime:        30,
   password:        128,
+  markdown:       8000,
+  bio:            4000,
 };
+
+// We render Markdown (never raw HTML), so strip tags and neutralize dangerous URIs.
+export function sanitizeMarkdown(input, limit = LIMITS.markdown) {
+  if (typeof input !== 'string') return '';
+  let s = input.replace(/\r\n/g, '\n');
+  s = s.replace(/<\/?[a-z][\s\S]*?>/gi, '');              // drop HTML tags
+  s = s.replace(/\]\(\s*(javascript|data|vbscript):/gi, '](#'); // neutralize bad links
+  s = s.replace(/\n{4,}/g, '\n\n\n');                     // collapse blank lines
+  return enforceLimit(s.trimEnd(), limit);
+}
 
 // ─── Strip HTML & Dangerous Patterns ─────────────────────────────────────────
 // Removes tags, event handlers, JS protocol, and unicode tricks.
@@ -202,5 +214,20 @@ export function sanitizeEventForm(data) {
     // lat/lng are numbers set by map click — not free-text, just range-clamp them
     lat:  typeof data.lat === 'number' && data.lat >= -90  && data.lat <= 90  ? data.lat  : null,
     lng:  typeof data.lng === 'number' && data.lng >= -180 && data.lng <= 180 ? data.lng  : null,
+  };
+}
+
+// Output shape matches the Firestore siteContent/main document.
+export function sanitizeSiteContentForm(raw) {
+  return {
+    mission: sanitizeMarkdown(raw.mission || ''),
+    goals:   sanitizeMarkdown(raw.goals || ''),
+    about: {
+      name:      enforceLimit(sanitizeText(raw.about?.name || ''), LIMITS.name),
+      bio:       sanitizeMarkdown(raw.about?.bio || '', LIMITS.bio),
+      // imageUrl/imagePath are produced by Storage, not user-typed — store as-is
+      imageUrl:  (raw.about?.imageUrl || '').slice(0, 1000),
+      imagePath: (raw.about?.imagePath || '').slice(0, 500),
+    },
   };
 }
