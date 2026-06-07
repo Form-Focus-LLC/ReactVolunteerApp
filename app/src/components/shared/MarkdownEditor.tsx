@@ -3,18 +3,26 @@ import { useRef, useState } from 'react';
 import { Bold, Italic, Heading, List, ListOrdered, Quote, Link2, Eye, Edit3 } from 'lucide-react';
 import Markdown from './Markdown';
 
-export default function MarkdownEditor({ value = '', onChange, label, rows = 10, maxLength }) {
-  const ref = useRef(null);
+type MarkdownEditorProps = {
+  value?: string;
+  onChange: (value: string) => void;
+  label?: string;
+  rows?: number;
+  maxLength?: number;
+};
+
+export default function MarkdownEditor({ value = '', onChange, label, rows = 10, maxLength }: MarkdownEditorProps) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
   const [preview, setPreview] = useState(false);
 
-  const surround = (before, after = before) => {
+  const surround = (before: string, after = before) => {
     const ta = ref.current; if (!ta) return;
     const { selectionStart: s, selectionEnd: e } = ta;
     const next = value.slice(0, s) + before + value.slice(s, e) + after + value.slice(e);
     onChange(next);
     requestAnimationFrame(() => { ta.focus(); ta.selectionStart = s + before.length; ta.selectionEnd = e + before.length; });
   };
-  const prefixLines = (prefix) => {
+  const prefixLines = (prefix: string) => {
     const ta = ref.current; if (!ta) return;
     const { selectionStart: s, selectionEnd: e } = ta;
     const lineStart = value.lastIndexOf('\n', s - 1) + 1;

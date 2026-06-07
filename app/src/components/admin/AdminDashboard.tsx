@@ -24,7 +24,7 @@ export default function AdminDashboard() {
       let total = (created && created >= start && created < end) ? 1 : 0;
       total += (p.replies || []).filter(r => {
         const d = new Date(r.date);
-        return !isNaN(d) && d >= start && d < end;
+        return !Number.isNaN(d.getTime()) && d >= start && d < end;
       }).length;
       return n + total;
     }, 0);

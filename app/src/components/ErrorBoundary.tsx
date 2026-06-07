@@ -1,14 +1,17 @@
-import { Component } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { logError } from '../utils/logError';
 
-export default class ErrorBoundary extends Component {
+type ErrorBoundaryProps = { children?: ReactNode };
+type ErrorBoundaryState = { hasError: boolean };
+
+export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state = { hasError: false };
 
   static getDerivedStateFromError() {
     return { hasError: true };
   }
 
-  componentDidCatch(error, info) {
+  componentDidCatch(error: Error, info: ErrorInfo) {
     logError(error, 'react-boundary', { componentStack: info?.componentStack });
   }
 

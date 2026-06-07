@@ -34,7 +34,6 @@ import NewPostModal from '../../src/components/modals/NewPostModal';
 // Tiny harness that injects a signed-in, moderated user and opens the modal.
 function Harness({ moderated }) {
   const ctx = useApp();
-  ctx.currentUser ?? null;
   return (
     <>
       <button onClick={() => { ctx.setCurrentUser({ id: 'u1', name: 'Jane', email: 'j@x.com', moderated }); ctx.setShowNewPostModal(true); }}>open</button>
@@ -65,7 +64,7 @@ describe('New post submission (integration)', () => {
     await userEvent.click(screen.getByText('Submit for Review'));
 
     await waitFor(() => expect(addDoc).toHaveBeenCalled());
-    expect(addDoc.mock.calls[0][1]).toMatchObject({ status: 'pending' });
+    expect((addDoc as any).mock.calls[0][1]).toMatchObject({ status: 'pending' });
   });
 
   it('auto-approves a non-moderated user\'s clean post', async () => {
@@ -76,6 +75,6 @@ describe('New post submission (integration)', () => {
     await userEvent.click(screen.getByText('Submit for Review'));
 
     await waitFor(() => expect(addDoc).toHaveBeenCalled());
-    expect(addDoc.mock.calls[0][1]).toMatchObject({ status: 'approved' });
+    expect((addDoc as any).mock.calls[0][1]).toMatchObject({ status: 'approved' });
   });
 });

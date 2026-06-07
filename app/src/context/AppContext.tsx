@@ -1,4 +1,5 @@
 // context/AppContext.jsx
+import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, doc, addDoc, deleteDoc, increment, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
@@ -26,11 +27,11 @@ import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { useUserData } from '../hooks/useUserData';
 
-const AppContext = createContext(null);
+const AppContext = createContext<any>(null);
 // eslint-disable-next-line react-refresh/only-export-components
 export const useApp = () => useContext(AppContext);
 
-export function AppProvider({ children }) {
+export function AppProvider({ children }: { children: ReactNode }) {
   const { currentUser, setCurrentUser, isAdmin, authLoading, userVotes, setUserVotes } = useAuth();
   const { events, forumPosts, publicDocs, overlayGroups } = usePublicData();
   const { rsvps } = useUserData(currentUser);
@@ -46,7 +47,7 @@ export function AppProvider({ children }) {
   const [adminViewThread, setAdminViewThread] = useState(null);
   const [adminViewUser, setAdminViewUser] = useState(null);
   const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({});
+  const [editForm, setEditForm] = useState<any>({});
   const [editingEventId, setEditingEventId] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -70,8 +71,8 @@ export function AppProvider({ children }) {
     description: '',
   });
   const [newPostForm, setNewPostForm] = useState({ title: '', content: '' });
-  const [uploadForm, setUploadForm] = useState({ title: '', notes: '', visibility: 'private', file: null });
-  const [adminUploadForm, setAdminUploadForm] = useState({ title: '', notes: '', publish: true, file: null });
+  const [uploadForm, setUploadForm] = useState<{ title: string; notes: string; visibility: string; file: File | null }>({ title: '', notes: '', visibility: 'private', file: null });
+  const [adminUploadForm, setAdminUploadForm] = useState<{ title: string; notes: string; publish: boolean; file: File | null }>({ title: '', notes: '', publish: true, file: null });
   const [importJson, setImportJson] = useState('');
   const [importName, setImportName] = useState('');
   const [importDesc, setImportDesc] = useState('');
@@ -458,11 +459,14 @@ export function AppProvider({ children }) {
           let up = r.upvotes || 0;
           let down = r.downvotes || 0;
           if (hasVoted) {
-            type === 'up' ? up-- : down--;
+            if (type === 'up') up--;
+            else down--;
           } else {
-            type === 'up' ? up++ : down++;
+            if (type === 'up') up++;
+            else down++;
             if (hasOpposite) {
-              type === 'up' ? down-- : up--;
+              if (type === 'up') down--;
+              else up--;
             }
           }
           return { ...r, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };

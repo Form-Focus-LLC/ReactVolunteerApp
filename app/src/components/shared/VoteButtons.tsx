@@ -2,7 +2,14 @@
 import { ThumbsUp, ThumbsDown } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
-export default function VoteButtons({ postId, replyId, upvotes, downvotes }) {
+type VoteButtonsProps = {
+  postId: string;
+  replyId?: string;
+  upvotes?: number;
+  downvotes?: number;
+};
+
+export default function VoteButtons({ postId, replyId, upvotes, downvotes }: VoteButtonsProps) {
   const { handleVote, userVotes } = useApp();
   const score = (upvotes || 0) - (downvotes || 0);
   return (

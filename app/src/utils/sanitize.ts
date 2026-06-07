@@ -67,7 +67,7 @@ export function sanitizeMultiline(input) {
 export function sanitizeEmail(email) {
   if (typeof email !== 'string') return '';
   const cleaned = email.trim().toLowerCase().slice(0, LIMITS.email);
-  const valid = /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/.test(cleaned);
+  const valid = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleaned);
   return valid ? cleaned : '';
 }
 

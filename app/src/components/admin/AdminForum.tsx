@@ -10,7 +10,7 @@ export default function AdminForum() {
 
   const flaggedPosts = forumPosts.filter(p => p.flagged || p.status === 'pending');
   const flaggedReplies = forumPosts.flatMap(p => (p.replies || []).filter(r => r.flagged).map(r => ({ ...r, postId: p.id, postTitle: p.title })));
-  const allAuthors = [...new Map(forumPosts.flatMap(p => [{ id: p.authorId, name: p.author }, ...(p.replies || []).map(r => ({ id: r.authorId, name: r.author }))]).map(a => [a.id, a])).values()];
+  const allAuthors = [...new Map<string, any>(forumPosts.flatMap(p => [{ id: p.authorId, name: p.author }, ...(p.replies || []).map(r => ({ id: r.authorId, name: r.author }))]).map(a => [a.id, a])).values()];
 
   if (adminViewUser) {
     const userComments = getAllUserComments(adminViewUser.id);

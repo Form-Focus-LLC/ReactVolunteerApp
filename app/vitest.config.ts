@@ -14,7 +14,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    setupFiles: './tests/setup.js',
+    setupFiles: './tests/setup.ts',
     // Security-rules tests talk to the emulator, run them via test:rules instead.
     exclude: ['tests/rules/**', 'tests/e2e/**', 'node_modules/**'],
     coverage: { provider: 'v8', reporter: ['text', 'html'], include: ['src/utils/**', 'src/context/**'] },

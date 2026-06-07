@@ -4,17 +4,17 @@ import 'leaflet/dist/leaflet.css';
 import { escapeHtml as esc } from '../components/htmlEscape'
 import { safeColor, safeNum, isSafeImageUrl } from '../components/mapSafe';
 
-delete L.Icon.Default.prototype._getIconUrl;
+delete (L.Icon.Default.prototype as any)._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png',
   iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png',
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
 });
 
-const hasPat = p => p && p !== 'solid' && p !== 'none';
-const toDash = (ss, w) => ss === 'dashed' ? `${w * 3},${w * 2}` : ss === 'dotted' ? `${w},${w * 2}` : null;
+const hasPat = (p: string) => p && p !== 'solid' && p !== 'none';
+const toDash = (ss: string, w: number) => ss === 'dashed' ? `${w * 3},${w * 2}` : ss === 'dotted' ? `${w},${w * 2}` : null;
 
-function ensurePattern(svg, pattern, fill, size) {
+function ensurePattern(svg: SVGSVGElement, pattern: string, fill: string, size: number) {
   let defs = svg.querySelector('defs');
   if (!defs) { defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs'); svg.insertBefore(defs, svg.firstChild); }
   const id = `pat_${pattern}_${fill.replace('#', '')}_${size}`;
@@ -31,7 +31,7 @@ function ensurePattern(svg, pattern, fill, size) {
   return id;
 }
 
-function featureToLayer(feature, svgR) {
+function featureToLayer(feature: any, svgR: any) {
   const p = feature.properties || {}, g = feature.geometry;
   if (!g) return null;
   const stroke = safeColor(p.stroke || p.strokeHex) || '#ff4d6d';
@@ -94,8 +94,8 @@ function featureToLayer(feature, svgR) {
   return null;
 }
 
-function applyPatterns(el, groups) {
-  const svg = el?.querySelector('.leaflet-overlay-pane svg');
+function applyPatterns(el: HTMLElement, groups: Record<string, any>) {
+  const svg = el?.querySelector('.leaflet-overlay-pane svg') as SVGSVGElement | null;
   if (!svg) return;
   Object.values(groups).forEach(({ features }) => {
     features.forEach(({ layer, feature }) => {
@@ -108,30 +108,43 @@ function applyPatterns(el, groups) {
   });
 }
 
-function scaleTexts(el, z) {
+function scaleTexts(el: HTMLElement, z: number) {
   el?.querySelectorAll('.ol-map-text').forEach(t => {
-    const b = parseFloat(t.dataset.baseSize) || 16;
-    const bz = parseFloat(t.dataset.baseZoom) || 14;
-    t.style.fontSize = Math.max(4, Math.round(b * Math.pow(2, z - bz))) + 'px';
+    const textEl = t as HTMLElement;
+    const b = parseFloat(textEl.dataset.baseSize || '') || 16;
+    const bz = parseFloat(textEl.dataset.baseZoom || '') || 14;
+    textEl.style.fontSize = Math.max(4, Math.round(b * Math.pow(2, z - bz))) + 'px';
   });
 }
+
+type MapProps = {
+  center?: [number, number] | number[];
+  zoom?: number;
+  height?: string;
+  markers?: any[];
+  overlayGroups?: any[];
+  visibleGroupIds?: string[];
+  pickMode?: boolean;
+  onPick?: (latlng: any) => void;
+  pickedLocation?: any;
+};
 
 export default function Map({
   center = [30.244, -97.712], zoom = 14, height = '400px',
   markers = [], overlayGroups = [], visibleGroupIds = [],
   pickMode = false, onPick, pickedLocation,
-}) {
-  const cRef = useRef(null);
-  const mRef = useRef(null);
-  const svgR = useRef(null);
-  const gRef = useRef({});
-  const mkRef = useRef([]);
-  const pkRef = useRef(null);
-  const ptRef = useRef(null);
+}: MapProps) {
+  const cRef = useRef<HTMLDivElement | null>(null);
+  const mRef = useRef<L.Map | null>(null);
+  const svgR = useRef<any>(null);
+  const gRef = useRef<Record<string, any>>({});
+  const mkRef = useRef<any[]>([]);
+  const pkRef = useRef<any>(null);
+  const ptRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!cRef.current || mRef.current) return;
-    const m = L.map(cRef.current, { center, zoom, zoomControl: true });
+    const m = L.map(cRef.current, { center: center as L.LatLngExpression, zoom, zoomControl: true });
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://openstreetmap.org/copyright">OSM</a>', maxZoom: 19
     }).addTo(m);
@@ -139,7 +152,7 @@ export default function Map({
     mRef.current = m;
     const refresh = () => {
       scaleTexts(m.getContainer(), m.getZoom());
-      clearTimeout(ptRef.current);
+      if (ptRef.current) clearTimeout(ptRef.current);
       ptRef.current = setTimeout(() => applyPatterns(m.getContainer(), gRef.current), 80);
     };
     m.on('zoomend', refresh);
@@ -147,12 +160,12 @@ export default function Map({
     return () => { m.remove(); mRef.current = null; gRef.current = {}; };
   }, []);
 
-  useEffect(() => { mRef.current?.setView(center, zoom); }, [center?.[0], center?.[1], zoom]);
+  useEffect(() => { mRef.current?.setView(center as L.LatLngExpression, zoom); }, [center?.[0], center?.[1], zoom]);
 
   useEffect(() => {
     const m = mRef.current; if (!m || !pickMode) return;
-    const fn = e => onPick?.(e.latlng);
-    m.on('click', fn); return () => m.off('click', fn);
+    const fn = (e: L.LeafletMouseEvent) => onPick?.(e.latlng);
+    m.on('click', fn); return () => { m.off('click', fn); };
   }, [pickMode, onPick]);
 
   useEffect(() => {
@@ -200,7 +213,7 @@ export default function Map({
       ex[group.id] = { layer: lg, features };
     });
 
-    Object.entries(ex).forEach(([id, { layer }]) => {
+    Object.entries(ex).forEach(([id, { layer }]: [string, any]) => {
       if (visSet.has(id)) { if (!m.hasLayer(layer)) layer.addTo(m); }
       else { if (m.hasLayer(layer)) m.removeLayer(layer); }
     });

@@ -1,6 +1,6 @@
 // tests/unit/mapSafe.test.js
 import { describe, it, expect } from 'vitest';
-import { safeColor, safeNum, isSafeImageUrl } from '../../src/components/mapSafe.js';
+import { safeColor, safeNum, isSafeImageUrl } from '../../src/components/mapSafe';
 
 describe('safeColor', () => {
   it.each(['#fff', '#abc123', '#AABBCCDD', 'red', 'rgba(1,2,3,0.5)', 'rgb(0, 0, 0)'])('accepts %s', (c) => {

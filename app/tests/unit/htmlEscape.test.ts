@@ -1,6 +1,6 @@
 // tests/unit/htmlEscape.test.js
 import { describe, it, expect } from 'vitest';
-import { escapeHtml } from '../../src/components/htmlEscape.js';
+import { escapeHtml } from '../../src/components/htmlEscape';
 
 describe('escapeHtml', () => {
   it('escapes angle brackets', () => {

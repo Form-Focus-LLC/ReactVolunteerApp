@@ -118,7 +118,8 @@ import RsvpModal from '../../src/components/modals/RsvpModal';
 import ForumPage from '../../src/components/user/pages/ForumPage';
 import ProfilePage from '../../src/components/user/pages/ProfilePage';
 import DocumentViewer from '../../src/components/DocumentViewer';
-import PlantsPage, { getSafeExternalUrl } from '../../src/components/user/pages/PlantsPage';
+import PlantsPage from '../../src/components/user/pages/PlantsPage';
+import { getSafeExternalUrl } from '../../src/utils/safeExternalPlantUrls';
 
 function renderWithProvider(ui) {
   return render(<AppProvider>{ui}</AppProvider>);
@@ -163,12 +164,12 @@ function ForumDetailHarness() {
 
 beforeEach(() => {
   mocks.addDoc.mockResolvedValue({ id: 'new-doc' });
-  mocks.setDoc.mockResolvedValue();
-  mocks.updateDoc.mockResolvedValue();
-  mocks.deleteDoc.mockResolvedValue();
+  mocks.setDoc.mockResolvedValue(undefined);
+  mocks.updateDoc.mockResolvedValue(undefined);
+  mocks.deleteDoc.mockResolvedValue(undefined);
   mocks.createUserWithEmailAndPassword.mockResolvedValue({ user: { uid: 'new-user' } });
   mocks.signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'signed-in-user' } });
-  mocks.signOut.mockResolvedValue();
+  mocks.signOut.mockResolvedValue(undefined);
   mocks.getBlob.mockResolvedValue(new Blob(['ok'], { type: 'application/pdf' }));
   mocks.uploadBytes.mockResolvedValue({});
   mocks.getDownloadURL.mockResolvedValue('https://example.test/document.pdf');
@@ -433,7 +434,7 @@ describe('document and profile flows', () => {
     mocks.uploadBytes.mockRejectedValueOnce(new Error('storage down'));
     const { container } = renderWithProvider(<ProfilePage />);
     const user = userEvent.setup();
-    const fileInput = container.querySelector('input[type="file"]');
+    const fileInput = container.querySelector('input[type="file"]') as HTMLElement;
     const file = new File(['pdf'], 'cleanup.pdf', { type: 'application/pdf' });
 
     await user.upload(fileInput, file);

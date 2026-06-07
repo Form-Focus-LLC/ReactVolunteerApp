@@ -21,7 +21,7 @@ describe('sanitizeGeoJSON', () => {
     [{ type: 'FeatureCollection', features: 'nope' }, 'features not an array'],
     ['{"type":"FeatureCollection"}', 'string instead of object'],
     [42, 'number'],
-  ])('rejects invalid input (%s)', (bad) => {
+  ])('rejects invalid input (%s)', (bad, _label) => {
     expect(() => sanitizeGeoJSON(bad)).toThrow();
   });
 
