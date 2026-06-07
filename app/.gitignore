@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+test-results/
+playwright-report/
 *.local
 
 # Environment variables — NEVER commit these
@@ -24,6 +26,7 @@ dist-ssr
 
 # Firebase
 .firebase/
+.firebase-config/
 firebase-debug.log
 firestore-debug.log
 ui-debug.log

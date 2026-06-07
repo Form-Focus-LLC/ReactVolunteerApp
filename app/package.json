@@ -11,9 +11,9 @@
      "test": "vitest",                             
     "test:run": "vitest run",
     "test:cov": "vitest run --coverage",
-    "test:rules": "firebase emulators:exec --only firestore,storage \"vitest run tests/rules\"",
-    "test:e2e": "playwright test",
-    "emulators": "firebase emulators:start --only firestore,auth,storage"
+    "test:rules": "node ../node_modules/firebase-tools/lib/bin/firebase.js emulators:exec --project demo-watershed --config ../firebase.json --only firestore,storage \"vitest run --config vitest.rules.config.js\"",
+    "test:e2e": "node ../node_modules/@playwright/test/cli.js test",
+    "emulators": "node ../node_modules/firebase-tools/lib/bin/firebase.js emulators:start --project demo-watershed --config ../firebase.json --only firestore,auth,storage"
   },
   "dependencies": {
     "firebase": "^12.11.0",

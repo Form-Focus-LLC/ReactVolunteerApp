@@ -4,7 +4,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // Mock the Firestore surface the provider uses.
-const addDoc = vi.fn(() => Promise.resolve({ id: 'new' }));
+const addDoc = vi.hoisted(() => vi.fn(() => Promise.resolve({ id: 'new' })));
 vi.mock('firebase/firestore', async (orig) => ({
   ...(await orig()),
   addDoc,
@@ -22,6 +22,11 @@ vi.mock('firebase/auth', () => ({
   signOut: vi.fn(), signInWithEmailAndPassword: vi.fn(), createUserWithEmailAndPassword: vi.fn(),
 }));
 vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {} }));
+vi.mock('lucide-react', async () => {
+  const React = await import('react');
+  const Icon = React.forwardRef((props, ref) => React.createElement('svg', { ...props, ref }));
+  return { __esModule: true, X: Icon };
+});
 
 import { AppProvider, useApp } from '../../src/context/AppContext';
 import NewPostModal from '../../src/components/modals/NewPostModal';

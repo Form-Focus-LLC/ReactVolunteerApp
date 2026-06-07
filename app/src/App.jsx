@@ -1,6 +1,5 @@
 import { Droplets } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
-import AccountMenu from './components/shared/AccountMenu';
 import UserView from './components/user/UserView';
 import AdminView from './components/admin/AdminView';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -14,7 +13,6 @@ function Shell() {
   );
   return (
     <div>
-      <AccountMenu />
       {view === 'user' || !isAdmin ? <UserView /> : <AdminView />}
     </div>
   );

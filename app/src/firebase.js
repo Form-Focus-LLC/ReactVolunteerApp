@@ -1,7 +1,7 @@
 import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
-import { getStorage } from "firebase/storage";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+import { connectStorageEmulator, getStorage } from "firebase/storage";
 import { getAnalytics } from "firebase/analytics";
 import { getToken, initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 
@@ -16,25 +16,36 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
+const useEmulators = import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
 
-if (import.meta.env.DEV) {
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export const storage = getStorage(app);
+
+if (useEmulators && !globalThis.__WATERSHED_FIREBASE_EMULATORS_CONNECTED__) {
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
+  globalThis.__WATERSHED_FIREBASE_EMULATORS_CONNECTED__ = true;
+}
+
+if (import.meta.env.DEV && !useEmulators) {
   globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN =
     import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN || true;
 }
 
-export const appCheck = initializeAppCheck(app, {
-  provider: new ReCaptchaV3Provider(import.meta.env.VITE_RECAPTCHA_SITE_KEY),
-  isTokenAutoRefreshEnabled: true,
-});
+export const appCheck = useEmulators
+  ? null
+  : initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(import.meta.env.VITE_RECAPTCHA_SITE_KEY),
+      isTokenAutoRefreshEnabled: true,
+    });
 
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV && appCheck) {
   getToken(appCheck, true).catch((err) => {
     console.warn('Firebase App Check token refresh failed.', err);
   });
 }
 
-export const auth = getAuth(app);
-export const db = getFirestore(app);
-export const storage = getStorage(app);
-export const analytics = getAnalytics(app);
+export const analytics = useEmulators ? null : getAnalytics(app);
 export default app;

@@ -89,6 +89,7 @@ export function AppProvider({ children }) {
   const [uploadError, setUploadError] = useState('');
   const [uploadLoading, setUploadLoading] = useState(false);
   const [signupError, setSignupError] = useState('');
+  const [mailError, setMailError] = useState('');
   const [rsvpError, setRsvpError] = useState('');
   const [postError, setPostError] = useState('');
   const [eventError, setEventError] = useState('');
@@ -180,6 +181,7 @@ export function AppProvider({ children }) {
         votes: {},
         moderated: false,
       });
+      setCurrentUser({ id: user.uid, name: cleanName, email: cleanEmail, moderated: false });
       setShowAuthModal(false);
       setAuthForm({ name: '', email: '', password: '', confirmPassword: '' });
     } catch (err) {
@@ -236,9 +238,10 @@ export function AppProvider({ children }) {
 
   const handleMailingList = async (e) => {
     e.preventDefault();
+    setMailError('');
 
     const cleanEmail = sanitizeEmail(mailForm);
-    if (!cleanEmail) return;
+    if (!cleanEmail) { setMailError('Please enter a valid email address.'); return; }
 
     try {
       const exists = mailingList.some(m => m.email?.toLowerCase() === cleanEmail);
@@ -247,6 +250,7 @@ export function AppProvider({ children }) {
       setMailSubmitted(true);
       setTimeout(() => setMailSubmitted(false), 3000);
     } catch (err) {
+      setMailError('Something went wrong. Please try again.');
       logError(err, 'handleMailingList');
     }
   };
@@ -528,6 +532,11 @@ export function AppProvider({ children }) {
     e.preventDefault();
     if (!currentUser) return;
     setPostError('');
+
+    const rawTitleCheck = detectMalicious(newPostForm.title);
+    if (rawTitleCheck.blocked) { setPostError(`Post blocked: ${rawTitleCheck.reason}`); return; }
+    const rawContentCheck = detectMalicious(newPostForm.content);
+    if (rawContentCheck.blocked) { setPostError(`Post blocked: ${rawContentCheck.reason}`); return; }
 
     const clean = sanitizePostForm(newPostForm);
     if (!clean.title) { setPostError('Please enter a valid title.'); return; }
@@ -941,6 +950,8 @@ export function AppProvider({ children }) {
     setUploadLoading,
     signupError,
     setSignupError,
+    mailError,
+    setMailError,
     rsvpError,
     setRsvpError,
     postError,

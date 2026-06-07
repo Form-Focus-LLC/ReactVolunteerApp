@@ -13,6 +13,7 @@ import AdminContent from './AdminContent';
 import EventFormModal from '../modals/EventFormModal';
 import ImportOverlayModal from '../modals/ImportOverlayModal';
 import UserProfileModal from '../modals/UserProfileModal';
+import AccountMenu from '../shared/AccountMenu';
 
 const adminTabs = [
   { id: 'dashboard', icon: Home, label: 'Dashboard' },
@@ -37,11 +38,12 @@ export default function AdminView() {
       <div className="bg-gradient-to-r from-slate-800 to-slate-700 text-white px-6 py-4">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3"><Droplets size={28} className="text-teal-400" /><h1 className="text-xl font-bold">Admin Panel</h1><Shield size={16} className="text-teal-400" /></div>
-          <div className="flex gap-3 text-sm">
+          <div className="flex items-center gap-3 text-sm">
             <span className="bg-teal-500/20 text-teal-300 px-3 py-1 rounded-full">{volunteers.length} Volunteers</span>
             <span className="bg-orange-500/20 text-orange-300 px-3 py-1 rounded-full">{allUserDocs.filter(d => d.status === 'pending').length} Pending</span>
             <span className="bg-red-500/20 text-red-300 px-3 py-1 rounded-full">{forumPosts.filter(p => p.flagged || p.status === 'pending').length} Flagged</span>
             <span className="bg-cyan-500/20 text-cyan-300 px-3 py-1 rounded-full">{overlayGroups.length} Overlays</span>
+            <AccountMenu embedded />
           </div>
         </div>
       </div>

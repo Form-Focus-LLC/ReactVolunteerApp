@@ -4,7 +4,6 @@ import { useApp } from '../../../context/AppContext';
 import MapView from '../../Map';
 import OverlayPanel from '../../OverlayPanel';
 import Markdown from '../../shared/Markdown';
-import AboutMe from '../AboutMe';
 
 const faqs = [
   { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
@@ -12,22 +11,29 @@ const faqs = [
   { q: 'What if it rains?', a: 'Check email morning-of for updates.' },
 ];
 
+const missionSummary = 'Restore Tillery Fields by caring for its waterways, rebuilding native habitat, and planning accessible neighborhood amenities with the community.';
+
+const restorationGoals = [
+  { text: 'Clean trash from the stormwater channel, pond edges, outfall areas, and waterway banks.' },
+  { text: 'Remove invasive flora from bank and wetland areas.', page: 'plants' },
+  { text: 'Reseed disturbed areas with native flora that can support a healthier riparian edge.' },
+  { text: 'Work with neighbors, community groups, KAB, AWB, and interested parties on routine trash removal.' },
+  { text: 'Consider ADA-accessible infrastructure that gives ADA users better access to the field.' },
+  { text: 'Discuss a potential walking trail around the Tillery wet pond.' },
+  { text: 'Use community outreach to identify other neighborhood-supported amenities and projects.' },
+];
+
 export default function HomePage() {
   const {
     siteContent, overlayGroups, effectiveVisibleIds, toggleOverlayGroup,
     submitted, signupError, form, setForm, setSignupError, handleSignup,
-    mailSubmitted, mailForm, setMailForm, handleMailingList,
-    openFaq, setOpenFaq,
+    mailSubmitted, mailForm, setMailForm, mailError, setMailError, handleMailingList,
+    openFaq, setOpenFaq, setPage,
   } = useApp();
 
   return (
-    <div className="grid lg:grid-cols-3 gap-6 items-start">
-      {/* ── Left column: About Me ── */}
-      <aside className="lg:col-span-1"><AboutMe /></aside>
-
-      {/* ── Right column: main content ── */}
-      <div className="lg:col-span-2 space-y-6">
-        <div className="bg-gradient-to-r from-teal-600 via-cyan-600 to-emerald-600 text-white rounded-2xl p-8 text-center">
+    <div className="max-w-6xl mx-auto space-y-6">
+      <div className="bg-gradient-to-r from-teal-600 via-cyan-600 to-emerald-600 text-white rounded-2xl p-8 text-center">
           <Droplets size={40} className="mx-auto mb-3 opacity-80" />
           <h1 className="text-3xl font-bold mb-2">Creek &amp; Watershed Clean-Up</h1>
           <p className="text-teal-100">Protecting our local waterways together</p>
@@ -38,7 +44,7 @@ export default function HomePage() {
           <h2 className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2"><Leaf className="text-emerald-600" size={24} /> Our Mission</h2>
           {siteContent.mission
             ? <Markdown>{siteContent.mission}</Markdown>
-            : <p className="text-gray-400">Mission statement coming soon.</p>}
+            : <p className="text-gray-600">{missionSummary}</p>}
         </div>
 
         {/* ── Map (half) + Goals (half) in one row ── */}
@@ -53,9 +59,28 @@ export default function HomePage() {
           </div>
           <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
             <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2 mb-3"><Target className="text-teal-600" size={24} />Our Goals</h2>
-            {siteContent.goals
-              ? <Markdown>{siteContent.goals}</Markdown>
-              : <p className="text-gray-400">Goals coming soon.</p>}
+            {siteContent.goals && <Markdown>{siteContent.goals}</Markdown>}
+            <div className={`${siteContent.goals ? 'mt-5' : ''} rounded-xl bg-emerald-50 border border-emerald-100 p-4`}>
+              <h3 className="font-semibold text-emerald-900 mb-2">Restoration plan priorities</h3>
+              <ul className="space-y-2 text-sm text-emerald-900">
+                {restorationGoals.map(item => (
+                  <li key={item.text} className="flex gap-2">
+                    <Check size={16} className="text-emerald-600 mt-0.5 flex-shrink-0" />
+                    {item.page
+                      ? (
+                        <button
+                          type="button"
+                          onClick={() => setPage(item.page)}
+                          className="text-left font-medium text-teal-700 underline underline-offset-2 hover:text-teal-900"
+                        >
+                          {item.text}
+                        </button>
+                      )
+                      : <span>{item.text}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
 
@@ -84,8 +109,9 @@ export default function HomePage() {
             {mailSubmitted
               ? <div className="bg-emerald-50 text-emerald-700 p-4 rounded-xl flex items-center gap-2"><Check size={20} />Subscribed!</div>
               : <form onSubmit={handleMailingList} className="space-y-3">
-                  <input type="email" placeholder="Email" required value={mailForm} onChange={e => setMailForm(e.target.value)}
+                  <input type="email" placeholder="Email" required value={mailForm} onChange={e => { setMailError(''); setMailForm(e.target.value); }}
                     className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
+                  {mailError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{mailError}</p>}
                   <button type="submit" className="w-full bg-emerald-500 text-white py-2 rounded-lg font-medium hover:bg-emerald-600">Subscribe</button>
                 </form>}
           </div>
@@ -104,7 +130,6 @@ export default function HomePage() {
             </div>
           ))}</div>
         </div>
-      </div>
     </div>
   );
 }

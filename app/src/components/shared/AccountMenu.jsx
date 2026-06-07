@@ -2,18 +2,19 @@
 import { User, Shield, LogOut } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
-export default function AccountMenu() {
+export default function AccountMenu({ embedded = false }) {
   const {
     currentUser, isAdmin, view, setView, setPage, setSelectedPost,
     accountMenuOpen, setAccountMenuOpen, handleSignOut, setShowAuthModal,
   } = useApp();
 
   return (
-    <div className="fixed top-4 right-4 z-[3000]">
+    <div className={embedded ? 'relative z-[3000] flex-shrink-0' : 'fixed top-4 right-4 z-[3000]'}>
       {currentUser ? (
         <div className="relative">
           <button
             onClick={() => setAccountMenuOpen(o => !o)}
+            aria-label="Account menu"
             className="w-11 h-11 rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white"
           >
             <User size={20} />
@@ -53,9 +54,12 @@ export default function AccountMenu() {
       ) : (
         <button
           onClick={() => setShowAuthModal(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-white rounded-full shadow-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+          aria-label="Sign In"
+          className={embedded
+            ? 'w-11 h-11 rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white'
+            : 'flex items-center gap-2 px-4 py-2 bg-white rounded-full shadow-lg text-sm font-medium text-gray-700 hover:bg-gray-50'}
         >
-          <User size={18} /> Sign In
+          <User size={embedded ? 20 : 18} />{!embedded && ' Sign In'}
         </button>
       )}
     </div>

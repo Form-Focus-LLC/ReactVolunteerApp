@@ -9,3 +9,8 @@ global.ResizeObserver = class { observe(){} unobserve(){} disconnect(){} };
 if (!window.matchMedia) {
   window.matchMedia = () => ({ matches: false, addListener(){}, removeListener(){}, addEventListener(){}, removeEventListener(){} });
 }
+if (!global.DOMMatrix) global.DOMMatrix = class DOMMatrix {};
+if (!global.Path2D) global.Path2D = class Path2D {};
+if (!global.ImageData) global.ImageData = class ImageData {};
+if (!URL.createObjectURL) URL.createObjectURL = vi.fn(() => 'blob:http://localhost/test-doc');
+if (!URL.revokeObjectURL) URL.revokeObjectURL = vi.fn();

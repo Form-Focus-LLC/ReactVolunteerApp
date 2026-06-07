@@ -10,10 +10,10 @@ export default function AuthModal() {
   } = useApp();
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[3000] p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" className="fixed inset-0 bg-black/50 flex items-center justify-center z-[3000] p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
         <div className="flex justify-between items-center mb-6">
-          <h2 className="text-2xl font-bold text-gray-800">{authMode === 'signin' ? 'Sign In' : 'Create Account'}</h2>
+          <h2 id="auth-modal-title" className="text-2xl font-bold text-gray-800">{authMode === 'signin' ? 'Sign In' : 'Create Account'}</h2>
           <button onClick={() => { setShowAuthModal(false); setAuthError(''); }} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">

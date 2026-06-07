@@ -3,8 +3,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const addDoc = vi.fn(() => Promise.reject(new Error('network down')));
-const logError = vi.fn();
+const addDoc = vi.hoisted(() => vi.fn(() => Promise.reject(new Error('network down'))));
+const logError = vi.hoisted(() => vi.fn());
 
 vi.mock('firebase/firestore', async (orig) => ({
   ...(await orig()),

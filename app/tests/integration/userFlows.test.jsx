@@ -1,0 +1,445 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+const mocks = vi.hoisted(() => ({
+  addDoc: vi.fn(),
+  setDoc: vi.fn(),
+  updateDoc: vi.fn(),
+  deleteDoc: vi.fn(),
+  createUserWithEmailAndPassword: vi.fn(),
+  signInWithEmailAndPassword: vi.fn(),
+  signOut: vi.fn(),
+  getBlob: vi.fn(),
+  uploadBytes: vi.fn(),
+  getDownloadURL: vi.fn(),
+  logError: vi.fn(),
+  state: {
+    auth: { currentUser: null, isAdmin: false, userVotes: {} },
+    publicData: { events: [], forumPosts: [], publicDocs: [], overlayGroups: [] },
+    userData: { rsvps: [] },
+    adminData: {
+      allUsers: [],
+      adminRsvps: [],
+      errorLogs: [],
+      volunteers: [],
+      allUserDocs: [],
+      mailingList: [],
+    },
+    siteContent: {
+      mission: '',
+      goals: '',
+      about: { name: '', bio: '', imageUrl: '', imagePath: '' },
+    },
+  },
+}));
+
+vi.mock('firebase/firestore', () => ({
+  addDoc: mocks.addDoc,
+  setDoc: mocks.setDoc,
+  updateDoc: mocks.updateDoc,
+  deleteDoc: mocks.deleteDoc,
+  collection: vi.fn((_, name) => ({ name })),
+  doc: vi.fn((_, ...path) => ({ path: path.join('/') })),
+  increment: vi.fn(value => ({ increment: value })),
+  serverTimestamp: vi.fn(() => 'server-timestamp'),
+}));
+
+vi.mock('firebase/auth', () => ({
+  createUserWithEmailAndPassword: mocks.createUserWithEmailAndPassword,
+  signInWithEmailAndPassword: mocks.signInWithEmailAndPassword,
+  signOut: mocks.signOut,
+}));
+
+vi.mock('firebase/storage', () => ({
+  deleteObject: vi.fn(() => Promise.resolve()),
+  getBlob: mocks.getBlob,
+  getDownloadURL: mocks.getDownloadURL,
+  ref: vi.fn((_, path) => ({ path })),
+  updateMetadata: vi.fn(() => Promise.resolve()),
+  uploadBytes: mocks.uploadBytes,
+}));
+
+vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {} }));
+vi.mock('../../src/utils/logError', () => ({ logError: mocks.logError }));
+vi.mock('../../src/utils/thumbnail', () => ({ makeThumbnail: vi.fn(() => Promise.resolve(null)) }));
+vi.mock('../../src/components/Map', () => ({ default: () => <div data-testid="map-view" /> }));
+vi.mock('lucide-react', async () => {
+  const React = await import('react');
+  const Icon = React.forwardRef((props, ref) => React.createElement('svg', { ...props, ref }));
+  const icons = [
+    'AlertTriangle', 'ArrowLeft', 'Calendar', 'Check', 'ChevronDown', 'Download',
+    'Droplets', 'FileText', 'Flag', 'HelpCircle', 'Home', 'Leaf', 'Loader', 'LogOut',
+    'Mail', 'MapPin', 'MessageSquare', 'PanelLeft', 'PanelLeftClose', 'Plus', 'Send',
+    'Shield', 'Target', 'ThumbsDown', 'ThumbsUp', 'Upload', 'User', 'Users', 'X',
+  ];
+  return Object.fromEntries([['__esModule', true], ...icons.map(name => [name, Icon])]);
+});
+
+vi.mock('../../src/hooks/useAuth', async () => {
+  const React = await import('react');
+  return {
+    useAuth: () => {
+      const [currentUser, setCurrentUser] = React.useState(mocks.state.auth.currentUser);
+      const [userVotes, setUserVotes] = React.useState(mocks.state.auth.userVotes);
+      return {
+        currentUser,
+        setCurrentUser,
+        isAdmin: mocks.state.auth.isAdmin,
+        authLoading: false,
+        userVotes,
+        setUserVotes,
+      };
+    },
+  };
+});
+
+vi.mock('../../src/hooks/usePublicData', () => ({
+  usePublicData: () => mocks.state.publicData,
+}));
+
+vi.mock('../../src/hooks/useUserData', () => ({
+  useUserData: () => mocks.state.userData,
+}));
+
+vi.mock('../../src/hooks/useAdminData', () => ({
+  useAdminData: () => mocks.state.adminData,
+}));
+
+vi.mock('../../src/hooks/useSiteContent', () => ({
+  useSiteContent: () => mocks.state.siteContent,
+}));
+
+import { AppProvider, useApp } from '../../src/context/AppContext';
+import UserView from '../../src/components/user/UserView';
+import HomePage from '../../src/components/user/pages/HomePage';
+import AuthModal from '../../src/components/modals/AuthModal';
+import RsvpModal from '../../src/components/modals/RsvpModal';
+import ForumPage from '../../src/components/user/pages/ForumPage';
+import ProfilePage from '../../src/components/user/pages/ProfilePage';
+import DocumentViewer from '../../src/components/DocumentViewer';
+import PlantsPage, { getSafeExternalUrl } from '../../src/components/user/pages/PlantsPage';
+
+function renderWithProvider(ui) {
+  return render(<AppProvider>{ui}</AppProvider>);
+}
+
+function AuthHarness({ mode = 'signin' }) {
+  const ctx = useApp();
+  return (
+    <>
+      <button onClick={() => { ctx.setAuthMode(mode); ctx.setShowAuthModal(true); }}>open auth</button>
+      {ctx.showAuthModal && <AuthModal />}
+    </>
+  );
+}
+
+function RsvpHarness() {
+  const ctx = useApp();
+  return (
+    <>
+      <button
+        onClick={() => {
+          ctx.setRsvpForm({ eventId: 'event-1', name: 'Jane', email: 'jane@example.com', comments: '' });
+          ctx.setShowRsvpModal(true);
+        }}
+      >
+        open rsvp
+      </button>
+      {ctx.showRsvpModal && <RsvpModal />}
+    </>
+  );
+}
+
+function ForumDetailHarness() {
+  const ctx = useApp();
+  return (
+    <>
+      <button onClick={() => ctx.setSelectedPost(mocks.state.publicData.forumPosts[0])}>open thread</button>
+      <ForumPage />
+    </>
+  );
+}
+
+beforeEach(() => {
+  mocks.addDoc.mockResolvedValue({ id: 'new-doc' });
+  mocks.setDoc.mockResolvedValue();
+  mocks.updateDoc.mockResolvedValue();
+  mocks.deleteDoc.mockResolvedValue();
+  mocks.createUserWithEmailAndPassword.mockResolvedValue({ user: { uid: 'new-user' } });
+  mocks.signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'signed-in-user' } });
+  mocks.signOut.mockResolvedValue();
+  mocks.getBlob.mockResolvedValue(new Blob(['ok'], { type: 'application/pdf' }));
+  mocks.uploadBytes.mockResolvedValue({});
+  mocks.getDownloadURL.mockResolvedValue('https://example.test/document.pdf');
+  mocks.state.auth = { currentUser: null, isAdmin: false, userVotes: {} };
+  mocks.state.publicData = { events: [], forumPosts: [], publicDocs: [], overlayGroups: [] };
+  mocks.state.userData = { rsvps: [] };
+  mocks.state.adminData = {
+    allUsers: [],
+    adminRsvps: [],
+    errorLogs: [],
+    volunteers: [],
+    allUserDocs: [],
+    mailingList: [],
+  };
+  mocks.state.siteContent = {
+    mission: 'Keep the creek clean.',
+    goals: 'Build a safer trail.',
+    about: { name: 'River Lead', bio: 'Local cleanup organizer.', imageUrl: '', imagePath: '' },
+  };
+});
+
+describe('visitor navigation and public content', () => {
+  it('places About Me in the top navigation and keeps home focused on the public content flow', () => {
+    renderWithProvider(<UserView />);
+
+    const nav = screen.getByRole('navigation', { name: /primary navigation/i });
+    expect(nav).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /about me/i })).toHaveTextContent('River Lead');
+    expect(screen.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeInTheDocument();
+  });
+
+  it('lets visitors move through the primary pages without data loaded', async () => {
+    renderWithProvider(<UserView />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /events/i }));
+    expect(screen.getByText(/no upcoming events/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /documents/i }));
+    expect(screen.getByText(/no documents posted yet/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /plant id/i }));
+    expect(screen.getByRole('heading', { name: /plant id guide/i })).toBeInTheDocument();
+    expect(screen.getAllByText(/sorghum halepense/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/warm-season growth/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/fall color/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/summer seed pods/i)).toBeInTheDocument();
+    expect(screen.getByAltText(/johnsongrass foliage/i)).toBeInTheDocument();
+    expect(screen.getByText(/triadica sebifera/i)).toBeInTheDocument();
+    expect(screen.getByText(/rapistrum rugosum/i)).toBeInTheDocument();
+  });
+
+  it('links the invasive flora goal to the Plant ID guide', async () => {
+    renderWithProvider(<UserView />);
+    const user = userEvent.setup();
+
+    expect(screen.getByRole('heading', { name: /our mission/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /our goals/i })).toBeInTheDocument();
+    expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /remove invasive flora/i }));
+
+    expect(screen.getByRole('heading', { name: /plant id guide/i })).toBeInTheDocument();
+    expect(screen.getByText(/johnsongrass \/ johnson grass/i)).toBeInTheDocument();
+  });
+});
+
+describe('plant guide external URL guards', () => {
+  it('allows only the approved HTTPS plant source URLs', () => {
+    expect(getSafeExternalUrl(' https://commons.wikimedia.org/wiki/File:A_forage_plant.jpg ')).toBe('https://commons.wikimedia.org/wiki/File:A_forage_plant.jpg');
+    expect(getSafeExternalUrl('javascript:alert(1)')).toBeNull();
+    expect(getSafeExternalUrl('http://commons.wikimedia.org/wiki/File:A_forage_plant.jpg')).toBeNull();
+    expect(getSafeExternalUrl('https://commons.wikimedia.org.evil.test/wiki/File:A_forage_plant.jpg')).toBeNull();
+    expect(getSafeExternalUrl('https://commons.wikimedia.org/wiki/File:Not_approved.jpg')).toBeNull();
+    expect(getSafeExternalUrl('/wiki/File:A_forage_plant.jpg')).toBeNull();
+  });
+
+  it('renders plant image and source links with guarded external-link attributes', () => {
+    const { container } = render(<PlantsPage />);
+    const links = Array.from(container.querySelectorAll('a[target="_blank"]'));
+    const images = Array.from(container.querySelectorAll('img'));
+
+    expect(links.length).toBeGreaterThan(0);
+    expect(images).toHaveLength(9);
+
+    links.forEach(link => {
+      expect(getSafeExternalUrl(link.getAttribute('href'))).not.toBeNull();
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
+    });
+
+    images.forEach(image => {
+      expect(getSafeExternalUrl(image.getAttribute('src'))).not.toBeNull();
+      expect(image).toHaveAttribute('referrerpolicy', 'no-referrer');
+    });
+  });
+});
+
+describe('home page signup flows', () => {
+  it('submits a volunteer signup and shows the success state', async () => {
+    renderWithProvider(<HomePage />);
+    const user = userEvent.setup();
+
+    expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
+    expect(screen.getByText(/remove invasive flora/i)).toBeInTheDocument();
+    expect(screen.getByText(/ada-accessible infrastructure/i)).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText('Name'), 'Jane Walker');
+    await user.type(screen.getAllByPlaceholderText('Email')[0], 'jane@example.com');
+    await user.click(screen.getByRole('button', { name: /sign up/i }));
+
+    await waitFor(() => expect(mocks.addDoc).toHaveBeenCalled());
+    expect(mocks.addDoc.mock.calls[0][0]).toMatchObject({ name: 'volunteers' });
+    expect(await screen.findByText(/thanks for signing up/i)).toBeInTheDocument();
+  });
+
+  it('shows a graceful volunteer signup failure', async () => {
+    mocks.addDoc.mockRejectedValueOnce(new Error('network down'));
+    renderWithProvider(<HomePage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByPlaceholderText('Name'), 'Jane Walker');
+    await user.type(screen.getAllByPlaceholderText('Email')[0], 'jane@example.com');
+    await user.click(screen.getByRole('button', { name: /sign up/i }));
+
+    expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleSignup');
+  });
+
+  it('shows a graceful newsletter failure instead of silently logging only', async () => {
+    mocks.addDoc.mockRejectedValueOnce(new Error('network down'));
+    renderWithProvider(<HomePage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getAllByPlaceholderText('Email')[1], 'jane@example.com');
+    await user.click(screen.getByRole('button', { name: /subscribe/i }));
+
+    expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleMailingList');
+  });
+});
+
+describe('authentication flows', () => {
+  it('creates an account and writes the user profile document', async () => {
+    renderWithProvider(<AuthHarness mode="signup" />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('open auth'));
+    await user.type(screen.getByPlaceholderText('Full Name'), 'Jane Walker');
+    await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
+    await user.type(screen.getByPlaceholderText('Password'), 'secret123');
+    await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret123');
+    await user.click(screen.getByRole('button', { name: /create account/i }));
+
+    await waitFor(() => expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalled());
+    expect(mocks.setDoc).toHaveBeenCalledWith(
+      expect.objectContaining({ path: 'users/new-user' }),
+      expect.objectContaining({ email: 'jane@example.com', role: 'user', moderated: false })
+    );
+  });
+
+  it('keeps the sign-in modal open with a friendly error on auth failure', async () => {
+    mocks.signInWithEmailAndPassword.mockRejectedValueOnce(new Error('Firebase: bad password (auth/wrong-password).'));
+    renderWithProvider(<AuthHarness />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('open auth'));
+    await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
+    await user.type(screen.getByPlaceholderText('Password'), 'wrong-password');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+  });
+});
+
+describe('event and forum flows', () => {
+  it('submits an RSVP for a signed-in user', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    renderWithProvider(<RsvpHarness />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('open rsvp'));
+    await user.type(screen.getByPlaceholderText(/comments/i), 'See you there.');
+    await user.click(screen.getByRole('button', { name: /confirm rsvp/i }));
+
+    await waitFor(() => expect(mocks.addDoc).toHaveBeenCalled());
+    expect(mocks.addDoc.mock.calls[0][0]).toMatchObject({ name: 'rsvps' });
+    expect(mocks.addDoc.mock.calls[0][1]).toMatchObject({ eventId: 'event-1', userId: 'user-1' });
+  });
+
+  it('shows a graceful RSVP failure', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    mocks.addDoc.mockRejectedValueOnce(new Error('network down'));
+    renderWithProvider(<RsvpHarness />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('open rsvp'));
+    await user.click(screen.getByRole('button', { name: /confirm rsvp/i }));
+
+    expect(await screen.findByText(/could not submit rsvp/i)).toBeInTheDocument();
+  });
+
+  it('shows a graceful reply failure without losing the thread', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    mocks.state.publicData.forumPosts = [{
+      id: 'post-1',
+      title: 'Cleanup thread',
+      author: 'Sam',
+      authorId: 'user-2',
+      content: 'Meet at 9.',
+      date: 'today',
+      status: 'approved',
+      replies: [],
+      upvotes: 0,
+      downvotes: 0,
+    }];
+    mocks.updateDoc.mockRejectedValueOnce(new Error('network down'));
+    renderWithProvider(<ForumDetailHarness />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('open thread'));
+    await user.type(screen.getByPlaceholderText(/write a reply/i), 'I can bring bags.');
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByText(/could not post reply/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /cleanup thread/i })).toBeInTheDocument();
+  });
+});
+
+describe('document and profile flows', () => {
+  it('previews PDF blob URLs without sandboxing the frame away from the document', async () => {
+    render(<DocumentViewer doc={{ id: 'doc-1', title: 'Cleanup PDF', name: 'cleanup.pdf', type: 'PDF', storagePath: 'documents/doc-1' }} onClose={() => {}} />);
+
+    const frame = await screen.findByTitle('Cleanup PDF');
+    expect(frame).toHaveAttribute('src', expect.stringMatching(/^blob:/));
+    expect(frame).not.toHaveAttribute('sandbox');
+  });
+
+  it('shows document viewer load failures gracefully', async () => {
+    mocks.getBlob.mockRejectedValueOnce(new Error('storage down'));
+
+    render(<DocumentViewer doc={{ id: 'doc-1', title: 'Cleanup PDF', name: 'cleanup.pdf', type: 'PDF', storagePath: 'documents/doc-1' }} onClose={() => {}} />);
+
+    expect(await screen.findByText(/could not load this document/i)).toBeInTheDocument();
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'DocumentViewer-load', { docId: 'doc-1' });
+  });
+
+  it('blocks a profile upload with no file before touching storage', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    renderWithProvider(<ProfilePage />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /^upload$/i }));
+
+    expect(screen.getByText(/please choose a file/i)).toBeInTheDocument();
+    expect(mocks.uploadBytes).not.toHaveBeenCalled();
+  });
+
+  it('shows a graceful upload failure after storage rejects', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    mocks.uploadBytes.mockRejectedValueOnce(new Error('storage down'));
+    const { container } = renderWithProvider(<ProfilePage />);
+    const user = userEvent.setup();
+    const fileInput = container.querySelector('input[type="file"]');
+    const file = new File(['pdf'], 'cleanup.pdf', { type: 'application/pdf' });
+
+    await user.upload(fileInput, file);
+    await user.click(screen.getByRole('button', { name: /^upload$/i }));
+
+    expect(await screen.findByText(/upload failed/i)).toBeInTheDocument();
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleDocumentUpload', expect.objectContaining({ fileName: 'cleanup.pdf' }));
+  });
+});
