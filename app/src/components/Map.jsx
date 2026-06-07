@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { escapeHtml as esc } from '../components/htmlEscape'
+import { safeColor, safeNum, isSafeImageUrl } from '../components/mapSafe';
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -9,22 +11,8 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
 });
 
-const esc = s => { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
 const hasPat = p => p && p !== 'solid' && p !== 'none';
 const toDash = (ss, w) => ss === 'dashed' ? `${w * 3},${w * 2}` : ss === 'dotted' ? `${w},${w * 2}` : null;
-
-const safeColor = c =>
-  (typeof c === 'string' && /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,20}|rgba?\([\d.,\s%]+\))$/.test(c.trim())) ? c.trim() : '';
-
-const safeNum = (n, d) => (Number.isFinite(+n) ? +n : d);
-
-const isSafeImageUrl = (u) => {
-  if (typeof u !== 'string') return false;
-  try {
-    const url = new URL(u);
-    return url.protocol === 'https:';
-  } catch { return false; }
-};
 
 function ensurePattern(svg, pattern, fill, size) {
   let defs = svg.querySelector('defs');
@@ -46,8 +34,8 @@ function ensurePattern(svg, pattern, fill, size) {
 function featureToLayer(feature, svgR) {
   const p = feature.properties || {}, g = feature.geometry;
   if (!g) return null;
-  const stroke = p.stroke || p.strokeHex || '#ff4d6d';
-  const fill = p.fill || p.fillHex || '#3366ff';
+  const stroke = safeColor(p.stroke || p.strokeHex) || '#ff4d6d';
+  const fill   = safeColor(p.fill   || p.fillHex)   || '#3366ff';
   const weight = p.strokeWidth || 3;
   const op = p.fillOpacity ?? 0.3;
   const ss = p.strokeStyle || 'solid';
@@ -58,14 +46,17 @@ function featureToLayer(feature, svgR) {
     const color = safeColor(p.textColor) || '#fff';
     const bg    = safeColor(p.textBg)    || '#ff4d6d';
     const size  = safeNum(p.textSize, 16);
+    const baseZoom = safeNum(p.textBaseZoom, 14);
     return L.marker([lat, lng], {
       interactive: false, icon: L.divIcon({
         className: 'ol-text-wrap',
-        html: `<div class="ol-map-text" data-base-size="${size}" data-base-zoom="${p.textBaseZoom ?? 14}" style="font-size:${size}px;color:${color};background:${bg};display:inline-block;padding:5px 10px;border-radius:6px;font-weight:700;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.28)">${esc(p.text || '')}</div>`, iconAnchor: [0, 0]
+        html: `<div class="ol-map-text" data-base-size="${size}" data-base-zoom="${baseZoom}" style="font-size:${size}px;color:${color};background:${bg};display:inline-block;padding:5px 10px;border-radius:6px;font-weight:700;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.28)">${esc(p.text || '')}</div>`,
+        iconAnchor: [0, 0]
       })
     });
   }
-   if (p.type === 'image' && g.type === 'Point') {
+
+  if (p.type === 'image' && g.type === 'Point') {
     const [lng, lat] = g.coordinates;
     const m = L.marker([lat, lng], {
       icon: L.divIcon({
@@ -75,16 +66,17 @@ function featureToLayer(feature, svgR) {
       })
     });
     const title = esc(p.imageTitle || p.legendTitle || 'Image');
-    const ref = p.imageRef || '';
-    const body = isSafeImageUrl(ref)
-      ? `<a href="${esc(ref)}" target="_blank" rel="noreferrer">
-           <img src="${esc(ref)}" alt="${title}"
+    const href = isSafeImageUrl(p.imageRef);          // '' if not a clean https URL
+    const body = href
+      ? `<a href="${esc(href)}" target="_blank" rel="noreferrer">
+           <img src="${esc(href)}" alt="${title}"
              style="max-width:240px;max-height:200px;border-radius:8px;display:block;margin-top:6px" />
          </a>`
-      : (ref ? `<br><small>${esc(ref)}</small>` : '');
+      : (p.imageRef ? `<br><small>${esc(p.imageRef)}</small>` : '');
     m.bindPopup(`<b>${title}</b>${body}`, { maxWidth: 280 });
     return m;
   }
+   
   if (p.type === 'marker' || (!p.type && g.type === 'Point')) {
     const [lng, lat] = g.coordinates;
     const m = L.marker([lat, lng]);
@@ -173,10 +165,12 @@ export default function Map({
     const m = mRef.current; if (!m) return;
     mkRef.current.forEach(k => m.removeLayer(k)); mkRef.current = [];
     (markers || []).forEach(mk => {
-      const marker = mk.color
-        ? L.marker([mk.lat, mk.lng], { icon: L.divIcon({ className: 'ol-pin', html: `<div style="width:22px;height:22px;background:${mk.color};border:3px solid #fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>`, iconAnchor: [11, 11] }) })
-        : L.marker([mk.lat, mk.lng]);
-      // if (mk.label) marker.bindPopup(`<b>${mk.label}</b>`);
+      const col = safeColor(mk.color);
+      const marker = col
+      ? L.marker([mk.lat, mk.lng], { icon: L.divIcon({ className: 'ol-pin',
+          html: `<div style="width:22px;height:22px;background:${col};border:3px solid #fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.3)"></div>`,
+          iconAnchor: [11, 11] }) })
+      : L.marker([mk.lat, mk.lng]);
       if (mk.label) marker.bindPopup(`<b>${esc(mk.label)}</b>`);
       marker.addTo(m); mkRef.current.push(marker);
     });

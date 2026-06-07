@@ -102,6 +102,7 @@ export default function DocumentViewer({ doc, onClose }) {
           <iframe
             src={blobUrl}
             title={doc.title || doc.name}
+            sandbox=""
             className="w-full h-full bg-white rounded-lg shadow"
           />
         )}

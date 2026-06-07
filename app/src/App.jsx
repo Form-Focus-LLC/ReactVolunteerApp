@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import AccountMenu from './components/shared/AccountMenu';
 import UserView from './components/user/UserView';
 import AdminView from './components/admin/AdminView';
+import ErrorBoundary from './components/ErrorBoundary';
 
 function Shell() {
   const { authLoading, view, isAdmin } = useApp();
@@ -20,5 +21,9 @@ function Shell() {
 }
 
 export default function App() {
-  return <AppProvider><Shell /></AppProvider>;
+  return (
+    <ErrorBoundary>
+      <AppProvider><Shell /></AppProvider>
+    </ErrorBoundary>
+  );
 }

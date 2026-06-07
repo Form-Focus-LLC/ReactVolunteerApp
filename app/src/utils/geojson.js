@@ -8,6 +8,21 @@ const ALLOWED_PROPS = [
 ];
 const VALID_GEOMETRY = ['Point','LineString','Polygon','MultiPolygon','MultiLineString'];
 
+function scrubStrings(value) {
+  if (typeof value === 'string') {
+    return value
+      .replace(/<\/?[a-z][\s\S]*?>/gi, '')            // strip HTML tags
+      .replace(/(javascript|data|vbscript):/gi, '');  // neutralize dangerous URI schemes
+  }
+  if (Array.isArray(value)) return value.map(scrubStrings);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const k of Object.keys(value)) out[k] = scrubStrings(value[k]);
+    return out;
+  }
+  return value; // numbers (coordinates!), booleans, null pass through untouched
+}
+
 // Throws a human-readable Error on bad input; returns a clean object on success.
 export function sanitizeGeoJSON(raw) {
   if (!raw || typeof raw !== 'object')      throw new Error('Invalid GeoJSON.');
@@ -19,7 +34,7 @@ export function sanitizeGeoJSON(raw) {
     .filter(f => f && f.geometry && VALID_GEOMETRY.includes(f.geometry.type))
     .map(f => {
       const props = {};
-      const src = f.properties || {};
+      const src = scrubStrings(f.properties || {});
       for (const k of ALLOWED_PROPS) if (k in src) props[k] = src[k];
       return { type: 'Feature', geometry: f.geometry, properties: props };
     });
