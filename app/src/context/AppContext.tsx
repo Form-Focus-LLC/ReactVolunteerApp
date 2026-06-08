@@ -26,6 +26,7 @@ import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { useUserData } from '../hooks/useUserData';
+import { approveUpload, rejectUpload, deleteUpload } from '../services/overlayApprovalService';
 
 const AppContext = createContext<any>(null);
 // eslint-disable-next-line react-refresh/only-export-components
@@ -35,7 +36,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { currentUser, setCurrentUser, isAdmin, authLoading, userVotes, setUserVotes } = useAuth();
   const { events, forumPosts, publicDocs, overlayGroups } = usePublicData();
   const { rsvps } = useUserData(currentUser);
-  const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList } = useAdminData(isAdmin);
+  const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, overlayUploads } = useAdminData(isAdmin);
+  // const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList } = useAdminData(isAdmin);
   const siteContent = useSiteContent();
 
   const [view, setView] = useState('user');
@@ -112,16 +114,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setHiddenGroupIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
+  const pendingUploadsCount = overlayUploads.filter(u => u.status === 'pending').length;
   const pendingDocsCount = allUserDocs.filter(d => d.status === 'pending').length;
   const flaggedPostsCount = forumPosts.filter(p => p.flagged || p.status === 'pending').length;
   const flaggedRepliesCount = forumPosts.reduce(
     (n, p) => n + (p.replies || []).filter(r => r.flagged).length,
     0
   );
+    
   const adminBadges = {
     dashboard: 0,
     documents: pendingDocsCount,
     forum: flaggedPostsCount + flaggedRepliesCount,
+    overlays: pendingUploadsCount,
   };
 
   const getAllUserComments = (authorId) => {
@@ -794,6 +799,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
     catch (err) { logError(err, 'deleteOverlayGroup', { id }); }
   };
 
+  const approveOverlayUpload = async (uploadId) => {
+    if (!currentUser) return;
+    const upload = overlayUploads.find(u => u.id === uploadId);
+    if (!upload) return;
+    try {
+      await approveUpload(uploadId, {
+        name: upload.name,
+        description: upload.description || '',
+        color: upload.color || '#3366ff',
+        geojson: upload.geojson,
+        featureCount: upload.featureCount || 0,
+      }, currentUser.id);
+    } catch (err) {
+      logError(err, 'approveOverlayUpload', { uploadId });
+    }
+  };
+
+  const rejectOverlayUpload = async (uploadId, note = '') => {
+    if (!currentUser) return;
+    try {
+      await rejectUpload(uploadId, currentUser.id, note);
+    } catch (err) {
+      logError(err, 'rejectOverlayUpload', { uploadId });
+    }
+  };
+
+  const deleteOverlayUpload = async (uploadId) => {
+    try {
+      await deleteUpload(uploadId);
+    } catch (err) {
+      logError(err, 'deleteOverlayUpload', { uploadId });
+    }
+  };
+
   const openNewEvent = () => {
     setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
     setEditingEventId(null);
@@ -1011,6 +1050,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toggleUserModeration,
     openProfileForVolunteer,
     openProfileForUser,
+    overlayUploads,
+    approveOverlayUpload,
+    rejectOverlayUpload,
+    deleteOverlayUpload,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

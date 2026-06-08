@@ -21,6 +21,9 @@
     }
   },
   "hosting": {
+    "predeploy": [
+      "npm --prefix app run build"
+    ],
     "public": "app/dist",
     "ignore": [
       "firebase.json",
