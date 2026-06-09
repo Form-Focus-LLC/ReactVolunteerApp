@@ -2,6 +2,7 @@
 import { User, Shield, LogOut, ThumbsUp, ThumbsDown, Upload, Loader, FileText } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
+import AccountSettings from '../AccountSettings';
 
 export default function ProfilePage() {
   const {
@@ -15,6 +16,7 @@ export default function ProfilePage() {
 
   return (
     <div className="space-y-6">
+      <AccountSettings />
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <div className="flex items-center gap-4 mb-6">
           <div className="w-16 h-16 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={32} /></div>

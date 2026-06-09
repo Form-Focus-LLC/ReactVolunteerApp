@@ -27,6 +27,8 @@ import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { useUserData } from '../hooks/useUserData';
 import { approveUpload, rejectUpload, deleteUpload, togglePublished } from '../services/overlayApprovalService';
+import { requestPasswordReset } from '../services/accountService';
+import { cleanupUserData } from '../services/accountCleanup';
 
 
 const AppContext = createContext<any>(null);
@@ -912,7 +914,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const adminSendPasswordReset = async (email) => {
+    try {
+      await requestPasswordReset(email);
+    } catch (err) {
+      logError(err, 'adminSendPasswordReset', { email });
+      throw err;
+    }
+  };
+
+  const adminDeleteUserData = async (uid, email) => {
+    try {
+      await cleanupUserData(uid, email);
+    } catch (err) {
+      logError(err, 'adminDeleteUserData', { uid });
+      throw err;
+    }
+  };
+
   const value = {
+    adminSendPasswordReset,
+    adminDeleteUserData,
     currentUser,
     setCurrentUser,
     isAdmin,
