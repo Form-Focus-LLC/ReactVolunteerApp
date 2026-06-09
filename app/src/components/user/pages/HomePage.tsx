@@ -28,7 +28,7 @@ export default function HomePage() {
     siteContent, overlayGroups, effectiveVisibleIds, toggleOverlayGroup,
     submitted, signupError, form, setForm, setSignupError, handleSignup,
     mailSubmitted, mailForm, setMailForm, mailError, setMailError, handleMailingList,
-    openFaq, setOpenFaq, setPage,
+    openFaq, setOpenFaq, setPage,  publishedOverlayGroups
   } = useApp();
 
   return (
@@ -54,7 +54,7 @@ export default function HomePage() {
             <div className="relative w-full h-[320px]">
               <MapView center={[30.244, -97.712]} zoom={14} height="100%"
                 overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
-              <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
+              <OverlayPanel groups={publishedOverlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
             </div>
           </div>
           <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">

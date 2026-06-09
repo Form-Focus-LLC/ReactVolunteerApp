@@ -26,7 +26,8 @@ import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { useUserData } from '../hooks/useUserData';
-import { approveUpload, rejectUpload, deleteUpload } from '../services/overlayApprovalService';
+import { approveUpload, rejectUpload, deleteUpload, togglePublished } from '../services/overlayApprovalService';
+
 
 const AppContext = createContext<any>(null);
 // eslint-disable-next-line react-refresh/only-export-components
@@ -105,10 +106,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const userDocs = allUserDocs.filter(d => d.userId === currentUser?.id);
   const isRsvped = (eventId) => rsvps.some(r => r.eventId === eventId && r.userId === currentUser?.id);
-  const effectiveVisibleIds = useMemo(
-    () => overlayGroups.filter(g => !hiddenGroupIds.includes(g.id)).map(g => g.id),
-    [overlayGroups, hiddenGroupIds]
+
+  // Overlays visible to public users — excludes explicitly unpublished overlays.
+  // Overlays without a published field are treated as published (backward compat).
+  const publishedOverlayGroups = useMemo(
+    () => overlayGroups.filter(g => g.published !== false),
+    [overlayGroups]
   );
+
+  const effectiveVisibleIds = useMemo(
+    () => publishedOverlayGroups.filter(g => !hiddenGroupIds.includes(g.id)).map(g => g.id),
+    [publishedOverlayGroups, hiddenGroupIds]
+  );
+  // const effectiveVisibleIds = useMemo(
+  //   () => overlayGroups.filter(g => !hiddenGroupIds.includes(g.id)).map(g => g.id),
+  //   [overlayGroups, hiddenGroupIds]
+  // );
 
   const toggleOverlayGroup = (id) => {
     setHiddenGroupIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
@@ -753,6 +766,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         geojson: JSON.stringify(cleanGeojson),
         featureCount: cleanGeojson.features?.length || 0,
         createdAt: serverTimestamp(),
+        published: true,
       });
       setShowImportModal(false);
       setImportJson('');
@@ -830,6 +844,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await deleteUpload(uploadId);
     } catch (err) {
       logError(err, 'deleteOverlayUpload', { uploadId });
+    }
+  };
+
+    const toggleOverlayPublished = async (id) => {
+    const overlay = overlayGroups.find(g => g.id === id);
+    if (!overlay) return;
+    try {
+      await togglePublished(id, overlay.published !== false);
+    } catch (err) {
+      logError(err, 'toggleOverlayPublished', { id });
     }
   };
 
@@ -1014,6 +1038,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     flaggedPostsCount,
     flaggedRepliesCount,
     adminBadges,
+    publishedOverlayGroups,
+    toggleOverlayPublished,
     handleCreateAccount,
     handleSignIn,
     handleSignOut,

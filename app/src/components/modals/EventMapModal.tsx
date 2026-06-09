@@ -5,7 +5,7 @@ import MapView from '../Map';
 import OverlayPanel from '../OverlayPanel';
 
 export default function EventMapModal() {
-  const { selectedEventMap, setSelectedEventMap, overlayGroups, effectiveVisibleIds, toggleOverlayGroup } = useApp();
+  const { selectedEventMap, setSelectedEventMap, overlayGroups, effectiveVisibleIds, toggleOverlayGroup, publishedOverlayGroups } = useApp();
   if (!selectedEventMap) return null;
 
   return (
@@ -23,7 +23,7 @@ export default function EventMapModal() {
             <MapView center={[selectedEventMap.lat, selectedEventMap.lng]} zoom={15} height="400px"
               markers={[{ lat: selectedEventMap.lat, lng: selectedEventMap.lng, label: selectedEventMap.title, color: '#0f766e' }]}
               overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
-            <OverlayPanel groups={overlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
+            <OverlayPanel groups={publishedOverlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
           </div>
         ) : (
           <div className="flex items-center justify-center h-40 bg-gray-50 rounded-xl text-gray-400 text-sm">No location set for this event.</div>
