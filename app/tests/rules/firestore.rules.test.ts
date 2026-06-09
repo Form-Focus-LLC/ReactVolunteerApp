@@ -49,6 +49,37 @@ describe('rsvps', () => {
   });
 });
 
+describe('users', () => {
+  it('a user can create their own profile with a user name', async () => {
+    await assertSucceeds(user().doc('users/user1').set({
+      name: 'Jane Walker',
+      userName: 'jane-walker',
+      email: 'jane@example.com',
+      joinDate: new Date(),
+      role: 'user',
+      votes: {},
+      moderated: false,
+    }));
+  });
+
+  it('a user can update their own profile name and user name', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc('users/user1').set({
+        name: 'Jane Walker',
+        userName: 'jane-walker',
+        email: 'jane@example.com',
+        joinDate: new Date(),
+        role: 'user',
+        votes: {},
+        moderated: false,
+      });
+    });
+
+    await assertSucceeds(user().doc('users/user1').update({ name: 'Jane W.', userName: 'jane-w' }));
+    await assertFails(user().doc('users/user1').update({ userName: 'jw' }));
+  });
+});
+
 describe('forumPosts', () => {
   it('anyone signed-in can create a post, but not forge authorId', async () => {
     await assertFails(user().doc('forumPosts/p1').set({ authorId: 'user2', title: 'x' }));
@@ -59,5 +90,43 @@ describe('forumPosts', () => {
     });
     await assertFails(user().doc('forumPosts/p2').update({ status: 'approved' }));
     await assertSucceeds(admin().doc('forumPosts/p2').update({ status: 'approved' }));
+  });
+
+  it('allows replies that include the author user name', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc('forumPosts/p3').set({ authorId: 'user2', status: 'approved', replies: [] });
+    });
+
+    await assertSucceeds(user().doc('forumPosts/p3').update({
+      replies: [{
+        id: 'r1',
+        author: 'Jane Walker',
+        authorUserName: 'jane-walker',
+        authorId: 'user1',
+        text: 'I can bring bags.',
+        date: 'today',
+        flagged: false,
+        upvotes: 0,
+        downvotes: 0,
+      }],
+    }));
+  });
+
+  it('allows an author to anonymize their own post', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc('forumPosts/p4').set({
+        author: 'Jane Walker',
+        authorUserName: 'jane-walker',
+        authorId: 'user1',
+        status: 'approved',
+        replies: [],
+      });
+    });
+
+    await assertSucceeds(user().doc('forumPosts/p4').update({
+      author: '[Deleted User]',
+      authorId: 'deleted',
+      authorUserName: 'deleted-user',
+    }));
   });
 });

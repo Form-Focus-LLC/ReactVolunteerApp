@@ -5,11 +5,12 @@ import {
   verifyBeforeUpdateEmail,
   deleteUser,
   updatePassword,
+  updateProfile as updateAuthProfile,
 } from 'firebase/auth';
 import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { logError } from '../utils/logError';
-import { sanitizeEmail, sanitizeText, enforceLimit, LIMITS, detectMalicious } from '../utils/sanitize';
+import { sanitizeEmail, sanitizeText, sanitizeUserName, enforceLimit, LIMITS, detectMalicious } from '../utils/sanitize';
 import {
   AccountNotSignedInError,
   ReauthFailedError,
@@ -81,7 +82,41 @@ export async function requestEmailChange(newEmail: string, currentPassword: stri
   }
 }
 
-/** Update the user's display name in Firestore. */
+export function sanitizeAccountProfile(input: { name?: string; userName?: string }) {
+  const name = enforceLimit(sanitizeText(input.name || ''), LIMITS.name);
+  const userName = sanitizeUserName(input.userName || '');
+
+  if (!name) throw new AccountError('account/invalid-name', 'Please enter a valid name.');
+  if (!userName) {
+    throw new AccountError(
+      'account/invalid-username',
+      'Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.'
+    );
+  }
+
+  const nameCheck = detectMalicious(name);
+  if (nameCheck.blocked) throw new AccountError('account/invalid-name', `Invalid name: ${nameCheck.reason}`);
+
+  return { name, userName };
+}
+
+/** Update the user's public profile in Auth and Firestore. */
+export async function updateAccountProfile(profile: { name?: string; userName?: string }): Promise<{ name: string; userName: string }> {
+  const user = auth.currentUser;
+  if (!user) throw new AccountNotSignedInError();
+
+  const clean = sanitizeAccountProfile(profile);
+
+  try {
+    await updateAuthProfile(user, { displayName: clean.name });
+  } catch (err) {
+    logError(err, 'updateAccountProfile-auth', { uid: user.uid });
+  }
+  await updateDoc(doc(db, 'users', user.uid), clean);
+  return clean;
+}
+
+/** Update only the user's display name in Firestore. Kept for older call sites. */
 export async function updateDisplayName(newName: string): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw new AccountNotSignedInError();
@@ -92,6 +127,11 @@ export async function updateDisplayName(newName: string): Promise<void> {
   const { blocked, reason } = detectMalicious(clean);
   if (blocked) throw new AccountError('account/invalid-name', `Invalid name: ${reason}`);
 
+  try {
+    await updateAuthProfile(user, { displayName: clean });
+  } catch (err) {
+    logError(err, 'updateDisplayName-auth', { uid: user.uid });
+  }
   await updateDoc(doc(db, 'users', user.uid), { name: clean });
 }
 

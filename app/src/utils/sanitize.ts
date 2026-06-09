@@ -6,6 +6,7 @@
 // ─── Field Length Limits ──────────────────────────────────────────────────────
 export const LIMITS = {
   name:             80,
+  userName:         30,
   email:           254,
   phone:            20,
   postTitle:       100,
@@ -69,6 +70,19 @@ export function sanitizeEmail(email) {
   const cleaned = email.trim().toLowerCase().slice(0, LIMITS.email);
   const valid = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(cleaned);
   return valid ? cleaned : '';
+}
+
+export function sanitizeUserName(userName) {
+  if (typeof userName !== 'string') return '';
+  const cleaned = userName
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9_.-]/g, '')
+    .replace(/[_.-]{2,}/g, '-')
+    .replace(/^[_.-]+|[_.-]+$/g, '')
+    .slice(0, LIMITS.userName);
+  return cleaned.length >= 3 ? cleaned : '';
 }
 
 // ─── Phone ────────────────────────────────────────────────────────────────────

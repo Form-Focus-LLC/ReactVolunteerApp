@@ -7,9 +7,16 @@ const mocks = vi.hoisted(() => ({
   setDoc: vi.fn(),
   updateDoc: vi.fn(),
   deleteDoc: vi.fn(),
+  getDocs: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
+  updateProfile: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
   signOut: vi.fn(),
+  sendPasswordResetEmail: vi.fn(),
+  verifyBeforeUpdateEmail: vi.fn(),
+  reauthenticateWithCredential: vi.fn(),
+  updatePassword: vi.fn(),
+  deleteUser: vi.fn(),
   getBlob: vi.fn(),
   uploadBytes: vi.fn(),
   getDownloadURL: vi.fn(),
@@ -25,6 +32,7 @@ const mocks = vi.hoisted(() => ({
       volunteers: [],
       allUserDocs: [],
       mailingList: [],
+      overlayUploads: [],
     },
     siteContent: {
       mission: '',
@@ -39,16 +47,26 @@ vi.mock('firebase/firestore', () => ({
   setDoc: mocks.setDoc,
   updateDoc: mocks.updateDoc,
   deleteDoc: mocks.deleteDoc,
+  getDocs: mocks.getDocs,
   collection: vi.fn((_, name) => ({ name })),
   doc: vi.fn((_, ...path) => ({ path: path.join('/') })),
   increment: vi.fn(value => ({ increment: value })),
+  query: vi.fn((source) => source),
   serverTimestamp: vi.fn(() => 'server-timestamp'),
+  where: vi.fn(),
 }));
 
 vi.mock('firebase/auth', () => ({
   createUserWithEmailAndPassword: mocks.createUserWithEmailAndPassword,
+  updateProfile: mocks.updateProfile,
   signInWithEmailAndPassword: mocks.signInWithEmailAndPassword,
   signOut: mocks.signOut,
+  sendPasswordResetEmail: mocks.sendPasswordResetEmail,
+  verifyBeforeUpdateEmail: mocks.verifyBeforeUpdateEmail,
+  reauthenticateWithCredential: mocks.reauthenticateWithCredential,
+  updatePassword: mocks.updatePassword,
+  deleteUser: mocks.deleteUser,
+  EmailAuthProvider: { credential: vi.fn(() => ({ credential: true })) },
 }));
 
 vi.mock('firebase/storage', () => ({
@@ -70,8 +88,9 @@ vi.mock('lucide-react', async () => {
   const icons = [
     'AlertTriangle', 'ArrowLeft', 'Calendar', 'Check', 'ChevronDown', 'Download',
     'Droplets', 'FileText', 'Flag', 'HelpCircle', 'Home', 'Leaf', 'Loader', 'LogOut',
-    'Mail', 'MapPin', 'MessageSquare', 'PanelLeft', 'PanelLeftClose', 'Plus', 'Send',
-    'Shield', 'Target', 'ThumbsDown', 'ThumbsUp', 'Upload', 'User', 'Users', 'X',
+    'KeyRound', 'Mail', 'MapPin', 'MessageSquare', 'PanelLeft', 'PanelLeftClose', 'Plus', 'Send',
+    'Shield', 'Target', 'ThumbsDown', 'ThumbsUp', 'Trash2', 'Upload', 'User', 'Users', 'X',
+    'Loader2',
   ];
   return Object.fromEntries([['__esModule', true], ...icons.map(name => [name, Icon])]);
 });
@@ -167,9 +186,16 @@ beforeEach(() => {
   mocks.setDoc.mockResolvedValue(undefined);
   mocks.updateDoc.mockResolvedValue(undefined);
   mocks.deleteDoc.mockResolvedValue(undefined);
+  mocks.getDocs.mockResolvedValue({ docs: [] });
   mocks.createUserWithEmailAndPassword.mockResolvedValue({ user: { uid: 'new-user' } });
+  mocks.updateProfile.mockResolvedValue(undefined);
   mocks.signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'signed-in-user' } });
   mocks.signOut.mockResolvedValue(undefined);
+  mocks.sendPasswordResetEmail.mockResolvedValue(undefined);
+  mocks.verifyBeforeUpdateEmail.mockResolvedValue(undefined);
+  mocks.reauthenticateWithCredential.mockResolvedValue(undefined);
+  mocks.updatePassword.mockResolvedValue(undefined);
+  mocks.deleteUser.mockResolvedValue(undefined);
   mocks.getBlob.mockResolvedValue(new Blob(['ok'], { type: 'application/pdf' }));
   mocks.uploadBytes.mockResolvedValue({});
   mocks.getDownloadURL.mockResolvedValue('https://example.test/document.pdf');
@@ -183,6 +209,7 @@ beforeEach(() => {
     volunteers: [],
     allUserDocs: [],
     mailingList: [],
+    overlayUploads: [],
   };
   mocks.state.siteContent = {
     mission: 'Keep the creek clean.',
@@ -319,6 +346,7 @@ describe('authentication flows', () => {
 
     await user.click(screen.getByText('open auth'));
     await user.type(screen.getByPlaceholderText('Full Name'), 'Jane Walker');
+    await user.type(screen.getByPlaceholderText('User Name'), 'jane-walker');
     await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
     await user.type(screen.getByPlaceholderText('Password'), 'secret123');
     await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret123');
@@ -327,7 +355,7 @@ describe('authentication flows', () => {
     await waitFor(() => expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalled());
     expect(mocks.setDoc).toHaveBeenCalledWith(
       expect.objectContaining({ path: 'users/new-user' }),
-      expect.objectContaining({ email: 'jane@example.com', role: 'user', moderated: false })
+      expect.objectContaining({ email: 'jane@example.com', userName: 'jane-walker', role: 'user', moderated: false })
     );
   });
 

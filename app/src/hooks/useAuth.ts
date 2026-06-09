@@ -4,6 +4,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { logError } from '../utils/logError';
+import { syncUserEmail } from '../services/accountService';
 
 export function useAuth() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -18,7 +19,16 @@ export function useAuth() {
           const token = await user.getIdTokenResult();
           const snap = await getDoc(doc(db, 'users', user.uid));
           const data = snap.exists() ? snap.data() : {};
-          setCurrentUser({ id: user.uid, name: data.name || '', email: user.email, moderated: data.moderated === true });
+          if (user.email && data.email && data.email !== user.email) {
+            syncUserEmail(user.uid, user.email);
+          }
+          setCurrentUser({
+            id: user.uid,
+            name: data.name || user.displayName || '',
+            userName: data.userName || '',
+            email: user.email || data.email || '',
+            moderated: data.moderated === true,
+          });
           setIsAdmin(token.claims.admin === true);
           setUserVotes(data.votes || {});
         } else {

@@ -19,7 +19,16 @@ vi.mock('firebase/firestore', async (orig) => ({
 }));
 vi.mock('firebase/auth', () => ({
   onAuthStateChanged: vi.fn(() => () => {}),
-  signOut: vi.fn(), signInWithEmailAndPassword: vi.fn(), createUserWithEmailAndPassword: vi.fn(),
+  signOut: vi.fn(),
+  signInWithEmailAndPassword: vi.fn(),
+  createUserWithEmailAndPassword: vi.fn(),
+  updateProfile: vi.fn(() => Promise.resolve()),
+  sendPasswordResetEmail: vi.fn(() => Promise.resolve()),
+  verifyBeforeUpdateEmail: vi.fn(() => Promise.resolve()),
+  reauthenticateWithCredential: vi.fn(() => Promise.resolve()),
+  updatePassword: vi.fn(() => Promise.resolve()),
+  deleteUser: vi.fn(() => Promise.resolve()),
+  EmailAuthProvider: { credential: vi.fn(() => ({})) },
 }));
 vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {} }));
 vi.mock('lucide-react', async () => {

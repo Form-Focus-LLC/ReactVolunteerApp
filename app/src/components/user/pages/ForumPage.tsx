@@ -21,7 +21,7 @@ export default function ForumPage() {
           <div className="border-b pb-4 mb-4">
             <h2 className="text-2xl font-bold text-gray-800 mb-2">{selectedPost.title}</h2>
             <div className="flex items-center gap-4 text-sm text-gray-500 flex-wrap">
-              <span className="flex items-center gap-1"><User size={14} />{selectedPost.author}</span>
+              <span className="flex items-center gap-1"><User size={14} />{selectedPost.author}{selectedPost.authorUserName ? ` @${selectedPost.authorUserName}` : ''}</span>
               <span>{selectedPost.date}</span>
               <VoteButtons postId={selectedPost.id} upvotes={selectedPost.upvotes} downvotes={selectedPost.downvotes} />
               {currentUser && currentUser.id !== selectedPost.authorId && <button onClick={() => flagPost(selectedPost.id)} className="text-xs text-gray-400 hover:text-red-500 flex items-center gap-1"><Flag size={12} />Flag</button>}
@@ -34,7 +34,7 @@ export default function ForumPage() {
               <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={18} /></div>
               <div className="flex-1 bg-gray-50 rounded-xl p-4">
                 <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2"><span className="font-medium text-gray-800">{r.author}</span><span className="text-xs text-gray-400">{r.date}</span></div>
+                  <div className="flex items-center gap-2"><span className="font-medium text-gray-800">{r.author}{r.authorUserName ? ` @${r.authorUserName}` : ''}</span><span className="text-xs text-gray-400">{r.date}</span></div>
                   <div className="flex items-center gap-2">
                     <VoteButtons postId={selectedPost.id} replyId={r.id} upvotes={r.upvotes} downvotes={r.downvotes} />
                     {currentUser && currentUser.id !== r.authorId && <button onClick={() => flagReply(selectedPost.id, r.id)} className="text-xs text-gray-400 hover:text-red-500"><Flag size={12} /></button>}
@@ -73,7 +73,7 @@ export default function ForumPage() {
               <div key={p.id} onClick={() => setSelectedPost(p)} className="p-4 border border-gray-100 rounded-xl hover:border-teal-200 hover:bg-teal-50/30 cursor-pointer">
                 <div className="flex justify-between items-start">
                   <div><h3 className="font-semibold text-gray-800 mb-1">{p.title}</h3>
-                    <div className="flex items-center gap-4 text-sm text-gray-500"><span className="flex items-center gap-1"><User size={14} />{p.author}</span><span>{(p.replies || []).length} replies</span></div>
+                    <div className="flex items-center gap-4 text-sm text-gray-500"><span className="flex items-center gap-1"><User size={14} />{p.author}{p.authorUserName ? ` @${p.authorUserName}` : ''}</span><span>{(p.replies || []).length} replies</span></div>
                   </div>
                   <VoteButtons postId={p.id} upvotes={p.upvotes} downvotes={p.downvotes} />
                 </div>

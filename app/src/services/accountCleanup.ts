@@ -1,37 +1,22 @@
 import {
-  collection, doc, deleteDoc, getDocs, query, where, updateDoc,
+  collection, doc, deleteDoc, getDocs, query, where,
 } from 'firebase/firestore';
 import { deleteObject, ref } from 'firebase/storage';
 import { db, storage } from '../firebase';
 import { logError } from '../utils/logError';
 import { CleanupPartialError } from './accountErrors';
+import { anonymizeForumPostsForUser } from './forumAnonymization';
 
 /**
  * Best-effort removal of a user's Firestore data and Storage files.
  * Continues through individual failures and reports them at the end.
  */
-export async function cleanupUserData(uid: string, email: string): Promise<void> {
+export async function cleanupUserData(uid: string, email: string, forumPosts?: any[]): Promise<void> {
   const failures: string[] = [];
 
   // 1. Anonymize the user's forum posts (preserves conversation context).
   try {
-    const postSnap = await getDocs(query(collection(db, 'forumPosts'), where('authorId', '==', uid)));
-    for (const d of postSnap.docs) {
-      const data = d.data();
-      const update: Record<string, any> = {
-        author: '[Deleted User]',
-        authorId: 'deleted',
-      };
-      // Also anonymize the user's replies within their own posts.
-      if (Array.isArray(data.replies)) {
-        update.replies = data.replies.map((r: any) =>
-          r.authorId === uid
-            ? { ...r, author: '[Deleted User]', authorId: 'deleted' }
-            : r
-        );
-      }
-      await updateDoc(d.ref, update);
-    }
+    await anonymizeForumPostsForUser(uid, forumPosts, { includeReplyOnlyPosts: !!forumPosts });
   } catch (err) {
     logError(err, 'cleanup-forumPosts', { uid });
     failures.push('forum posts');

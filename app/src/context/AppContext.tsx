@@ -1,7 +1,7 @@
 // context/AppContext.jsx
 import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile as updateAuthProfile } from 'firebase/auth';
 import { collection, doc, addDoc, deleteDoc, increment, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, updateMetadata, uploadBytes } from 'firebase/storage';
 import { auth, db, storage } from '../firebase';
@@ -15,6 +15,7 @@ import {
   sanitizePostForm,
   sanitizeRsvpForm,
   sanitizeText,
+  sanitizeUserName,
   sanitizeVolunteerForm,
 } from '../utils/sanitize';
 import { sanitizeGeoJSON } from '../utils/geojson';
@@ -27,8 +28,9 @@ import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { useUserData } from '../hooks/useUserData';
 import { approveUpload, rejectUpload, deleteUpload, togglePublished } from '../services/overlayApprovalService';
-import { requestPasswordReset } from '../services/accountService';
+import { requestPasswordReset, sanitizeAccountProfile } from '../services/accountService';
 import { cleanupUserData } from '../services/accountCleanup';
+import { anonymizeForumPostsForUser } from '../services/forumAnonymization';
 
 
 const AppContext = createContext<any>(null);
@@ -64,7 +66,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
   const [mailForm, setMailForm] = useState('');
-  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '', confirmPassword: '' });
+  const [authForm, setAuthForm] = useState({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
   const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '' });
   const [eventForm, setEventForm] = useState({
     title: '',
@@ -183,8 +185,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAuthError('');
 
     const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
+    const cleanUserName = sanitizeUserName(authForm.userName);
     const cleanEmail = sanitizeEmail(authForm.email);
     if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
+    if (!cleanUserName) { setAuthError('Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.'); return; }
     if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
     if (authForm.password.length < 6) { setAuthError('Password must be at least 6 characters.'); return; }
     if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
@@ -194,17 +198,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     try {
       const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password);
+      updateAuthProfile(user, { displayName: cleanName }).catch(err => logError(err, 'handleCreateAccount-authProfile', { uid: user.uid }));
       await setDoc(doc(db, 'users', user.uid), {
         name: cleanName,
+        userName: cleanUserName,
         email: cleanEmail,
         joinDate: serverTimestamp(),
         role: 'user',
         votes: {},
         moderated: false,
       });
-      setCurrentUser({ id: user.uid, name: cleanName, email: cleanEmail, moderated: false });
+      setCurrentUser({ id: user.uid, name: cleanName, userName: cleanUserName, email: cleanEmail, moderated: false });
       setShowAuthModal(false);
-      setAuthForm({ name: '', email: '', password: '', confirmPassword: '' });
+      setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
     } catch (err) {
       setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim());
       logError(err, 'handleCreateAccount', { email: cleanEmail });
@@ -218,7 +224,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       await signInWithEmailAndPassword(auth, authForm.email, authForm.password);
       setShowAuthModal(false);
-      setAuthForm({ name: '', email: '', password: '', confirmPassword: '' });
+      setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
     } catch (err) {
       setAuthError('Invalid email or password.');
       logError(err, 'handleSignIn');
@@ -537,6 +543,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const newReply = {
         id: Date.now().toString(),
         author: currentUser.name,
+        authorUserName: currentUser.userName || '',
         authorId: currentUser.id,
         text: cleanText,
         date: new Date().toLocaleDateString(),
@@ -574,6 +581,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       await addDoc(collection(db, 'forumPosts'), {
         author: currentUser.name,
+        authorUserName: currentUser.userName || '',
         authorId: currentUser.id,
         title: clean.title,
         content: clean.content,
@@ -887,12 +895,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const saveAdminUserProfile = async (profile) => {
+    if (!isAdmin || !profile) throw new Error('Admin access is required.');
+
+    const cleanName = enforceLimit(sanitizeText(profile.name), LIMITS.name);
+    const cleanEmail = sanitizeEmail(profile.email);
+    const cleanPhone = enforceLimit(sanitizeText(profile.phone || ''), LIMITS.phone);
+    if (!cleanName) throw new Error('Please enter a valid name.');
+    if (!cleanEmail) throw new Error('Please enter a valid email address.');
+
+    const saved = {
+      ...profile,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+    };
+
+    if (profile.uid) {
+      const cleanProfile = sanitizeAccountProfile({
+        name: cleanName,
+        userName: profile.userName || '',
+      });
+      await updateDoc(doc(db, 'users', profile.uid), {
+        ...cleanProfile,
+        email: cleanEmail,
+      });
+      saved.userName = cleanProfile.userName;
+    }
+
+    if (profile.volunteerId) {
+      await updateDoc(doc(db, 'volunteers', profile.volunteerId), {
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+      });
+    }
+
+    setAdminProfileUser(saved);
+    return saved;
+  };
+
+  const adminAnonymizeForumPosts = async (uid) => {
+    if (!isAdmin || !uid) throw new Error('Admin access is required.');
+    return anonymizeForumPostsForUser(uid, forumPosts, { includeReplyOnlyPosts: true });
+  };
+
   const openProfileForVolunteer = (v) => {
     const linked = allUsers.find(u => u.email?.toLowerCase() === v.email?.toLowerCase());
     setAdminProfileUser({
       volunteerId: v.id,
       uid: linked?.id || null,
       name: v.name,
+      userName: linked?.userName || '',
       email: v.email,
       phone: v.phone,
       moderated: !!linked?.moderated,
@@ -908,6 +962,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       volunteerId: linkedVol?.id || null,
       uid: u.id,
       name: u.name || linkedVol?.name || 'User',
+      userName: u.userName || '',
       email: u.email,
       phone: linkedVol?.phone || '',
       moderated: !!u.moderated,
@@ -925,7 +980,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const adminDeleteUserData = async (uid, email) => {
     try {
-      await cleanupUserData(uid, email);
+      await cleanupUserData(uid, email, forumPosts);
+      setAdminProfileUser(null);
     } catch (err) {
       logError(err, 'adminDeleteUserData', { uid });
       throw err;
@@ -935,6 +991,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value = {
     adminSendPasswordReset,
     adminDeleteUserData,
+    adminAnonymizeForumPosts,
+    saveAdminUserProfile,
     currentUser,
     setCurrentUser,
     isAdmin,

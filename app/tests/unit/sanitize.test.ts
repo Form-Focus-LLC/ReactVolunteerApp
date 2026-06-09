@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   sanitizeText, sanitizeMultiline, sanitizeEmail, enforceLimit,
-  detectMalicious, sanitizeMarkdown, sanitizeSiteContentForm, LIMITS,
+  detectMalicious, sanitizeMarkdown, sanitizeSiteContentForm, sanitizeUserName, LIMITS,
 } from '../../src/utils/sanitize';
 
 describe('enforceLimit', () => {
@@ -27,6 +27,17 @@ describe('sanitizeEmail', () => {
   });
   it.each([null, undefined, 123, {}, []])('coerces non-string %p to empty', (v) => {
     expect(sanitizeEmail(v)).toBe('');
+  });
+});
+
+describe('sanitizeUserName', () => {
+  it('normalizes profile user names', () => {
+    expect(sanitizeUserName(' Jane Walker! ')).toBe('jane-walker');
+    expect(sanitizeUserName('Trail_Crew.42')).toBe('trail_crew.42');
+  });
+
+  it.each(['ab', '!!!', '', '   '])('rejects %p', (bad) => {
+    expect(sanitizeUserName(bad)).toBe('');
   });
 });
 

@@ -1,28 +1,56 @@
 // components/modals/UserProfileModal.jsx
-import { useState } from 'react';
-import { X, User, Shield, Trash2 } from 'lucide-react';
-import { db } from '../../firebase';
-import { doc, updateDoc } from 'firebase/firestore';
+import { useEffect, useState } from 'react';
+import { Shield, Trash2, User, X } from 'lucide-react';
 import { logError } from '../../utils/logError';
 import { useApp } from '../../context/AppContext';
-const { adminSendPasswordReset, adminDeleteUserData } = useApp();
-const [resetSent, setResetSent] = useState(false);
-const [deleteStatus, setDeleteStatus] = useState('idle');
 
 export default function UserProfileModal() {
   const {
-    adminProfileUser, setAdminProfileUser, getAllUserComments, allUserDocs,
-    adminRsvps, events, setViewingDoc, toggleUserModeration, deletePost, deleteReply,
+    adminProfileUser,
+    setAdminProfileUser,
+    getAllUserComments,
+    allUserDocs,
+    adminRsvps,
+    events,
+    setViewingDoc,
+    toggleUserModeration,
+    deletePost,
+    deleteReply,
+    adminSendPasswordReset,
+    adminDeleteUserData,
+    adminAnonymizeForumPosts,
+    saveAdminUserProfile,
   } = useApp();
 
   const [u, setLocal] = useState(adminProfileUser);
-  // keep local edits in sync if a different user is opened
-  if (adminProfileUser && (!u || u.uid !== adminProfileUser.uid || u.volunteerId !== adminProfileUser.volunteerId)) {
+  const [saveStatus, setSaveStatus] = useState('idle');
+  const [saveError, setSaveError] = useState('');
+  const [resetStatus, setResetStatus] = useState('idle');
+  const [anonymizeStatus, setAnonymizeStatus] = useState('idle');
+  const [anonymizeMessage, setAnonymizeMessage] = useState('');
+  const [deleteStatus, setDeleteStatus] = useState('idle');
+  const [deleteError, setDeleteError] = useState('');
+
+  useEffect(() => {
     setLocal(adminProfileUser);
-  }
+    setSaveStatus('idle');
+    setSaveError('');
+    setResetStatus('idle');
+    setAnonymizeStatus('idle');
+    setAnonymizeMessage('');
+    setDeleteStatus('idle');
+    setDeleteError('');
+  }, [adminProfileUser?.uid, adminProfileUser?.volunteerId]);
+
   if (!u) return null;
 
-  const update = (patch) => { const next = { ...u, ...patch }; setLocal(next); setAdminProfileUser(next); };
+  const update = (patch) => {
+    const next = { ...u, ...patch };
+    setLocal(next);
+    setAdminProfileUser(next);
+    setSaveStatus('idle');
+    setSaveError('');
+  };
 
   const userComments = u.uid ? getAllUserComments(u.uid) : [];
   const userOwnedDocs = allUserDocs.filter(
@@ -32,24 +60,75 @@ export default function UserProfileModal() {
     r => (u.uid && r.userId === u.uid) || r.email?.toLowerCase() === u.email?.toLowerCase()
   );
 
-  const saveVolunteer = async () => {
-    if (!u.volunteerId) return;
+  const saveProfile = async () => {
+    setSaveStatus('saving');
+    setSaveError('');
     try {
-      await updateDoc(doc(db, 'volunteers', u.volunteerId), { name: u.name, email: u.email, phone: u.phone || '' });
-    } catch (err) { logError(err, 'saveVolunteer', { id: u.volunteerId }); }
+      const saved = await saveAdminUserProfile(u);
+      setLocal(saved);
+      setSaveStatus('saved');
+    } catch (err) {
+      setSaveStatus('error');
+      setSaveError(err instanceof Error ? err.message : 'Could not save profile.');
+      logError(err, 'UserProfileModal-saveProfile', { uid: u.uid, volunteerId: u.volunteerId });
+    }
+  };
+
+  const sendPasswordReset = async () => {
+    setResetStatus('sending');
+    try {
+      await adminSendPasswordReset(u.email);
+      setResetStatus('sent');
+    } catch (err) {
+      setResetStatus('error');
+      logError(err, 'UserProfileModal-passwordReset', { uid: u.uid });
+    }
+  };
+
+  const anonymizeForumActivity = async () => {
+    if (!u.uid) return;
+    setAnonymizeStatus('running');
+    setAnonymizeMessage('');
+    try {
+      const changed = await adminAnonymizeForumPosts(u.uid);
+      setAnonymizeStatus('done');
+      setAnonymizeMessage(`Anonymized ${changed} forum thread${changed === 1 ? '' : 's'}.`);
+    } catch (err) {
+      setAnonymizeStatus('error');
+      setAnonymizeMessage('Could not anonymize forum activity.');
+      logError(err, 'UserProfileModal-anonymizeForum', { uid: u.uid });
+    }
+  };
+
+  const deleteUserData = async () => {
+    if (!u.uid) return;
+    if (!window.confirm(`Delete profile data for ${u.email}? The Firebase Auth account must still be removed with admin tools.`)) return;
+
+    setDeleteStatus('deleting');
+    setDeleteError('');
+    try {
+      await adminDeleteUserData(u.uid, u.email);
+    } catch (err) {
+      setDeleteStatus('error');
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete user data.');
+      logError(err, 'UserProfileModal-deleteUserData', { uid: u.uid });
+    }
   };
 
   return (
     <div className="fixed inset-0 bg-black/50 z-[3000] flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-auto shadow-2xl">
         <div className="px-6 py-4 border-b flex items-center justify-between sticky top-0 bg-white z-10">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-12 h-12 rounded-full bg-teal-100 flex items-center justify-center text-teal-600">
               <User size={22} />
             </div>
-            <div>
-              <h2 className="text-xl font-bold text-gray-800">{u.name}</h2>
-              <p className="text-gray-500 text-sm">{u.email}</p>
+            <div className="min-w-0">
+              <h2 className="text-xl font-bold text-gray-800 truncate">{u.name || 'User'}</h2>
+              <p className="text-gray-500 text-sm truncate">
+                {u.email}
+                {u.userName && <span className="ml-2">@{u.userName}</span>}
+              </p>
               {u.moderated && (
                 <span className="inline-flex items-center gap-1 text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full mt-1">
                   <Shield size={10} /> Moderated
@@ -63,23 +142,29 @@ export default function UserProfileModal() {
         </div>
 
         <div className="p-6 space-y-6">
-          {u.volunteerId && (
-            <section>
-              <h3 className="font-semibold text-gray-800 mb-3">Volunteer Record</h3>
-              <div className="grid grid-cols-3 gap-3">
-                <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Name"
-                  value={u.name || ''} onChange={e => update({ name: e.target.value })} />
-                <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Email"
-                  value={u.email || ''} onChange={e => update({ email: e.target.value })} />
-                <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Phone"
-                  value={u.phone || ''} onChange={e => update({ phone: e.target.value })} />
-              </div>
-              <button onClick={saveVolunteer}
-                className="mt-3 px-4 py-2 bg-teal-500 text-white rounded-lg text-sm hover:bg-teal-600">
-                Save
+          <section>
+            <h3 className="font-semibold text-gray-800 mb-3">Profile Record</h3>
+            <div className="grid md:grid-cols-4 gap-3">
+              <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Name"
+                value={u.name || ''} onChange={e => update({ name: e.target.value })} />
+              {u.uid && (
+                <input className="border rounded-lg px-3 py-2 text-sm" placeholder="User name"
+                  value={u.userName || ''} onChange={e => update({ userName: e.target.value })} />
+              )}
+              <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Email"
+                value={u.email || ''} onChange={e => update({ email: e.target.value })} />
+              <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Phone"
+                value={u.phone || ''} onChange={e => update({ phone: e.target.value })} />
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button onClick={saveProfile} disabled={saveStatus === 'saving'}
+                className="px-4 py-2 bg-teal-500 text-white rounded-lg text-sm hover:bg-teal-600 disabled:opacity-50">
+                {saveStatus === 'saving' ? 'Saving...' : 'Save Profile'}
               </button>
-            </section>
-          )}
+              {saveStatus === 'saved' && <span className="text-sm text-emerald-600">Saved.</span>}
+              {saveError && <span className="text-sm text-red-500">{saveError}</span>}
+            </div>
+          </section>
 
           {u.uid ? (
             <section className={`rounded-xl p-4 ${u.moderated ? 'bg-orange-50' : 'bg-emerald-50'}`}>
@@ -101,9 +186,31 @@ export default function UserProfileModal() {
             </section>
           ) : (
             <section className="bg-gray-50 rounded-xl p-4 text-sm text-gray-500">
-              No linked account — this volunteer signed up via the public form
-              but has not created a login. Forum moderation only applies to
-              logged-in users.
+              No linked account. This volunteer signed up through the public form, so forum moderation and password actions do not apply.
+            </section>
+          )}
+
+          {u.uid && (
+            <section>
+              <h3 className="font-semibold text-gray-800 mb-3">Account Actions</h3>
+              <div className="flex flex-wrap gap-3">
+                <button onClick={sendPasswordReset} disabled={resetStatus === 'sending'}
+                  className="px-4 py-2 border border-teal-200 text-teal-700 rounded-lg text-sm hover:bg-teal-50 disabled:opacity-50">
+                  {resetStatus === 'sending' ? 'Sending...' : 'Send Password Reset'}
+                </button>
+                <button onClick={anonymizeForumActivity} disabled={anonymizeStatus === 'running'}
+                  className="px-4 py-2 border border-orange-200 text-orange-700 rounded-lg text-sm hover:bg-orange-50 disabled:opacity-50">
+                  {anonymizeStatus === 'running' ? 'Anonymizing...' : 'Anonymize Forum Activity'}
+                </button>
+                <button onClick={deleteUserData} disabled={deleteStatus === 'deleting'}
+                  className="px-4 py-2 border border-red-200 text-red-700 rounded-lg text-sm hover:bg-red-50 disabled:opacity-50">
+                  {deleteStatus === 'deleting' ? 'Deleting...' : 'Delete User Data'}
+                </button>
+              </div>
+              {resetStatus === 'sent' && <p className="text-sm text-emerald-600 mt-2">Password reset email sent.</p>}
+              {resetStatus === 'error' && <p className="text-sm text-red-500 mt-2">Could not send password reset.</p>}
+              {anonymizeMessage && <p className={`text-sm mt-2 ${anonymizeStatus === 'error' ? 'text-red-500' : 'text-emerald-600'}`}>{anonymizeMessage}</p>}
+              {deleteError && <p className="text-sm text-red-500 mt-2">{deleteError}</p>}
             </section>
           )}
 
@@ -152,7 +259,7 @@ export default function UserProfileModal() {
                   return (
                     <li key={r.id} className="border rounded-lg p-2">
                       <span className="font-medium">{evt?.title || 'Event'}</span>
-                      <span className="text-gray-500"> • {evt?.date}</span>
+                      <span className="text-gray-500"> - {evt?.date}</span>
                       {r.comments && <p className="text-xs text-gray-500 mt-1">"{r.comments}"</p>}
                     </li>
                   );
@@ -189,4 +296,3 @@ export default function UserProfileModal() {
     </div>
   );
 }
-
