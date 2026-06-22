@@ -1,0 +1,73 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.keys().hasAny(['admin'])
+        && request.auth.token.admin == true;
+    }
+    function isOwner(userId) { return signedIn() && request.auth.uid == userId; }
+    function isAllowedDocumentType() {
+      return request.resource.contentType.matches('application/pdf|image/jpeg|image/png');
+    }
+    function isAllowedDocumentSize() {
+      return request.resource.size < 10 * 1024 * 1024;
+    }
+    function isAllowedProfileImageType() {
+      return request.resource.contentType.matches('image/jpeg|image/png');
+    }
+    function isAllowedProfileImageSize() {
+      return request.resource.size < 5 * 1024 * 1024;
+    }
+    function isProfileImage(fileName) {
+      return fileName.matches('profile_[A-Za-z0-9_.-]+');
+    }
+    function isStoredProfileImage(fileName) {
+      return isProfileImage(fileName)
+        && resource.contentType.matches('image/jpeg|image/png');
+    }
+
+    match /documents/{userId}/{fileName} {
+
+      // Read allowed if:
+      //  (a) the file is explicitly marked published, OR
+      //  (b) the requester owns it, OR
+      //  (c) the requester is an admin.
+      allow read: if resource.metadata.published == 'true'
+                  || isOwner(userId)
+                  || isAdmin();
+
+      allow create: if isOwner(userId)
+                    && isAllowedDocumentSize()
+                    && isAllowedDocumentType()
+                    && (
+                      (isAdmin() && request.resource.metadata.published in ['true', 'false'])
+                      || (!isAdmin() && request.resource.metadata.published == 'false')
+                    );
+
+      allow update: if isAdmin()
+                    && isAllowedDocumentSize()
+                    && isAllowedDocumentType()
+                    && request.resource.metadata.published in ['true', 'false'];
+
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /backgrounds/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin()
+                   && request.resource.size < 10 * 1024 * 1024
+                   && request.resource.contentType.matches('image/jpeg|image/png|image/webp');
+    }
+
+    match /siteContent/{fileName} {
+      allow read: if isStoredProfileImage(fileName);
+      allow create, update: if isAdmin()
+                            && isProfileImage(fileName)
+                            && isAllowedProfileImageSize()
+                            && isAllowedProfileImageType();
+      allow delete: if isAdmin() && isProfileImage(fileName);
+    }
+  }
+}

@@ -1,0 +1,262 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin()  {
+      return signedIn()
+        && request.auth.token.keys().hasAny(['admin'])
+        && request.auth.token.admin == true;
+    }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function isStringInRange(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+    function isOptionalUid(value) {
+      return value == null || isStringInRange(value, 1, 128);
+    }
+
+    function isValidEmail(value) {
+      return isStringInRange(value, 3, 254)
+        && value.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidPublicVolunteerCreate() {
+      return request.resource.data.keys().hasOnly(['name', 'email', 'phone', 'joinDate'])
+        && request.resource.data.keys().hasAll(['name', 'email', 'phone', 'joinDate'])
+        && isStringInRange(request.resource.data.name, 1, 80)
+        && isValidEmail(request.resource.data.email)
+        && isStringInRange(request.resource.data.phone, 0, 20)
+        && request.resource.data.joinDate is timestamp;
+    }
+
+    function isValidPublicMailingListCreate() {
+      return request.resource.data.keys().hasOnly(['email', 'addedAt'])
+        && request.resource.data.keys().hasAll(['email', 'addedAt'])
+        && isValidEmail(request.resource.data.email)
+        && request.resource.data.addedAt is timestamp;
+    }
+
+    function isValidPublicErrorLogCreate() {
+      return request.resource.data.keys().hasOnly(['context', 'message', 'stack', 'url', 'userAgent', 'uid', 'extra', 'createdAt'])
+        && request.resource.data.keys().hasAll(['context', 'message', 'stack', 'url', 'userAgent', 'uid', 'extra', 'createdAt'])
+        && isStringInRange(request.resource.data.context, 1, 100)
+        && isStringInRange(request.resource.data.message, 1, 1000)
+        && isStringInRange(request.resource.data.stack, 0, 4000)
+        && isStringInRange(request.resource.data.url, 0, 1000)
+        && isStringInRange(request.resource.data.userAgent, 0, 500)
+        && isOptionalUid(request.resource.data.uid)
+        && request.resource.data.extra is map
+        && request.resource.data.extra.keys().size() <= 20
+        && request.resource.data.createdAt is timestamp;
+    }
+
+    function isOneStepCountChange(field) {
+      return request.resource.data.get(field, 0) is int
+        && request.resource.data.get(field, 0) >= 0
+        && resource.data.get(field, 0) is int
+        && (
+          request.resource.data.get(field, 0) == resource.data.get(field, 0)
+          || request.resource.data.get(field, 0) == resource.data.get(field, 0) + 1
+          || request.resource.data.get(field, 0) == resource.data.get(field, 0) - 1
+        );
+    }
+
+    function isTopLevelVoteUpdate() {
+      return changedKeys().hasOnly(['upvotes', 'downvotes'])
+        && isOneStepCountChange('upvotes')
+        && isOneStepCountChange('downvotes');
+    }
+
+    function isTopLevelFlagUpdate() {
+      return changedKeys().hasOnly(['flagged'])
+        && resource.data.flagged != true
+        && request.resource.data.flagged == true;
+    }
+
+    function isValidNewReply(reply) {
+      return reply.keys().hasOnly(['id', 'author', 'authorUserName', 'authorId', 'text', 'date', 'flagged', 'upvotes', 'downvotes'])
+        && reply.id is string
+        && reply.author is string
+        && reply.authorUserName is string
+        && reply.authorId == request.auth.uid
+        && reply.text is string
+        && reply.text.size() > 0
+        && reply.text.size() <= 500
+        && reply.date is string
+        && reply.flagged == false
+        && reply.upvotes == 0
+        && reply.downvotes == 0;
+    }
+
+    function isAppendOwnReplyUpdate() {
+      return changedKeys().hasOnly(['replies'])
+        && resource.data.replies is list
+        && request.resource.data.replies is list
+        && request.resource.data.replies.size() == resource.data.replies.size() + 1
+        && request.resource.data.replies.hasAll(resource.data.replies)
+        && isValidNewReply(request.resource.data.replies[request.resource.data.replies.size() - 1]);
+    }
+
+    function isAuthorSelfAnonymize() {
+      return resource.data.authorId == request.auth.uid
+        && changedKeys().hasOnly(['author', 'authorId', 'authorUserName', 'replies'])
+        && request.resource.data.author == '[Deleted User]'
+        && request.resource.data.authorId == 'deleted'
+        && request.resource.data.authorUserName == 'deleted-user';
+    }
+
+     match /users/{uid} {
+      allow read:   if isOwner(uid) || isAdmin();
+
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['name', 'userName', 'email', 'joinDate', 'role', 'votes', 'moderated'])
+        && request.resource.data.userName is string
+        && request.resource.data.userName.size() >= 3
+        && request.resource.data.userName.size() <= 30
+        && request.resource.data.role == 'user'
+        && request.resource.data.moderated == false;
+
+      // Admins can update anything.
+      // Users can update their own votes, name, or email.
+      allow update: if isAdmin()
+        || (isOwner(uid) && changedKeys().hasOnly(['votes']))
+        || (isOwner(uid) && changedKeys().hasOnly(['email'])
+            && request.resource.data.email is string
+            && request.resource.data.email.size() > 0
+            && request.resource.data.email.size() <= 254)
+        || (isOwner(uid) && changedKeys().hasOnly(['name', 'userName'])
+            && request.resource.data.name is string
+            && request.resource.data.name.size() > 0
+            && request.resource.data.name.size() <= 100
+            && request.resource.data.userName is string
+            && request.resource.data.userName.size() >= 3
+            && request.resource.data.userName.size() <= 30);
+
+      // Admins or the user themselves can delete the profile.
+      allow delete: if isAdmin() || isOwner(uid);
+    }
+
+    match /events/{id} {
+      allow read:  if true;
+      allow write: if isAdmin();
+    }
+
+    match /volunteers/{id} {
+      allow read:          if isAdmin();
+      allow create:        if isValidPublicVolunteerCreate();
+      allow update, delete: if isAdmin();
+    }
+
+    match /mailingList/{id} {
+      allow read:   if isAdmin();
+      allow create: if isValidPublicMailingListCreate();
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /siteContent/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    
+    match /rsvps/{id} {
+      allow read:   if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+    }
+
+    match /documents/{id} {
+        // public can read only published docs; owners/admins read their own/all
+        allow read: if resource.data.published == true
+                    || isAdmin()
+                    || (signedIn() && resource.data.userId == request.auth.uid);
+
+        // admins can create anything; users can only self-upload as pending+unpublished
+        allow create: if isAdmin() ||
+            (signedIn()
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.status == 'pending'
+            && request.resource.data.published == false);
+
+        allow update: if isAdmin();                 // approve/reject/publish
+        allow delete: if isAdmin() ||
+            (signedIn() && resource.data.userId == request.auth.uid);
+    }
+
+    match /forumPosts/{id} {
+      allow read: if true;
+
+      allow create: if signedIn()
+        && request.resource.data.authorId == request.auth.uid
+        && (
+          request.resource.data.status == 'pending'
+          || (request.resource.data.status == 'approved'
+              && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('moderated', false) != true)
+        );
+
+      allow update: if isAdmin()
+        || (signedIn() && (
+          isTopLevelVoteUpdate()
+          || isTopLevelFlagUpdate()
+          || isAppendOwnReplyUpdate()
+          || isAuthorSelfAnonymize()
+        ));
+      allow delete: if isAdmin();
+    }
+
+    match /overlays/{id} {
+        allow read:  if true;        // public — users see map overlays
+        allow write: if isAdmin();   // only admins import/delete
+    }
+
+    match /errorLogs/{id} {
+      allow create: if isValidPublicErrorLogCreate();
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /overlayUploads/{id} {
+      // Only admins can read, create, update, or delete upload documents.
+      allow read:   if isAdmin();
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+  }
+}
+
+//match /users/{uid} {
+//      allow read:   if isOwner(uid) || isAdmin();
+//      // user can create only their own doc, role must be 'user'
+//      allow create: if isOwner(uid)
+//        && request.resource.data.keys().hasOnly(['name', 'email', 'joinDate', 'role', 'votes', 'moderated'])
+//        && request.resource.data.role == 'user'
+//        && request.resource.data.moderated == false;
+//      // Users only maintain their local vote ledger; admins manage moderation.
+//      allow update: if isAdmin() ||
+//       (isOwner(uid) && changedKeys().hasOnly(['votes']));
+//      allow delete: if isAdmin();
+//    }
+
+// match /forumPosts/{id} {
+//      allow read: if true;
+//
+//      allow create: if signedIn()
+//        && request.resource.data.authorId == request.auth.uid
+//        && (
+//          // Anyone can submit as pending
+//          request.resource.data.status == 'pending'
+//          // Only non-moderated users may submit pre-approved
+//          || (request.resource.data.status == 'approved'
+//              && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('moderated', false) != true)
+//        );
+
+//      allow update: if isAdmin()
+//        || (signedIn() && (
+//          isTopLevelVoteUpdate()
+//          || isTopLevelFlagUpdate()
+//          || isAppendOwnReplyUpdate()
+//        ));
+//      allow delete: if isAdmin();
+//    }

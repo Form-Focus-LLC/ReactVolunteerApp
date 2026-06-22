@@ -19,6 +19,83 @@ const user  = () => env.authenticatedContext('user1').firestore();
 const other = () => env.authenticatedContext('user2').firestore();
 const anon  = () => env.unauthenticatedContext().firestore();
 
+describe('public create endpoints', () => {
+  it('allows a bounded anonymous volunteer signup', async () => {
+    await assertSucceeds(anon().doc('volunteers/v1').set({
+      name: 'Jane Walker',
+      email: 'jane@example.com',
+      phone: '555-0100',
+      joinDate: new Date(),
+    }));
+  });
+
+  it('rejects volunteer signups with unexpected fields or invalid lengths', async () => {
+    await assertFails(anon().doc('volunteers/v2').set({
+      name: 'Jane Walker',
+      email: 'jane@example.com',
+      phone: '555-0100',
+      joinDate: new Date(),
+      role: 'admin',
+    }));
+    await assertFails(anon().doc('volunteers/v3').set({
+      name: 'a'.repeat(81),
+      email: 'jane@example.com',
+      phone: '555-0100',
+      joinDate: new Date(),
+    }));
+  });
+
+  it('allows only a bounded email and timestamp for mailing list signup', async () => {
+    await assertSucceeds(anon().doc('mailingList/m1').set({
+      email: 'trail@example.com',
+      addedAt: new Date(),
+    }));
+    await assertFails(anon().doc('mailingList/m2').set({
+      email: 'not-an-email',
+      addedAt: new Date(),
+    }));
+    await assertFails(anon().doc('mailingList/m3').set({
+      email: 'trail@example.com',
+      addedAt: new Date(),
+      source: 'form',
+    }));
+  });
+
+  it('allows bounded client error logs but rejects arbitrary payloads', async () => {
+    await assertSucceeds(anon().doc('errorLogs/e1').set({
+      context: 'DocumentViewer-load',
+      message: 'Could not load this document.',
+      stack: '',
+      url: 'https://example.com/documents',
+      userAgent: 'Vitest',
+      uid: null,
+      extra: { docId: 'doc-1' },
+      createdAt: new Date(),
+    }));
+    await assertFails(anon().doc('errorLogs/e2').set({
+      context: 'DocumentViewer-load',
+      message: 'x'.repeat(1001),
+      stack: '',
+      url: 'https://example.com/documents',
+      userAgent: 'Vitest',
+      uid: null,
+      extra: {},
+      createdAt: new Date(),
+    }));
+    await assertFails(anon().doc('errorLogs/e3').set({
+      context: 'DocumentViewer-load',
+      message: 'Could not load this document.',
+      stack: '',
+      url: 'https://example.com/documents',
+      userAgent: 'Vitest',
+      uid: null,
+      extra: {},
+      createdAt: new Date(),
+      arbitrary: true,
+    }));
+  });
+});
+
 describe('siteContent/main', () => {
   it('is world-readable', async () => {
     await assertSucceeds(anon().doc('siteContent/main').get());
