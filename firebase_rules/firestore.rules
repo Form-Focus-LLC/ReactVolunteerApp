@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function isAdmin() {
+    function isAdmin()  {
       return signedIn()
         && request.auth.token.keys().hasAny(['admin'])
         && request.auth.token.admin == true;
@@ -106,8 +106,8 @@ service cloud.firestore {
         && request.resource.data.authorUserName == 'deleted-user';
     }
 
-    match /users/{uid} {
-      allow read: if isOwner(uid) || isAdmin();
+     match /users/{uid} {
+      allow read:   if isOwner(uid) || isAdmin();
 
       allow create: if isOwner(uid)
         && request.resource.data.keys().hasOnly(['name', 'userName', 'email', 'joinDate', 'role', 'votes', 'moderated'])
@@ -117,6 +117,8 @@ service cloud.firestore {
         && request.resource.data.role == 'user'
         && request.resource.data.moderated == false;
 
+      // Admins can update anything.
+      // Users can update their own votes, name, or email.
       allow update: if isAdmin()
         || (isOwner(uid) && changedKeys().hasOnly(['votes']))
         || (isOwner(uid) && changedKeys().hasOnly(['email'])
@@ -131,22 +133,23 @@ service cloud.firestore {
             && request.resource.data.userName.size() >= 3
             && request.resource.data.userName.size() <= 30);
 
+      // Admins or the user themselves can delete the profile.
       allow delete: if isAdmin() || isOwner(uid);
     }
 
     match /events/{id} {
-      allow read: if true;
+      allow read:  if true;
       allow write: if isAdmin();
     }
 
     match /volunteers/{id} {
-      allow read: if isAdmin();
-      allow create: if isValidPublicVolunteerCreate();
+      allow read:          if isAdmin();
+      allow create:        if isValidPublicVolunteerCreate();
       allow update, delete: if isAdmin();
     }
 
     match /mailingList/{id} {
-      allow read: if isAdmin();
+      allow read:   if isAdmin();
       allow create: if isValidPublicMailingListCreate();
       allow update: if false;
       allow delete: if isAdmin();
@@ -156,28 +159,30 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
-
+    
     match /rsvps/{id} {
-      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow read:   if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
       allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
       allow update: if false;
       allow delete: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
     }
 
     match /documents/{id} {
-      allow read: if resource.data.published == true
-        || isAdmin()
-        || (signedIn() && resource.data.userId == request.auth.uid);
+        // public can read only published docs; owners/admins read their own/all
+        allow read: if resource.data.published == true
+                    || isAdmin()
+                    || (signedIn() && resource.data.userId == request.auth.uid);
 
-      allow create: if isAdmin()
-        || (signedIn()
-          && request.resource.data.userId == request.auth.uid
-          && request.resource.data.status == 'pending'
-          && request.resource.data.published == false);
+        // admins can create anything; users can only self-upload as pending+unpublished
+        allow create: if isAdmin() ||
+            (signedIn()
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.status == 'pending'
+            && request.resource.data.published == false);
 
-      allow update: if isAdmin();
-      allow delete: if isAdmin()
-        || (signedIn() && resource.data.userId == request.auth.uid);
+        allow update: if isAdmin();                 // approve/reject/publish
+        allow delete: if isAdmin() ||
+            (signedIn() && resource.data.userId == request.auth.uid);
     }
 
     match /forumPosts/{id} {
@@ -202,8 +207,8 @@ service cloud.firestore {
     }
 
     match /overlays/{id} {
-      allow read: if true;
-      allow write: if isAdmin();
+        allow read:  if true;        // public — users see map overlays
+        allow write: if isAdmin();   // only admins import/delete
     }
 
     match /errorLogs/{id} {
@@ -212,10 +217,46 @@ service cloud.firestore {
     }
 
     match /overlayUploads/{id} {
-      allow read: if isAdmin();
+      // Only admins can read, create, update, or delete upload documents.
+      allow read:   if isAdmin();
       allow create: if isAdmin();
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
   }
 }
+
+//match /users/{uid} {
+//      allow read:   if isOwner(uid) || isAdmin();
+//      // user can create only their own doc, role must be 'user'
+//      allow create: if isOwner(uid)
+//        && request.resource.data.keys().hasOnly(['name', 'email', 'joinDate', 'role', 'votes', 'moderated'])
+//        && request.resource.data.role == 'user'
+//        && request.resource.data.moderated == false;
+//      // Users only maintain their local vote ledger; admins manage moderation.
+//      allow update: if isAdmin() ||
+//       (isOwner(uid) && changedKeys().hasOnly(['votes']));
+//      allow delete: if isAdmin();
+//    }
+
+// match /forumPosts/{id} {
+//      allow read: if true;
+//
+//      allow create: if signedIn()
+//        && request.resource.data.authorId == request.auth.uid
+//        && (
+//          // Anyone can submit as pending
+//          request.resource.data.status == 'pending'
+//          // Only non-moderated users may submit pre-approved
+//          || (request.resource.data.status == 'approved'
+//              && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('moderated', false) != true)
+//        );
+
+//      allow update: if isAdmin()
+//        || (signedIn() && (
+//          isTopLevelVoteUpdate()
+//          || isTopLevelFlagUpdate()
+//          || isAppendOwnReplyUpdate()
+//        ));
+//      allow delete: if isAdmin();
+//    }

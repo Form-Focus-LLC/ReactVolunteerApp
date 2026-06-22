@@ -1,9 +1,9 @@
 firebase_rules/*
-!firebase_rules/
 !firebase_rules/firestore.rules
 !firebase_rules/storage.rules
 /firestore_v0.rules
 /storage.rules
+/firestore.indexes.json
 node_modules/
 
 # Admin tooling - never commit (contains service account key)
