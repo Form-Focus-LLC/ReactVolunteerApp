@@ -108,6 +108,7 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await page.getByRole('dialog', { name: /sign in/i }).getByRole('button', { name: /sign up/i }).click();
   const signupDialog = page.getByRole('dialog', { name: /create account/i });
   await signupDialog.getByPlaceholder('Full Name').fill('E2E Tester');
+  await signupDialog.getByPlaceholder('User Name').fill(`e2e-tester-${suffix}`);
   await signupDialog.getByPlaceholder('Email').fill(`e2e_${suffix}@example.test`);
   await signupDialog.getByPlaceholder('Password', { exact: true }).fill('secret123');
   await signupDialog.getByPlaceholder('Confirm Password').fill('secret123');

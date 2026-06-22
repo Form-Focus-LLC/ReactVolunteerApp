@@ -6,6 +6,6 @@ firebase_rules/*
 /firestore.indexes.json
 node_modules/
 
-# Admin tooling — never commit (contains service account key)
+# Admin tooling - never commit (contains service account key)
 admin-tools/
 app/setAdmin.js
