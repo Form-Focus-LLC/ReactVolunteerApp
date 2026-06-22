@@ -15,7 +15,13 @@ export default defineConfig({
     env: {
       ...process.env,
       VITE_USE_FIREBASE_EMULATORS: 'true',
+      VITE_FIREBASE_API_KEY: 'demo-api-key',
+      VITE_FIREBASE_AUTH_DOMAIN: 'demo-watershed.firebaseapp.com',
       VITE_FIREBASE_PROJECT_ID: 'demo-watershed',
+      VITE_FIREBASE_STORAGE_BUCKET: 'demo-watershed.appspot.com',
+      VITE_FIREBASE_MESSAGING_SENDER_ID: '000000000000',
+      VITE_FIREBASE_APP_ID: '1:000000000000:web:0000000000000000000000',
+      VITE_FIREBASE_MEASUREMENT_ID: 'G-0000000000',
       VITE_RECAPTCHA_SITE_KEY: 'unused-in-emulator',
       XDG_CONFIG_HOME: firebaseConfigHome,
       APPDATA: firebaseConfigHome,

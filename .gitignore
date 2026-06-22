@@ -1,8 +1,11 @@
-firebase_rules/
-firestore_v0.rules
-storage.rules
-firestore.indexes.json
+firebase_rules/*
+!firebase_rules/
+!firebase_rules/firestore.rules
+!firebase_rules/storage.rules
+/firestore_v0.rules
+/storage.rules
+node_modules/
 
-# Admin tooling — never commit (contains service account key)
+# Admin tooling - never commit (contains service account key)
 admin-tools/
 app/setAdmin.js

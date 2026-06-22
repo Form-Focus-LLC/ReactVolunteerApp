@@ -17,6 +17,16 @@ export default defineConfig({
     setupFiles: './tests/setup.ts',
     // Security-rules tests talk to the emulator, run them via test:rules instead.
     exclude: ['tests/rules/**', 'tests/e2e/**', 'node_modules/**'],
-    coverage: { provider: 'v8', reporter: ['text', 'html'], include: ['src/utils/**', 'src/context/**'] },
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html'],
+      include: [
+        'src/utils/**',
+        'src/context/**',
+        'src/components/user/pages/HomePage.tsx',
+        'src/components/OverlayPanel.tsx',
+        'src/components/shared/Markdown.tsx',
+      ],
+    },
   },
 });
