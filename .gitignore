@@ -14,3 +14,4 @@ lib/
 !functions/src/lib/
 !functions/src/lib/**
 src/generatedConfig.ts
+.env.development.local
