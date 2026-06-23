@@ -11,4 +11,6 @@ admin-tools/
 app/setAdmin.js
 
 lib/
+!functions/src/lib/
+!functions/src/lib/**
 src/generatedConfig.ts
