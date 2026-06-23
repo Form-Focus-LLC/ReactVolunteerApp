@@ -32,6 +32,11 @@ import { requestPasswordReset, sanitizeAccountProfile } from '../services/accoun
 import { cleanupUserData } from '../services/accountCleanup';
 import { anonymizeForumPostsForUser } from '../services/forumAnonymization';
 
+import {
+  createAccountFn, deleteOwnAccountDataFn, submitVolunteerSignupFn, subscribeMailingListFn,
+  submitRsvpFn, cancelRsvpFn, submitForumPostFn, submitReplyFn, castVoteFn, flagContentFn,
+  callableErrorMessage,
+} from '../lib/callables';
 
 const AppContext = createContext<any>(null);
 // eslint-disable-next-line react-refresh/only-export-components
@@ -131,6 +136,153 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setHiddenGroupIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   };
 
+  const handleCreateAccount = async (e) => {
+  e.preventDefault();
+  setAuthError('');
+  const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
+  const cleanUserName = sanitizeUserName(authForm.userName);
+  const cleanEmail = sanitizeEmail(authForm.email);
+  if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
+  if (!cleanUserName) { setAuthError('Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.'); return; }
+  if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
+  if (authForm.password.length < 6) { setAuthError('Password must be at least 6 characters.'); return; }
+  if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
+  const { blocked, reason } = detectMalicious(cleanName);
+  if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
+  try {
+    await createAccountFn({ name: cleanName, userName: cleanUserName, email: cleanEmail, password: authForm.password });
+    await signInWithEmailAndPassword(auth, cleanEmail, authForm.password); // auth listener populates currentUser
+    setShowAuthModal(false);
+    setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
+  } catch (err) {
+    setAuthError(callableErrorMessage(err, 'Could not create account.'));
+    logError(err, 'handleCreateAccount', { email: cleanEmail });
+  }
+};
+
+const handleSignup = async (e) => {
+  e.preventDefault();
+  setSignupError('');
+  const clean = sanitizeVolunteerForm(form);
+  if (!clean.name) { setSignupError('Please enter a valid name.'); return; }
+  if (!clean.email) { setSignupError('Please enter a valid email address.'); return; }
+  const nameCheck = detectMalicious(clean.name);
+  if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
+  try {
+    await submitVolunteerSignupFn(clean);
+    setForm({ name: '', email: '', phone: '' });
+    setSubmitted(true);
+    setTimeout(() => setSubmitted(false), 3000);
+  } catch (err) {
+    setSignupError(callableErrorMessage(err, 'Something went wrong. Please try again.'));
+    logError(err, 'handleSignup');
+  }
+};
+
+const handleMailingList = async (e) => {
+  e.preventDefault();
+  setMailError('');
+  const cleanEmail = sanitizeEmail(mailForm);
+  if (!cleanEmail) { setMailError('Please enter a valid email address.'); return; }
+  try {
+    await subscribeMailingListFn({ email: cleanEmail });
+    setMailForm('');
+    setMailSubmitted(true);
+    setTimeout(() => setMailSubmitted(false), 3000);
+  } catch (err) {
+    setMailError(callableErrorMessage(err, 'Something went wrong. Please try again.'));
+    logError(err, 'handleMailingList');
+  }
+};
+
+const toggleRsvp = (eventId) => {
+  if (!currentUser) { setShowAuthModal(true); return; }
+  if (isRsvped(eventId)) {
+    const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser.id);
+    if (existing) cancelRsvpFn({ rsvpId: existing.id }).catch(err => logError(err, 'toggleRsvp-cancel'));
+    return;
+  }
+  setRsvpForm({ eventId, name: currentUser.name || '', email: currentUser.email || '', comments: '' });
+  setShowRsvpModal(true);
+};
+
+const handleRsvpSubmit = async (e) => {
+  e.preventDefault();
+  setRsvpError('');
+  if (!currentUser) { setRsvpError('Please sign in to RSVP.'); return; }
+  const clean = sanitizeRsvpForm(rsvpForm);
+  if (!clean.name) { setRsvpError('Please enter a valid name.'); return; }
+  if (!clean.email) { setRsvpError('Please enter a valid email address.'); return; }
+  const commentCheck = detectMalicious(clean.comments);
+  if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
+  try {
+    await submitRsvpFn({ eventId: rsvpForm.eventId, name: clean.name, email: clean.email, comments: clean.comments });
+    setShowRsvpModal(false);
+    setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
+  } catch (err) {
+    setRsvpError(callableErrorMessage(err, 'Could not submit RSVP. Please try again.'));
+    logError(err, 'handleRsvpSubmit', { eventId: rsvpForm.eventId });
+  }
+};
+
+const handleVote = async (postId, replyId, type) => {
+  if (!currentUser) { setShowAuthModal(true); return; }
+  try {
+    const res = await castVoteFn({ postId, replyId: replyId || null, type });
+    const votes = (res.data as any)?.votes;
+    if (votes) setUserVotes(votes); // post/reply counts refresh via the forum onSnapshot
+  } catch (err) {
+    logError(err, 'handleVote', { postId, replyId, type });
+  }
+};
+
+const handleReply = async (postId) => {
+  if (!replyText.trim() || !currentUser) return;
+  setPostError('');
+  const cleanText = enforceLimit(sanitizeMultiline(replyText), LIMITS.replyText);
+  if (!cleanText) return;
+  const { blocked, reason } = detectMalicious(cleanText);
+  if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
+  try {
+    await submitReplyFn({ postId, text: replyText });
+    setReplyText('');
+  } catch (err) {
+    setPostError(callableErrorMessage(err, 'Could not post reply. Please try again.'));
+    logError(err, 'handleReply', { postId });
+  }
+};
+
+const handleNewPost = async (e) => {
+  e.preventDefault();
+  if (!currentUser) return;
+  setPostError('');
+  const rawTitleCheck = detectMalicious(newPostForm.title);
+  if (rawTitleCheck.blocked) { setPostError(`Post blocked: ${rawTitleCheck.reason}`); return; }
+  const rawContentCheck = detectMalicious(newPostForm.content);
+  if (rawContentCheck.blocked) { setPostError(`Post blocked: ${rawContentCheck.reason}`); return; }
+  const clean = sanitizePostForm(newPostForm);
+  if (!clean.title) { setPostError('Please enter a valid title.'); return; }
+  if (!clean.content) { setPostError('Please enter post content.'); return; }
+  try {
+    await submitForumPostFn({ title: newPostForm.title, content: newPostForm.content });
+    setNewPostForm({ title: '', content: '' });
+    setShowNewPostModal(false);
+  } catch (err) {
+    setPostError(callableErrorMessage(err, 'Could not submit post. Please try again.'));
+    logError(err, 'handleNewPost');
+  }
+};
+
+const flagPost = async (postId) => {
+  try { await flagContentFn({ postId }); }
+  catch (err) { logError(err, 'flagPost', { postId }); }
+};
+
+const flagReply = async (postId, replyId) => {
+  try { await flagContentFn({ postId, replyId }); }
+  catch (err) { logError(err, 'flagReply', { postId, replyId }); }
+};
+
   const pendingUploadsCount = overlayUploads.filter(u => u.status === 'pending').length;
   const pendingDocsCount = allUserDocs.filter(d => d.status === 'pending').length;
   const flaggedPostsCount = forumPosts.filter(p => p.flagged || p.status === 'pending').length;
@@ -157,66 +309,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return out;
   };
 
-  const toggleRsvp = (eventId) => {
-    if (!currentUser) {
-      setShowAuthModal(true);
-      return;
-    }
-
-    if (isRsvped(eventId)) {
-      const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser.id);
-      if (existing) {
-        deleteDoc(doc(db, 'rsvps', existing.id)).catch(err => logError(err, 'toggleRsvp-delete'));
-      }
-      return;
-    }
-
-    setRsvpForm({
-      eventId,
-      name: currentUser.name || '',
-      email: currentUser.email || '',
-      comments: '',
-    });
-    setShowRsvpModal(true);
-  };
-
-  const handleCreateAccount = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-
-    const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
-    const cleanUserName = sanitizeUserName(authForm.userName);
-    const cleanEmail = sanitizeEmail(authForm.email);
-    if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
-    if (!cleanUserName) { setAuthError('Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.'); return; }
-    if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
-    if (authForm.password.length < 6) { setAuthError('Password must be at least 6 characters.'); return; }
-    if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
-
-    const { blocked, reason } = detectMalicious(cleanName);
-    if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
-
-    try {
-      const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password);
-      updateAuthProfile(user, { displayName: cleanName }).catch(err => logError(err, 'handleCreateAccount-authProfile', { uid: user.uid }));
-      await setDoc(doc(db, 'users', user.uid), {
-        name: cleanName,
-        userName: cleanUserName,
-        email: cleanEmail,
-        joinDate: serverTimestamp(),
-        role: 'user',
-        votes: {},
-        moderated: false,
-      });
-      setCurrentUser({ id: user.uid, name: cleanName, userName: cleanUserName, email: cleanEmail, moderated: false });
-      setShowAuthModal(false);
-      setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
-    } catch (err) {
-      setAuthError(err.message.replace('Firebase: ', '').replace(/\(auth\/.*\)\.?/, '').trim());
-      logError(err, 'handleCreateAccount', { email: cleanEmail });
-    }
-  };
-
   const handleSignIn = async (e) => {
     e.preventDefault();
     setAuthError('');
@@ -241,74 +333,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const handleSignup = async (e) => {
-    e.preventDefault();
-    setSignupError('');
-
-    const clean = sanitizeVolunteerForm(form);
-    if (!clean.name) { setSignupError('Please enter a valid name.'); return; }
-    if (!clean.email) { setSignupError('Please enter a valid email address.'); return; }
-
-    const nameCheck = detectMalicious(clean.name);
-    if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
-
-    try {
-      await addDoc(collection(db, 'volunteers'), { ...clean, joinDate: serverTimestamp() });
-      setForm({ name: '', email: '', phone: '' });
-      setSubmitted(true);
-      setTimeout(() => setSubmitted(false), 3000);
-    } catch (err) {
-      setSignupError('Something went wrong. Please try again.');
-      logError(err, 'handleSignup');
-    }
-  };
-
-  const handleMailingList = async (e) => {
-    e.preventDefault();
-    setMailError('');
-
-    const cleanEmail = sanitizeEmail(mailForm);
-    if (!cleanEmail) { setMailError('Please enter a valid email address.'); return; }
-
-    try {
-      const exists = mailingList.some(m => m.email?.toLowerCase() === cleanEmail);
-      if (!exists) await addDoc(collection(db, 'mailingList'), { email: cleanEmail, addedAt: serverTimestamp() });
-      setMailForm('');
-      setMailSubmitted(true);
-      setTimeout(() => setMailSubmitted(false), 3000);
-    } catch (err) {
-      setMailError('Something went wrong. Please try again.');
-      logError(err, 'handleMailingList');
-    }
-  };
-
-  const handleRsvpSubmit = async (e) => {
-    e.preventDefault();
-    setRsvpError('');
-
-    if (!currentUser) { setRsvpError('Please sign in to RSVP.'); return; }
-
-    const clean = sanitizeRsvpForm(rsvpForm);
-    if (!clean.name) { setRsvpError('Please enter a valid name.'); return; }
-    if (!clean.email) { setRsvpError('Please enter a valid email address.'); return; }
-
-    const commentCheck = detectMalicious(clean.comments);
-    if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
-
-    try {
-      await addDoc(collection(db, 'rsvps'), {
-        eventId: rsvpForm.eventId,
-        ...clean,
-        userId: currentUser.id,
-        createdAt: serverTimestamp(),
-      });
-      setShowRsvpModal(false);
-      setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
-    } catch (err) {
-      setRsvpError('Could not submit RSVP. Please try again.');
-      logError(err, 'handleRsvpSubmit', { eventId: rsvpForm.eventId });
-    }
-  };
 
   const handleDocumentUpload = async (e) => {
     e.preventDefault();
@@ -464,160 +488,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const handleVote = async (postId, replyId, type) => {
-    if (!currentUser) {
-      setShowAuthModal(true);
-      return;
-    }
-
-    try {
-      const key = `${postId}_${replyId || 'post'}_${type}`;
-      const oppositeKey = `${postId}_${replyId || 'post'}_${type === 'up' ? 'down' : 'up'}`;
-      const hasVoted = userVotes[key];
-      const hasOpposite = userVotes[oppositeKey];
-      const postRef = doc(db, 'forumPosts', postId);
-      const post = forumPosts.find(p => p.id === postId);
-
-      if (replyId) {
-        if (!post) return;
-        const updatedReplies = (post.replies || []).map(r => {
-          if (r.id !== replyId) return r;
-          let up = r.upvotes || 0;
-          let down = r.downvotes || 0;
-          if (hasVoted) {
-            if (type === 'up') up--;
-            else down--;
-          } else {
-            if (type === 'up') up++;
-            else down++;
-            if (hasOpposite) {
-              if (type === 'up') down--;
-              else up--;
-            }
-          }
-          return { ...r, upvotes: Math.max(0, up), downvotes: Math.max(0, down) };
-        });
-        await updateDoc(postRef, { replies: updatedReplies });
-      } else {
-        const delta = {};
-        if (hasVoted) {
-          delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(-1);
-        } else {
-          delta[type === 'up' ? 'upvotes' : 'downvotes'] = increment(1);
-          if (hasOpposite) {
-            delta[type === 'up' ? 'downvotes' : 'upvotes'] = increment(-1);
-          }
-        }
-        await updateDoc(postRef, delta);
-      }
-
-      const newVotes = { ...userVotes };
-      if (hasVoted) {
-        delete newVotes[key];
-      } else {
-        newVotes[key] = true;
-        if (hasOpposite) delete newVotes[oppositeKey];
-      }
-
-      setUserVotes(newVotes);
-      await updateDoc(doc(db, 'users', currentUser.id), { votes: newVotes });
-    } catch (err) {
-      logError(err, 'handleVote', { postId, replyId, type });
-    }
-  };
-
-  const handleReply = async (postId) => {
-    if (!replyText.trim() || !currentUser) return;
-    setPostError('');
-
-    const cleanText = enforceLimit(sanitizeMultiline(replyText), LIMITS.replyText);
-    if (!cleanText) return;
-
-    const { blocked, reason } = detectMalicious(cleanText);
-    if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
-
-    try {
-      const post = forumPosts.find(p => p.id === postId);
-      if (!post) return;
-
-      const newReply = {
-        id: Date.now().toString(),
-        author: currentUser.name,
-        authorUserName: currentUser.userName || '',
-        authorId: currentUser.id,
-        text: cleanText,
-        date: new Date().toLocaleDateString(),
-        flagged: false,
-        upvotes: 0,
-        downvotes: 0,
-      };
-      await updateDoc(doc(db, 'forumPosts', postId), { replies: [...(post.replies || []), newReply] });
-      setReplyText('');
-    } catch (err) {
-      setPostError('Could not post reply. Please try again.');
-      logError(err, 'handleReply', { postId });
-    }
-  };
-
-  const handleNewPost = async (e) => {
-    e.preventDefault();
-    if (!currentUser) return;
-    setPostError('');
-
-    const rawTitleCheck = detectMalicious(newPostForm.title);
-    if (rawTitleCheck.blocked) { setPostError(`Post blocked: ${rawTitleCheck.reason}`); return; }
-    const rawContentCheck = detectMalicious(newPostForm.content);
-    if (rawContentCheck.blocked) { setPostError(`Post blocked: ${rawContentCheck.reason}`); return; }
-
-    const clean = sanitizePostForm(newPostForm);
-    if (!clean.title) { setPostError('Please enter a valid title.'); return; }
-    if (!clean.content) { setPostError('Please enter post content.'); return; }
-
-    const titleCheck = detectMalicious(clean.title);
-    if (titleCheck.blocked) { setPostError(`Post blocked: ${titleCheck.reason}`); return; }
-    const contentCheck = detectMalicious(clean.content);
-    if (contentCheck.blocked) { setPostError(`Post blocked: ${contentCheck.reason}`); return; }
-
-    try {
-      await addDoc(collection(db, 'forumPosts'), {
-        author: currentUser.name,
-        authorUserName: currentUser.userName || '',
-        authorId: currentUser.id,
-        title: clean.title,
-        content: clean.content,
-        date: new Date().toLocaleDateString(),
-        createdAt: serverTimestamp(),
-        flagged: false,
-        status: currentUser.moderated ? 'pending' : 'approved',
-        upvotes: 0,
-        downvotes: 0,
-        replies: [],
-      });
-      setNewPostForm({ title: '', content: '' });
-      setShowNewPostModal(false);
-    } catch (err) {
-      setPostError('Could not submit post. Please try again.');
-      logError(err, 'handleNewPost');
-    }
-  };
-
-  const flagPost = async (postId) => {
-    try { await updateDoc(doc(db, 'forumPosts', postId), { flagged: true }); }
-    catch (err) { logError(err, 'flagPost', { postId }); }
-  };
-
-  const flagReply = async (postId, replyId) => {
-    try {
-      const post = forumPosts.find(p => p.id === postId);
-      if (!post) return;
-
-      await updateDoc(doc(db, 'forumPosts', postId), {
-        replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: true } : r),
-      });
-    } catch (err) {
-      logError(err, 'flagReply', { postId, replyId });
-    }
-  };
 
   const deleteVolunteer = async (id) => {
     try { await deleteDoc(doc(db, 'volunteers', id)); }

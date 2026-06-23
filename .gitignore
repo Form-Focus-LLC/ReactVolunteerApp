@@ -9,3 +9,6 @@ node_modules/
 # Admin tooling - never commit (contains service account key)
 admin-tools/
 app/setAdmin.js
+
+lib/
+src/generatedConfig.ts

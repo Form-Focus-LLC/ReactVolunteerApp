@@ -156,21 +156,19 @@ export async function changePassword(currentPassword: string, newPassword: strin
  * 2. Cleans up Firestore data and Storage files
  * 3. Deletes the Firebase Auth account
  */
+import { signOut } from 'firebase/auth';
+import { deleteOwnAccountDataFn } from '../lib/callables';
 export async function deleteOwnAccount(password: string): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.email) throw new AccountNotSignedInError();
-
-  await reauthenticate(password);
-
-  // Clean up Firestore first — the auth account is deleted last.
-  await cleanupUserData(user.uid, user.email);
-
+  await reauthenticate(password); // must be client-side, produces the recent-login the callable requires
   try {
-    await deleteUser(user);
+    await deleteOwnAccountDataFn({});
   } catch (err: any) {
-    logError(err, 'deleteOwnAccount-authDelete', { uid: user.uid });
-    throw mapAuthCode(err?.code || '');
+    logError(err, 'deleteOwnAccount-callable', { uid: user.uid });
+    throw new AccountError('account/delete-failed', err?.message || 'Account deletion failed.');
   }
+  try { await signOut(auth); } catch { /* the auth listener resets the app */ }
 }
 
 /**
