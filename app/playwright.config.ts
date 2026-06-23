@@ -10,7 +10,7 @@ export default defineConfig({
   testDir: './tests/e2e',
   use: { baseURL: 'http://127.0.0.1:5173', trace: 'on-first-retry' },
   webServer: {
-    command: `node "${firebaseCli}" emulators:exec --project demo-watershed --only firestore,auth,storage "npm run dev -- --host 127.0.0.1"`,
+    command: `node "${firebaseCli}" emulators:exec --project demo-watershed --only  functions,firestore,auth,storage "npm run dev -- --host 127.0.0.1"`,
     cwd: appDir,
     env: {
       ...process.env,

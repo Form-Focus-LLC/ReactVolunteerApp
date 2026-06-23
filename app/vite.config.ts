@@ -10,4 +10,7 @@ export default defineConfig({
     cssMinify: 'lightningcss',
     sourcemap: false,
   },
+  server: {
+    fs: { allow: ['..'] }, // allows importing ../../firebase.config.json
+  }
 })
