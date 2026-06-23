@@ -39,12 +39,6 @@
     "hosting": {
       "port": 5000
     },
-    "eventarc": {
-      "port": 9299
-    },
-    "appCheck": {
-      "port": 9399
-    },
     "ui": {
       "enabled": false
     }
