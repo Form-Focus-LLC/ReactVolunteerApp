@@ -1,4 +1,6 @@
-{
+{"workspaces": [
+  "app", "functions", "shared"
+],
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.1",
     "@playwright/test": "^1.60.0",
