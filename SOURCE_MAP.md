@@ -1,6 +1,6 @@
 # ReactVolunteerApp Source Map
 
-Generated on 2026-06-09 from the live repository tree. This map covers project-owned source, configuration, tests, rules, scripts, and local admin utilities. It intentionally omits generated/vendor/local-secret artifacts such as `.git/`, `node_modules/`, `app/dist/`, Firebase local caches, test reports, logs, coverage output, and environment files.
+Generated on 2026-06-23 from the live tracked repository tree. This map covers project-owned source, configuration, tests, rules, and scripts. It intentionally omits generated/vendor/local-only artifacts such as `.git/`, `node_modules/`, `app/dist/`, local admin utilities, editor folders, Firebase local caches, test reports, logs, coverage output, and environment files.
 
 ## Root
 
@@ -17,14 +17,6 @@ Generated on 2026-06-09 from the live repository tree. This map covers project-o
 ## `.claude/`
 
 - `.claude/settings.local.json` - Stores local Claude workspace permissions and settings.
-
-## `admin-tools/`
-
-- `admin-tools/deleteUser.cjs` - Uses Firebase Admin SDK to delete a Firebase Auth user by email.
-- `admin-tools/package.json` - Defines the CommonJS admin-tools package and Firebase Admin dependency.
-- `admin-tools/package-lock.json` - Locks the admin-tools dependency graph.
-- `admin-tools/serviceAccountKey.json` - Local Firebase Admin service account credential; treat as secret material.
-- `admin-tools/setAdmin.cjs` - Sets the Firebase Auth custom admin claim for a supplied user email.
 
 ## `firebase_rules/`
 
@@ -44,10 +36,6 @@ Generated on 2026-06-09 from the live repository tree. This map covers project-o
 - `app/vite.config.ts` - Configures Vite React/Tailwind plugins and production minification without sourcemaps.
 - `app/vitest.config.ts` - Configures jsdom Vitest tests, React aliases, setup files, exclusions, and coverage.
 - `app/vitest.rules.config.ts` - Configures Node-based Vitest execution for Firebase rules tests.
-
-## `app/.vscode/`
-
-- `app/.vscode/settings.json` - Stores app-local VS Code settings and disables selected Copilot/chat agent behavior.
 
 ## `app/public/`
 
@@ -178,6 +166,7 @@ Generated on 2026-06-09 from the live repository tree. This map covers project-o
 
 ## `app/tests/integration/`
 
+- `app/tests/integration/homePage.test.tsx` - Verifies public home-page rendering, signup flows, validation, and context-backed submission behavior.
 - `app/tests/integration/markdownRender.test.tsx` - Verifies markdown rendering safety and external-link attributes.
 - `app/tests/integration/newPost.test.tsx` - Tests forum post creation behavior through context and modal UI.
 - `app/tests/integration/recovery.test.tsx` - Tests graceful UI recovery when Firestore operations fail.
