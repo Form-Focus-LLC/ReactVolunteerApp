@@ -27,7 +27,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `firebase_rules/`
 
-- `firebase_rules/firestore.rules` - Restricts direct Firestore writes and leaves sensitive mutations to callable Functions while preserving allowed reads.
+- `firebase_rules/firestore.rules` - Restricts direct Firestore writes, closes username reservations to clients, and leaves sensitive mutations to callable Functions while preserving allowed reads.
 - `firebase_rules/storage.rules` - Enforces Firebase Storage access for documents, background images, and site-content profile images.
 
 ## `shared/`
@@ -60,8 +60,8 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `functions/src/callables/`
 
-- `functions/src/callables/admin.ts` - Implements admin-only callable mutations for volunteers, events, forum moderation, overlays, user management, and site content.
-- `functions/src/callables/auth.ts` - Implements account creation, profile updates, email sync, and self-service account deletion callables.
+- `functions/src/callables/admin.ts` - Implements admin-only callable mutations for volunteers, events, forum moderation, overlays, account actions, user-data cleanup, and site content while keeping registered-user identity fields self-service.
+- `functions/src/callables/auth.ts` - Implements account creation, username reservation/uniqueness, profile updates, email sync, and self-service account deletion callables.
 - `functions/src/callables/clientError.ts` - Implements rate-limited remote client error logging.
 - `functions/src/callables/documents.ts` - Implements document record creation, publishing, moderation, and deletion callables.
 - `functions/src/callables/events.ts` - Implements authenticated RSVP creation and cancellation callables.
@@ -186,7 +186,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/components/modals/ImportOverlayModal.tsx` - Handles admin overlay import/upload form UI.
 - `app/src/components/modals/NewPostModal.tsx` - Handles forum post creation.
 - `app/src/components/modals/RsvpModal.tsx` - Handles event RSVP submission.
-- `app/src/components/modals/UserProfileModal.tsx` - Lets admins inspect users, toggle moderation/admin flags, and delete users.
+- `app/src/components/modals/UserProfileModal.tsx` - Lets admins inspect read-only profile details, toggle moderation, send password resets, anonymize forum activity, and delete user data.
 
 ## `app/src/components/shared/`
 
@@ -221,20 +221,20 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/tests/e2e/`
 
-- `app/tests/e2e/callable-functions.spec.ts` - Exercises callable Functions against Firebase emulators for public, auth, document, admin, forum, and overlay workflows.
+- `app/tests/e2e/callable-functions.spec.ts` - Exercises callable Functions against Firebase emulators for public, auth, username uniqueness, document, admin, forum, and overlay workflows.
 - `app/tests/e2e/volunteer-journey.spec.ts` - Runs Playwright visitor and signed-in volunteer journeys against local Firebase emulators.
 
 ## `app/tests/integration/`
 
 - `app/tests/integration/homePage.test.tsx` - Verifies public home-page rendering, signup flows, validation, and context-backed submission behavior.
 - `app/tests/integration/markdownRender.test.tsx` - Verifies markdown rendering safety and external-link attributes.
-- `app/tests/integration/newPost.test.tsx` - Tests forum post creation behavior through context and modal UI.
+- `app/tests/integration/newPost.test.tsx` - Tests forum post creation behavior and Create Post submission copy through context and modal UI.
 - `app/tests/integration/recovery.test.tsx` - Tests graceful UI recovery when callable-backed submissions fail.
 - `app/tests/integration/userFlows.test.tsx` - Exercises visitor navigation, plant URL guards, signup, auth, event/forum, document, profile, backend progress, and signed-in greeting flows.
 
 ## `app/tests/rules/`
 
-- `app/tests/rules/firestore.rules.test.ts` - Tests Firestore rules now that writes are owned by callable Functions.
+- `app/tests/rules/firestore.rules.test.ts` - Tests Firestore rules now that writes and username reservations are owned by callable Functions.
 - `app/tests/rules/overlayUploads.rules.test.ts` - Tests overlay upload read access and direct-write denial.
 - `app/tests/rules/storage.rules.test.ts` - Tests Storage rules for document uploads, document reads, metadata publishing, and site profile images.
 

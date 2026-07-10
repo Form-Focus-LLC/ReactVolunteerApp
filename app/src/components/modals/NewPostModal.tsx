@@ -30,7 +30,7 @@ export default function NewPostModal() {
           {postError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{postError}</p>}
           <div className="flex gap-3">
             <button type="button" onClick={() => { setShowNewPostModal(false); setPostError(''); }} className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
-            <button type="submit" className="flex-1 bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">Submit for Review</button>
+            <button type="submit" className="flex-1 bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">Create Post</button>
           </div>
         </form>
       </div>

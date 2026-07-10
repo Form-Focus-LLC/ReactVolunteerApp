@@ -183,15 +183,22 @@ async function createSignedInUser(options: {
   const auth = createClientAuth();
   const credential = await createUserWithEmailAndPassword(auth, email, password);
   const uid = credential.user.uid;
+  const userName = options.userName ?? (options.admin ? 'admin-tester' : 'user-tester');
 
   await setDoc(`users/${uid}`, {
     name: options.name ?? (options.admin ? 'Admin Tester' : 'User Tester'),
-    userName: options.userName ?? (options.admin ? 'admin-tester' : 'user-tester'),
+    userName,
     email,
     role: options.admin ? 'admin' : 'user',
     votes: {},
     moderated: false,
     joinDate: new Date(),
+  });
+  await setDoc(`userNames/${userName}`, {
+    uid,
+    userName,
+    createdAt: new Date(),
+    updatedAt: new Date(),
   });
 
   if (options.admin) {
@@ -297,13 +304,29 @@ test('account callables create, update, sync, and remove owned user data', async
 
   await tokenFor(email, password);
   await expectDocExists(`users/${created.uid}`, true);
+  await expectDocExists('userNames/callable-account', true);
 
   const token = await tokenFor(email, password);
+  await expectCallableError(request, 'createAccount', {
+    name: 'Duplicate Username',
+    userName: 'Callable Account',
+    email: uniqueEmail('duplicate-user-name'),
+    password,
+  }, undefined, /user name is already taken/i);
+
+  await createSignedInUser({ name: 'Taken Account', userName: 'taken-account' });
+  await expectCallableError(request, 'updateAccountProfile', {
+    name: 'Updated Account',
+    userName: 'taken-account',
+  }, token, /user name is already taken/i);
+
   await callFunction(request, 'updateAccountProfile', {
     name: 'Updated Account',
     userName: 'updated-account',
   }, token);
   await callFunction(request, 'syncUserEmail', { email }, token);
+  await expectDocExists('userNames/callable-account', false);
+  await expectDocExists('userNames/updated-account', true);
 
   await setDoc('forumPosts/owned-post', {
     author: 'Updated Account',
@@ -325,6 +348,7 @@ test('account callables create, update, sync, and remove owned user data', async
 
   await expect(tokenFor(email, password)).rejects.toThrow();
   await expectDocExists(`users/${created.uid}`, false);
+  await expectDocExists('userNames/updated-account', false);
   await expectDocExists('rsvps/owned-rsvp', false);
   await expectDocExists('documents/owned-doc', false);
   await expectDocExists('mailingList/owned-mail', false);
@@ -528,26 +552,27 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
   }, admin.token);
   expect(await getDocData(`users/${user.uid}`)).toMatchObject({
     moderated: true,
-    name: 'Managed Renamed',
-    userName: 'managed-renamed',
-    email: 'managed-renamed@example.test',
+    name: 'Managed User',
+    userName: 'managed-user',
+    email: user.email,
   });
   expect(await getDocData(`volunteers/${linkedVolunteerId}`)).toMatchObject({ name: 'Managed Renamed', email: 'managed-renamed@example.test' });
 
   await setDoc('forumPosts/managed-post', {
-    author: 'Managed Renamed',
+    author: 'Managed User',
     authorId: user.uid,
-    authorUserName: 'managed-renamed',
-    replies: [{ id: 'managed-reply', author: 'Managed Renamed', authorId: user.uid, authorUserName: 'managed-renamed' }],
+    authorUserName: 'managed-user',
+    replies: [{ id: 'managed-reply', author: 'Managed User', authorId: user.uid, authorUserName: 'managed-user' }],
   });
   const anonymized = await callFunction<{ changed: number }>(request, 'adminAnonymizeForumPosts', { uid: user.uid }, admin.token);
   expect(anonymized.changed).toBe(1);
 
   await setDoc('rsvps/managed-rsvp', { userId: user.uid });
   await setDoc('documents/managed-doc', { userId: user.uid });
-  await setDoc('mailingList/managed-mail', { email: 'managed-renamed@example.test' });
-  await callFunction(request, 'adminDeleteUserData', { uid: user.uid, email: 'managed-renamed@example.test' }, admin.token);
+  await setDoc('mailingList/managed-mail', { email: user.email });
+  await callFunction(request, 'adminDeleteUserData', { uid: user.uid, email: user.email }, admin.token);
   await expectDocExists(`users/${user.uid}`, false);
+  await expectDocExists('userNames/managed-user', false);
   await expectDocExists('rsvps/managed-rsvp', false);
   await expectDocExists('documents/managed-doc', false);
   await expectDocExists('mailingList/managed-mail', false);

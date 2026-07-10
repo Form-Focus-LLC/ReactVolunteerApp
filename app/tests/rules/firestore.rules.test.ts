@@ -39,6 +39,11 @@ describe('callable-owned write surface', () => {
       status: 'new',
       createdAt: new Date(),
     }));
+    await assertFails(anon().doc('userNames/jane-walker').set({
+      uid: 'user1',
+      userName: 'jane-walker',
+      createdAt: new Date(),
+    }));
     await assertFails(anon().doc('errorLogs/e1').set({
       context: 'DocumentViewer-load',
       message: 'Could not load this document.',
@@ -84,6 +89,10 @@ describe('callable-owned write surface', () => {
       message: 'Please help with my profile.',
       status: 'new',
     }));
+    await assertFails(user().doc('userNames/jane-walker').set({
+      uid: 'user1',
+      userName: 'jane-walker',
+    }));
   });
 
   it('denies direct admin writes because Functions own mutations', async () => {
@@ -91,6 +100,7 @@ describe('callable-owned write surface', () => {
     await assertFails(admin().doc('events/e1').set({ title: 'Cleanup' }));
     await assertFails(admin().doc('overlays/o1').set({ name: 'Trail' }));
     await assertFails(admin().doc('overlayUploads/u1').set({ name: 'Upload' }));
+    await assertFails(admin().doc('userNames/jane-walker').set({ uid: 'user1' }));
   });
 });
 
@@ -119,6 +129,7 @@ describe('read access', () => {
       await ctx.firestore().doc('volunteers/v1').set({ email: 'jane@example.com' });
       await ctx.firestore().doc('mailingList/m1').set({ email: 'trail@example.com' });
       await ctx.firestore().doc('profileMessages/msg1').set({ userId: 'user1', topic: 'general', message: 'Hello' });
+      await ctx.firestore().doc('userNames/jane-walker').set({ uid: 'user1' });
       await ctx.firestore().doc('errorLogs/e1').set({ message: 'Nope' });
       await ctx.firestore().doc('overlayUploads/u1').set({ name: 'Upload' });
     });
@@ -143,6 +154,8 @@ describe('read access', () => {
     await assertFails(user().doc('volunteers/v1').get());
     await assertFails(user().doc('mailingList/m1').get());
     await assertFails(user().doc('profileMessages/msg1').get());
+    await assertFails(user().doc('userNames/jane-walker').get());
+    await assertFails(admin().doc('userNames/jane-walker').get());
     await assertFails(user().doc('errorLogs/e1').get());
     await assertFails(user().doc('overlayUploads/u1').get());
   });

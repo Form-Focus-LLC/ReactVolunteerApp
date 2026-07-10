@@ -9,6 +9,23 @@ import {
   sanitizeText, sanitizeUserName, sanitizeEmail, enforceLimit, detectMalicious, LIMITS,
 } from '../shared';
 
+function userNameReservation(userName: string) {
+  return db.collection('userNames').doc(userName);
+}
+
+async function assertUserNameAvailable(userName: string, uid?: string): Promise<void> {
+  const reserved = await userNameReservation(userName).get();
+  if (reserved.exists && reserved.data()?.uid !== uid) {
+    throw new HttpsError('already-exists', 'This user name is already taken.');
+  }
+
+  const matchingUsers = await db.collection('users').where('userName', '==', userName).limit(2).get();
+  const duplicate = matchingUsers.docs.find((doc) => doc.id !== uid);
+  if (duplicate) {
+    throw new HttpsError('already-exists', 'This user name is already taken.');
+  }
+}
+
 export const createAccount = onCall(callableOptions, async (request) => {
   await enforceRateLimit({ key: `createAccount:${clientIp(request)}`, max: 5, windowSeconds: 3600 });
 
@@ -25,6 +42,7 @@ export const createAccount = onCall(callableOptions, async (request) => {
   }
   const malicious = detectMalicious(cleanName);
   if (malicious.blocked) throw new HttpsError('invalid-argument', `Invalid input: ${malicious.reason}`);
+  await assertUserNameAvailable(cleanUserName);
 
   let userRecord;
   try {
@@ -37,17 +55,32 @@ export const createAccount = onCall(callableOptions, async (request) => {
   }
 
   try {
-    await db.collection('users').doc(userRecord.uid).set({
-      name: cleanName,
-      userName: cleanUserName,
-      email: cleanEmail,
-      joinDate: FieldValue.serverTimestamp(),
-      role: 'user',
-      votes: {},
-      moderated: false,
+    await db.runTransaction(async (tx) => {
+      const userRef = db.collection('users').doc(userRecord.uid);
+      const userNameRef = userNameReservation(cleanUserName);
+      const userNameSnap = await tx.get(userNameRef);
+      if (userNameSnap.exists) {
+        throw new HttpsError('already-exists', 'This user name is already taken.');
+      }
+      tx.set(userRef, {
+        name: cleanName,
+        userName: cleanUserName,
+        email: cleanEmail,
+        joinDate: FieldValue.serverTimestamp(),
+        role: 'user',
+        votes: {},
+        moderated: false,
+      });
+      tx.set(userNameRef, {
+        uid: userRecord.uid,
+        userName: cleanUserName,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     });
-  } catch {
+  } catch (err) {
     await adminAuth.deleteUser(userRecord.uid).catch(() => {}); // no orphaned auth user
+    if (err instanceof HttpsError) throw err;
     throw new HttpsError('internal', 'Could not complete account setup. Please try again.');
   }
 
@@ -66,9 +99,28 @@ export const updateAccountProfile = onCall(callableOptions, async (request) => {
   }
   const nameCheck = detectMalicious(cleanName);
   if (nameCheck.blocked) throw new HttpsError('invalid-argument', `Invalid name: ${nameCheck.reason}`);
+  await assertUserNameAvailable(cleanUserName, uid);
 
+  await db.runTransaction(async (tx) => {
+    const userRef = db.collection('users').doc(uid);
+    const userSnap = await tx.get(userRef);
+    const currentUserName = sanitizeUserName(userSnap.data()?.userName || '');
+    const nextUserNameRef = userNameReservation(cleanUserName);
+    const nextUserNameSnap = await tx.get(nextUserNameRef);
+    if (nextUserNameSnap.exists && nextUserNameSnap.data()?.uid !== uid) {
+      throw new HttpsError('already-exists', 'This user name is already taken.');
+    }
+    if (currentUserName && currentUserName !== cleanUserName) {
+      tx.delete(userNameReservation(currentUserName));
+    }
+    tx.set(userRef, { name: cleanName, userName: cleanUserName }, { merge: true });
+    tx.set(nextUserNameRef, {
+      uid,
+      userName: cleanUserName,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+  });
   await adminAuth.updateUser(uid, { displayName: cleanName }).catch(() => {});
-  await db.collection('users').doc(uid).set({ name: cleanName, userName: cleanUserName }, { merge: true });
   return { name: cleanName, userName: cleanUserName };
 });
 
@@ -97,12 +149,14 @@ export const deleteOwnAccountData = onCall(callableOptions, async (request) => {
 
   const userSnap = await db.collection('users').doc(uid).get();
   const email = String(userSnap.data()?.email ?? '').toLowerCase();
+  const userName = sanitizeUserName(userSnap.data()?.userName || '');
   const failures: string[] = [];
 
   try { await anonymizeForumPosts(uid); } catch { failures.push('forum posts'); }
   try { await deleteByQuery(db.collection('rsvps').where('userId', '==', uid)); } catch { failures.push('RSVPs'); }
   try { await deleteUserDocuments(uid); } catch { failures.push('documents'); }
   try { if (email) await deleteByQuery(db.collection('mailingList').where('email', '==', email)); } catch { failures.push('mailing list'); }
+  try { if (userName) await userNameReservation(userName).delete(); } catch { failures.push('user name reservation'); }
   try { await db.collection('users').doc(uid).delete(); } catch { failures.push('user profile'); }
 
   if (failures.length) {

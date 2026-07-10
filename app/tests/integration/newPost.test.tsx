@@ -101,7 +101,7 @@ describe('New post submission (integration)', () => {
     await userEvent.click(screen.getByText('open'));
     await userEvent.type(screen.getByPlaceholderText('Title'), 'Hi');
     await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), '<script>alert(1)</script>');
-    await userEvent.click(screen.getByText('Submit for Review'));
+    await userEvent.click(screen.getByText('Create Post'));
 
     expect(await screen.findByText(/blocked/i)).toBeInTheDocument();
     expect(submitForumPostFn).not.toHaveBeenCalled();
@@ -112,7 +112,7 @@ describe('New post submission (integration)', () => {
     await userEvent.click(screen.getByText('open'));
     await userEvent.type(screen.getByPlaceholderText('Title'), 'Cleanup');
     await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), 'See you Saturday');
-    await userEvent.click(screen.getByText('Submit for Review'));
+    await userEvent.click(screen.getByText('Create Post'));
 
     await waitFor(() => expect(submitForumPostFn).toHaveBeenCalledWith({
       title: 'Cleanup',
@@ -125,7 +125,7 @@ describe('New post submission (integration)', () => {
     await userEvent.click(screen.getByText('open'));
     await userEvent.type(screen.getByPlaceholderText('Title'), 'Cleanup');
     await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), 'See you Saturday');
-    await userEvent.click(screen.getByText('Submit for Review'));
+    await userEvent.click(screen.getByText('Create Post'));
 
     await waitFor(() => expect(submitForumPostFn).toHaveBeenCalledWith({
       title: 'Cleanup',

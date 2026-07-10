@@ -19,12 +19,9 @@ export default function UserProfileModal() {
     adminSendPasswordReset,
     adminDeleteUserData,
     adminAnonymizeForumPosts,
-    saveAdminUserProfile,
   } = useApp();
 
   const [u, setLocal] = useState(adminProfileUser);
-  const [saveStatus, setSaveStatus] = useState('idle');
-  const [saveError, setSaveError] = useState('');
   const [resetStatus, setResetStatus] = useState('idle');
   const [anonymizeStatus, setAnonymizeStatus] = useState('idle');
   const [anonymizeMessage, setAnonymizeMessage] = useState('');
@@ -33,8 +30,6 @@ export default function UserProfileModal() {
 
   useEffect(() => {
     setLocal(adminProfileUser);
-    setSaveStatus('idle');
-    setSaveError('');
     setResetStatus('idle');
     setAnonymizeStatus('idle');
     setAnonymizeMessage('');
@@ -44,12 +39,10 @@ export default function UserProfileModal() {
 
   if (!u) return null;
 
-  const update = (patch) => {
+  const updateLocal = (patch) => {
     const next = { ...u, ...patch };
     setLocal(next);
     setAdminProfileUser(next);
-    setSaveStatus('idle');
-    setSaveError('');
   };
 
   const userComments = u.uid ? getAllUserComments(u.uid) : [];
@@ -59,20 +52,6 @@ export default function UserProfileModal() {
   const userRsvps = adminRsvps.filter(
     r => (u.uid && r.userId === u.uid) || r.email?.toLowerCase() === u.email?.toLowerCase()
   );
-
-  const saveProfile = async () => {
-    setSaveStatus('saving');
-    setSaveError('');
-    try {
-      const saved = await saveAdminUserProfile(u);
-      setLocal(saved);
-      setSaveStatus('saved');
-    } catch (err) {
-      setSaveStatus('error');
-      setSaveError(err instanceof Error ? err.message : 'Could not save profile.');
-      logError(err, 'UserProfileModal-saveProfile', { uid: u.uid, volunteerId: u.volunteerId });
-    }
-  };
 
   const sendPasswordReset = async () => {
     setResetStatus('sending');
@@ -143,26 +122,24 @@ export default function UserProfileModal() {
 
         <div className="p-6 space-y-6">
           <section>
-            <h3 className="font-semibold text-gray-800 mb-3">Profile Record</h3>
-            <div className="grid md:grid-cols-4 gap-3">
-              <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Name"
-                value={u.name || ''} onChange={e => update({ name: e.target.value })} />
-              {u.uid && (
-                <input className="border rounded-lg px-3 py-2 text-sm" placeholder="User name"
-                  value={u.userName || ''} onChange={e => update({ userName: e.target.value })} />
-              )}
-              <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Email"
-                value={u.email || ''} onChange={e => update({ email: e.target.value })} />
-              <input className="border rounded-lg px-3 py-2 text-sm" placeholder="Phone"
-                value={u.phone || ''} onChange={e => update({ phone: e.target.value })} />
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <button onClick={saveProfile} disabled={saveStatus === 'saving'}
-                className="px-4 py-2 bg-teal-500 text-white rounded-lg text-sm hover:bg-teal-600 disabled:opacity-50">
-                {saveStatus === 'saving' ? 'Saving...' : 'Save Profile'}
-              </button>
-              {saveStatus === 'saved' && <span className="text-sm text-emerald-600">Saved.</span>}
-              {saveError && <span className="text-sm text-red-500">{saveError}</span>}
+            <h3 className="font-semibold text-gray-800 mb-3">Profile Details</h3>
+            <div className="grid md:grid-cols-4 gap-3 text-sm">
+              <div className="border rounded-lg px-3 py-2 bg-gray-50">
+                <p className="text-xs text-gray-500">Name</p>
+                <p className="font-medium text-gray-800 break-words">{u.name || 'Not set'}</p>
+              </div>
+              <div className="border rounded-lg px-3 py-2 bg-gray-50">
+                <p className="text-xs text-gray-500">User name</p>
+                <p className="font-medium text-gray-800 break-words">{u.userName ? `@${u.userName}` : 'Not set'}</p>
+              </div>
+              <div className="border rounded-lg px-3 py-2 bg-gray-50">
+                <p className="text-xs text-gray-500">Email</p>
+                <p className="font-medium text-gray-800 break-words">{u.email || 'Not set'}</p>
+              </div>
+              <div className="border rounded-lg px-3 py-2 bg-gray-50">
+                <p className="text-xs text-gray-500">Phone</p>
+                <p className="font-medium text-gray-800 break-words">{u.phone || 'Not set'}</p>
+              </div>
             </div>
           </section>
 
@@ -176,7 +153,7 @@ export default function UserProfileModal() {
                   </p>
                 </div>
                 <button
-                  onClick={async () => { await toggleUserModeration(u.uid, u.moderated); update({ moderated: !u.moderated }); }}
+                  onClick={async () => { await toggleUserModeration(u.uid, u.moderated); updateLocal({ moderated: !u.moderated }); }}
                   className={`px-4 py-2 rounded-lg text-sm font-medium text-white ${
                     u.moderated ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-orange-500 hover:bg-orange-600'}`}
                 >

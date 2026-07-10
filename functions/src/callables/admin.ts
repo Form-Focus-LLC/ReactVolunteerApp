@@ -233,6 +233,12 @@ export const toggleUserModeration = onCall(callableOptions, async (request) => {
 
 export const saveAdminUserProfile = onCall(callableOptions, async (request) => {
   requireAdmin(request);
+  const uid = typeof request.data?.uid === 'string' && request.data.uid ? request.data.uid : '';
+  const volunteerId = typeof request.data?.volunteerId === 'string' && request.data.volunteerId ? request.data.volunteerId : '';
+  if (uid && !volunteerId) {
+    throw new HttpsError('failed-precondition', 'Registered user profile fields are self-service. Admins can moderate accounts or send password resets.');
+  }
+
   const cleanName = enforceLimit(sanitizeText(request.data?.name), LIMITS.name);
   const cleanEmail = sanitizeEmail(request.data?.email);
   const cleanPhone = enforceLimit(sanitizeText(request.data?.phone || ''), LIMITS.phone);
@@ -247,17 +253,6 @@ export const saveAdminUserProfile = onCall(callableOptions, async (request) => {
     phone: cleanPhone,
   };
 
-  const uid = typeof request.data?.uid === 'string' && request.data.uid ? request.data.uid : '';
-  if (uid) {
-    const cleanUserName = sanitizeUserName(request.data?.userName || '');
-    if (!cleanUserName) {
-      throw new HttpsError('invalid-argument', 'Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.');
-    }
-    await db.collection('users').doc(uid).update({ name: cleanName, userName: cleanUserName, email: cleanEmail });
-    saved.userName = cleanUserName;
-  }
-
-  const volunteerId = typeof request.data?.volunteerId === 'string' && request.data.volunteerId ? request.data.volunteerId : '';
   if (volunteerId) {
     await db.collection('volunteers').doc(volunteerId).update({ name: cleanName, email: cleanEmail, phone: cleanPhone });
   }
@@ -274,13 +269,16 @@ export const adminAnonymizeForumPosts = onCall(callableOptions, async (request) 
 export const adminDeleteUserData = onCall(callableOptions, async (request) => {
   requireAdmin(request);
   const uid = requireId(request.data?.uid, 'user id');
-  const email = sanitizeEmail(request.data?.email);
+  const userSnap = await db.collection('users').doc(uid).get();
+  const email = sanitizeEmail(request.data?.email) || sanitizeEmail(userSnap.data()?.email);
+  const userName = sanitizeUserName(userSnap.data()?.userName || '');
   const failures: string[] = [];
 
   try { await anonymizeForumPosts(uid); } catch { failures.push('forum posts'); }
   try { await deleteByQuery(db.collection('rsvps').where('userId', '==', uid)); } catch { failures.push('RSVPs'); }
   try { await deleteUserDocuments(uid); } catch { failures.push('documents'); }
   try { if (email) await deleteByQuery(db.collection('mailingList').where('email', '==', email)); } catch { failures.push('mailing list'); }
+  try { if (userName) await db.collection('userNames').doc(userName).delete(); } catch { failures.push('user name reservation'); }
   try { await db.collection('users').doc(uid).delete(); } catch { failures.push('user profile'); }
 
   if (failures.length) {
