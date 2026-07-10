@@ -1,16 +1,18 @@
 # ReactVolunteerApp Source Map
 
-Generated on 2026-06-23 from the live tracked repository tree. This map covers project-owned source, configuration, tests, rules, and scripts. It intentionally omits generated/vendor/local-only artifacts such as `.git/`, `node_modules/`, `app/dist/`, local admin utilities, editor folders, Firebase local caches, test reports, logs, coverage output, and environment files.
+Generated on 2026-07-10 from the live tracked repository tree. This map covers project-owned source, configuration, tests, rules, scripts, and package manifests. It intentionally omits generated/vendor/local-only artifacts such as `.git/`, `node_modules/`, bundled agent skill copies under `.agents/` and `.claude/skills/`, `app/dist/`, `functions/lib/`, Firebase debug logs, emulator caches, Playwright reports, coverage output, and environment files.
 
 ## Root
 
-- `.firebaserc` - Defines Firebase project aliases used by the Firebase CLI.
+- `.firebaserc` - Defines Firebase project aliases used by Firebase CLI commands.
 - `.gitignore` - Controls ignored local files, generated outputs, secrets, dependency folders, and Firebase rule tracking exceptions.
 - `cors.json` - Defines Firebase Storage CORS origins, methods, headers, and max age.
-- `firebase.json` - Configures Firestore and Storage rule paths, emulators, Hosting output, headers, rewrites, and app predeploy build.
+- `firebase.config.json` - Stores non-secret project configuration synced into Functions source for deployment.
+- `firebase.json` - Configures Firestore, Storage, Functions, emulators, Hosting, headers, rewrites, and predeploy hooks.
 - `firestore.indexes.json` - Declares Firestore composite indexes for ordered and filtered queries.
-- `package.json` - Defines root-level dev tooling dependencies for Firebase rules, Firebase CLI, Vitest, and Playwright workflows.
-- `package-lock.json` - Locks the root dependency graph for reproducible installs.
+- `package.json` - Defines root npm workspaces and shared dev tooling for Firebase, Vitest, and Playwright.
+- `package-lock.json` - Locks the root workspace dependency graph.
+- `skills-lock.json` - Tracks installed Firebase-related Codex/agent skill metadata.
 - `SOURCE_MAP.md` - Provides this one-line-per-file project map.
 - `volunteer_page.txt` - Preserves an older single-file volunteer page implementation/reference.
 
@@ -18,20 +20,70 @@ Generated on 2026-06-23 from the live tracked repository tree. This map covers p
 
 - `.claude/settings.local.json` - Stores local Claude workspace permissions and settings.
 
+## `scripts/`
+
+- `scripts/sync-config-to-functions.mjs` - Generates `functions/src/generatedConfig.ts` from `firebase.config.json` before Functions builds.
+
 ## `firebase_rules/`
 
-- `firebase_rules/firestore.rules` - Enforces Firestore access, schema bounds, roles, public content reads, public form creates, and admin-only management paths.
-- `firebase_rules/storage.rules` - Enforces Firebase Storage access for documents, backgrounds, and site-content profile images.
+- `firebase_rules/firestore.rules` - Restricts direct Firestore writes and leaves sensitive mutations to callable Functions while preserving allowed reads.
+- `firebase_rules/storage.rules` - Enforces Firebase Storage access for documents, background images, and site-content profile images.
+
+## `shared/`
+
+- `shared/package.json` - Defines the shared workspace package used by app and Functions code.
+- `shared/tsconfig.json` - Configures TypeScript for shared source compilation.
+
+## `shared/src/`
+
+- `shared/src/geojson.ts` - Sanitizes uploaded GeoJSON feature collections, geometry, properties, and collection size.
+- `shared/src/htmlEscape.ts` - Escapes HTML-sensitive characters for safe interpolation.
+- `shared/src/index.ts` - Re-exports shared sanitization and safety helpers.
+- `shared/src/mapSafe.ts` - Sanitizes map colors, numeric values, labels, and image URLs before rendering map data.
+- `shared/src/sanitize.ts` - Sanitizes text, markdown, email, phone, URLs, forms, and malicious input patterns for app and Functions use.
+
+## `functions/`
+
+- `functions/.eslintrc.js` - Legacy ESLint configuration retained for the Functions package.
+- `functions/.gitignore` - Excludes Functions dependency folders, compiled output, and local environment files.
+- `functions/package.json` - Defines Functions scripts, Node runtime, Firebase Admin/Functions dependencies, and TypeScript build gates.
+- `functions/package-lock.json` - Locks the Functions dependency graph.
+- `functions/tsconfig.dev.json` - Provides development-oriented TypeScript settings for Functions.
+- `functions/tsconfig.json` - Configures TypeScript compilation for deployable Functions source.
+
+## `functions/src/`
+
+- `functions/src/generatedConfig.ts` - Generated Firebase configuration module consumed by Functions runtime code.
+- `functions/src/index.ts` - Exports all callable Functions deployed by Firebase.
+- `functions/src/shared.ts` - Re-exports shared workspace utilities for Functions imports.
+
+## `functions/src/callables/`
+
+- `functions/src/callables/admin.ts` - Implements admin-only callable mutations for volunteers, events, forum moderation, overlays, user management, and site content.
+- `functions/src/callables/auth.ts` - Implements account creation, profile updates, email sync, and self-service account deletion callables.
+- `functions/src/callables/clientError.ts` - Implements rate-limited remote client error logging.
+- `functions/src/callables/documents.ts` - Implements document record creation, publishing, moderation, and deletion callables.
+- `functions/src/callables/events.ts` - Implements authenticated RSVP creation and cancellation callables.
+- `functions/src/callables/forum.ts` - Implements forum post, reply, vote, and flagging callables.
+- `functions/src/callables/public.ts` - Implements public volunteer signup and mailing-list subscription callables.
+
+## `functions/src/lib/`
+
+- `functions/src/lib/firebaseAdmin.ts` - Initializes Firebase Admin Auth, Firestore, and Storage clients.
+- `functions/src/lib/guards.ts` - Provides auth, admin, and client IP guards for callable Functions.
+- `functions/src/lib/options.ts` - Defines shared callable Function runtime options.
+- `functions/src/lib/rateLimiter.ts` - Provides Firestore-backed rate limiting for callable endpoints.
+- `functions/src/lib/userData.ts` - Deletes or anonymizes user-owned Firestore and Storage data from trusted server code.
 
 ## `app/`
 
 - `app/.gitignore` - Excludes app-local logs, env files, dependency folders, build output, Firebase caches, and test reports.
+- `app/README.md` - Contains Vite React starter notes retained with the app package.
 - `app/eslint.config.js` - Configures ESLint for JavaScript, TypeScript, React Hooks, globals, and Vite React Refresh rules.
 - `app/index.html` - Provides the Vite HTML shell and mounts `src/main.tsx` into `#root`.
 - `app/package.json` - Defines app scripts, runtime dependencies, dev dependencies, and build/test commands.
-- `app/package-lock.json` - Locks the app dependency graph for reproducible installs.
-- `app/playwright.config.ts` - Runs Playwright E2E tests against the Vite dev server inside Firebase emulators.
-- `app/README.md` - Contains Vite React starter notes retained with the app package.
+- `app/package-lock.json` - Locks the app dependency graph.
+- `app/playwright.config.ts` - Runs Playwright E2E tests against Vite and Firebase emulators.
 - `app/tsconfig.json` - Configures TypeScript for app source, tests, and config files.
 - `app/vite.config.ts` - Configures Vite React/Tailwind plugins and production minification without sourcemaps.
 - `app/vitest.config.ts` - Configures jsdom Vitest tests, React aliases, setup files, exclusions, and coverage.
@@ -44,13 +96,14 @@ Generated on 2026-06-23 from the live tracked repository tree. This map covers p
 
 ## `app/scripts/`
 
+- `app/scripts/verify-emulator-config.mjs` - Verifies app and Firebase emulator configuration consistency.
 - `app/scripts/verify-production-build.mjs` - Fails the build if emitted JS/CSS assets include sourcemaps or do not look minified.
 
 ## `app/src/`
 
 - `app/src/App.css` - App-specific stylesheet retained from the React UI.
 - `app/src/App.tsx` - Wraps the app in `AppProvider` and switches between user and admin shells.
-- `app/src/firebase.ts` - Initializes Firebase App, Auth, Firestore, Storage, App Check, Analytics, and emulator wiring.
+- `app/src/firebase.ts` - Initializes Firebase App, Auth, Firestore, Storage, Functions, App Check, Analytics, and emulator wiring.
 - `app/src/index.css` - Global Tailwind/CSS entrypoint and shared visual styling.
 - `app/src/main.tsx` - Creates the React root, installs global error logging, and renders the app under `StrictMode`.
 - `app/src/vite-env.d.ts` - Provides Vite client TypeScript declarations.
@@ -63,7 +116,7 @@ Generated on 2026-06-23 from the live tracked repository tree. This map covers p
 
 ## `app/src/context/`
 
-- `app/src/context/AppContext.tsx` - Central provider for auth state, Firestore/Storage actions, forms, modal state, derived counts, and shared app workflows.
+- `app/src/context/AppContext.tsx` - Central provider for auth state, callable-backed app workflows, forms, modal state, and derived counts.
 
 ## `app/src/hooks/`
 
@@ -74,39 +127,43 @@ Generated on 2026-06-23 from the live tracked repository tree. This map covers p
 - `app/src/hooks/useSiteContent.ts` - Subscribes to editable public site content such as mission, goals, and about-me copy.
 - `app/src/hooks/useUserData.ts` - Subscribes a signed-in user to their RSVPs, posts, replies, comments, and uploaded documents.
 
-## `app/src/utils/`
+## `app/src/libs/`
 
-- `app/src/utils/geojson.ts` - Sanitizes uploaded GeoJSON feature collections, geometry, properties, and collection size.
-- `app/src/utils/logError.ts` - Writes client error events to Firestore with context, stack, URL, user agent, uid, and extra metadata.
-- `app/src/utils/overlayLegend.ts` - Builds grouped overlay legend data for map overlay display.
-- `app/src/utils/safeExternalPlantUrls.ts` - Allows only trusted plant-reference URLs to leave the app.
-- `app/src/utils/sanitize.ts` - Sanitizes text, markdown, email, phone, URLs, forms, and malicious input patterns.
-- `app/src/utils/thumbnail.ts` - Generates compressed thumbnails for image and PDF uploads.
+- `app/src/libs/callables.ts` - Defines typed-ish Firebase callable wrappers and shared callable error-message handling for client code.
+
+## `app/src/services/`
+
+- `app/src/services/accountCleanup.ts` - Compatibility wrapper that delegates admin user-data cleanup to callable Functions.
+- `app/src/services/accountErrors.ts` - Defines typed account-management errors and user-safe messages.
+- `app/src/services/accountService.ts` - Handles password reset, email change, profile updates, password changes, deletion, and email sync.
+- `app/src/services/forumAnonymization.ts` - Compatibility wrapper that delegates forum anonymization to callable Functions.
+- `app/src/services/overlayApprovalService.ts` - Compatibility wrapper around overlay approval, rejection, deletion, and publish-state callables.
 
 ## `app/src/types/`
 
 - `app/src/types/overlayUpload.ts` - Defines the Firestore-backed overlay upload data shape used by admin overlay workflows.
 
-## `app/src/services/`
+## `app/src/utils/`
 
-- `app/src/services/accountCleanup.ts` - Deletes or anonymizes user-owned Firestore and Storage data during account deletion.
-- `app/src/services/accountErrors.ts` - Defines typed account-management errors and user-safe messages.
-- `app/src/services/accountService.ts` - Handles password reset, email change, profile updates, password changes, deletion, and email sync.
-- `app/src/services/forumAnonymization.ts` - Removes or anonymizes forum authorship data for deleted users.
-- `app/src/services/overlayApprovalService.ts` - Approves, rejects, deletes, and persists sanitized overlay uploads.
+- `app/src/utils/geojson.ts` - Re-exports shared GeoJSON sanitization for app imports.
+- `app/src/utils/logError.ts` - Sends client error events through the remote logging callable.
+- `app/src/utils/overlayLegend.ts` - Builds grouped overlay legend data for map overlay display.
+- `app/src/utils/safeExternalPlantUrls.ts` - Allows only trusted plant-reference URLs to leave the app.
+- `app/src/utils/sanitize.ts` - Re-exports shared sanitizers for app imports.
+- `app/src/utils/thumbnail.ts` - Generates compressed thumbnails for image and PDF uploads.
 
 ## `app/src/components/`
 
 - `app/src/components/DocumentViewer.tsx` - Fetches Firebase Storage blobs and previews or downloads published documents.
 - `app/src/components/ErrorBoundary.tsx` - Catches render errors, logs them, and shows a recoverable fallback UI.
-- `app/src/components/htmlEscape.ts` - Escapes HTML-sensitive characters for safe attribute and markup interpolation.
+- `app/src/components/htmlEscape.ts` - Re-exports shared HTML escaping for component imports.
 - `app/src/components/Map.tsx` - Renders Leaflet maps, sanitized overlays, labels, patterns, and popups.
-- `app/src/components/mapSafe.ts` - Sanitizes map colors, numeric values, labels, and image URLs before rendering map data.
+- `app/src/components/mapSafe.ts` - Re-exports shared map safety helpers for component imports.
 - `app/src/components/OverlayPanel.tsx` - Displays overlay group toggles and legend swatches for map layers.
 
 ## `app/src/components/admin/`
 
-- `app/src/components/admin/AdminContent.tsx` - Lets admins edit public mission/goals/about content and upload site profile imagery.
+- `app/src/components/admin/AdminContent.tsx` - Lets admins edit public mission/goals/about content and upload site profile imagery through callables.
 - `app/src/components/admin/AdminDashboard.tsx` - Shows admin summary counts and dashboard entry points.
 - `app/src/components/admin/AdminDocuments.tsx` - Lets admins upload, publish/unpublish, preview, reject, approve, and delete documents.
 - `app/src/components/admin/AdminEvents.tsx` - Lists events and opens event create/edit/delete flows.
@@ -162,6 +219,7 @@ Generated on 2026-06-23 from the live tracked repository tree. This map covers p
 
 ## `app/tests/e2e/`
 
+- `app/tests/e2e/callable-functions.spec.ts` - Exercises callable Functions against Firebase emulators for public, auth, document, admin, forum, and overlay workflows.
 - `app/tests/e2e/volunteer-journey.spec.ts` - Runs Playwright visitor and signed-in volunteer journeys against local Firebase emulators.
 
 ## `app/tests/integration/`
@@ -169,20 +227,20 @@ Generated on 2026-06-23 from the live tracked repository tree. This map covers p
 - `app/tests/integration/homePage.test.tsx` - Verifies public home-page rendering, signup flows, validation, and context-backed submission behavior.
 - `app/tests/integration/markdownRender.test.tsx` - Verifies markdown rendering safety and external-link attributes.
 - `app/tests/integration/newPost.test.tsx` - Tests forum post creation behavior through context and modal UI.
-- `app/tests/integration/recovery.test.tsx` - Tests graceful UI recovery when Firestore operations fail.
+- `app/tests/integration/recovery.test.tsx` - Tests graceful UI recovery when callable-backed submissions fail.
 - `app/tests/integration/userFlows.test.tsx` - Exercises visitor navigation, plant URL guards, signup, auth, event/forum, document, and profile flows.
 
 ## `app/tests/rules/`
 
-- `app/tests/rules/firestore.rules.test.ts` - Tests Firestore rules for public creates, site content, RSVPs, users, forum posts, and moderation.
-- `app/tests/rules/overlayUploads.rules.test.ts` - Tests Firestore overlay upload rules for admin-only read/write access.
+- `app/tests/rules/firestore.rules.test.ts` - Tests Firestore rules now that writes are owned by callable Functions.
+- `app/tests/rules/overlayUploads.rules.test.ts` - Tests overlay upload read access and direct-write denial.
 - `app/tests/rules/storage.rules.test.ts` - Tests Storage rules for document uploads, document reads, metadata publishing, and site profile images.
 
 ## `app/tests/unit/`
 
-- `app/tests/unit/forumAnonymization.test.ts` - Unit tests forum anonymization behavior for deleted user data.
+- `app/tests/unit/forumAnonymization.test.ts` - Unit tests forum anonymization update-shape behavior.
 - `app/tests/unit/geojson.test.ts` - Unit tests GeoJSON sanitization and property pruning.
 - `app/tests/unit/htmlEscape.test.ts` - Unit tests HTML escaping and attribute breakout defense.
 - `app/tests/unit/mapSafe.test.ts` - Unit tests map color, number, label, and image URL safety helpers.
-- `app/tests/unit/overlayApprovalService.test.ts` - Unit tests overlay approval, rejection, deletion, and sanitized persistence behavior.
+- `app/tests/unit/overlayApprovalService.test.ts` - Unit tests callable-backed overlay approval service wrappers.
 - `app/tests/unit/sanitize.test.ts` - Unit tests input limits, sanitizers, malicious-pattern detection, markdown safety, and site-content shape.
