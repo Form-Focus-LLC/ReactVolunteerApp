@@ -3,14 +3,16 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
+const functionsDir = path.resolve(appDir, '../functions');
 const firebaseCli = path.resolve(appDir, '../node_modules/firebase-tools/lib/bin/firebase.js');
 const firebaseConfigHome = path.join(appDir, '.firebase-config');
 
 export default defineConfig({
   testDir: './tests/e2e',
+  workers: 1,
   use: { baseURL: 'http://127.0.0.1:5173', trace: 'on-first-retry' },
   webServer: {
-    command: `node "${firebaseCli}" emulators:exec --project demo-watershed --only  functions,firestore,auth,storage "npm run dev -- --host 127.0.0.1"`,
+    command: `npm --prefix "${functionsDir}" run build && node "${firebaseCli}" emulators:exec --project demo-watershed --only functions,firestore,auth,storage "npm run dev -- --host 127.0.0.1"`,
     cwd: appDir,
     env: {
       ...process.env,

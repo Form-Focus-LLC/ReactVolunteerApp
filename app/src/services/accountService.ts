@@ -3,14 +3,14 @@ import {
   reauthenticateWithCredential,
   sendPasswordResetEmail,
   verifyBeforeUpdateEmail,
-  deleteUser,
   updatePassword,
-  updateProfile as updateAuthProfile,
+  signOut,
 } from 'firebase/auth';
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { logError } from '../utils/logError';
 import { sanitizeEmail, sanitizeText, sanitizeUserName, enforceLimit, LIMITS, detectMalicious } from '../utils/sanitize';
+import { deleteOwnAccountDataFn, syncUserEmailFn, updateAccountProfileFn } from '../libs/callables';
 import {
   AccountNotSignedInError,
   ReauthFailedError,
@@ -22,7 +22,6 @@ import {
   PasswordTooWeakError,
   AccountError,
 } from './accountErrors';
-import { cleanupUserData } from './accountCleanup';
 
 function mapAuthCode(code: string): AccountError {
   switch (code) {
@@ -107,13 +106,8 @@ export async function updateAccountProfile(profile: { name?: string; userName?: 
 
   const clean = sanitizeAccountProfile(profile);
 
-  try {
-    await updateAuthProfile(user, { displayName: clean.name });
-  } catch (err) {
-    logError(err, 'updateAccountProfile-auth', { uid: user.uid });
-  }
-  await updateDoc(doc(db, 'users', user.uid), clean);
-  return clean;
+  const res = await updateAccountProfileFn(clean);
+  return res.data as { name: string; userName: string };
 }
 
 /** Update only the user's display name in Firestore. Kept for older call sites. */
@@ -127,12 +121,11 @@ export async function updateDisplayName(newName: string): Promise<void> {
   const { blocked, reason } = detectMalicious(clean);
   if (blocked) throw new AccountError('account/invalid-name', `Invalid name: ${reason}`);
 
-  try {
-    await updateAuthProfile(user, { displayName: clean });
-  } catch (err) {
-    logError(err, 'updateDisplayName-auth', { uid: user.uid });
-  }
-  await updateDoc(doc(db, 'users', user.uid), { name: clean });
+  const snap = await getDoc(doc(db, 'users', user.uid));
+  const userName = snap.data()?.userName
+    || sanitizeUserName(user.email?.split('@')[0] || '')
+    || `user-${user.uid.slice(0, 8).toLowerCase()}`;
+  await updateAccountProfileFn({ name: clean, userName });
 }
 
 /** Change the user's password directly (requires re-auth). */
@@ -156,8 +149,6 @@ export async function changePassword(currentPassword: string, newPassword: strin
  * 2. Cleans up Firestore data and Storage files
  * 3. Deletes the Firebase Auth account
  */
-import { signOut } from 'firebase/auth';
-import { deleteOwnAccountDataFn } from '../lib/callables';
 export async function deleteOwnAccount(password: string): Promise<void> {
   const user = auth.currentUser;
   if (!user || !user.email) throw new AccountNotSignedInError();
@@ -177,7 +168,7 @@ export async function deleteOwnAccount(password: string): Promise<void> {
  */
 export async function syncUserEmail(uid: string, authEmail: string): Promise<void> {
   try {
-    await updateDoc(doc(db, 'users', uid), { email: authEmail });
+    await syncUserEmailFn({ email: authEmail });
   } catch (err) {
     logError(err, 'syncUserEmail', { uid });
   }

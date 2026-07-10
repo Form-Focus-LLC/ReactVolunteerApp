@@ -1,14 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('firebase/firestore', () => ({
-  collection: vi.fn(),
-  doc: vi.fn(),
-  getDocs: vi.fn(),
-  query: vi.fn(),
-  updateDoc: vi.fn(),
-  where: vi.fn(),
+vi.mock('../../src/libs/callables', () => ({
+  adminAnonymizeForumPostsFn: vi.fn(),
 }));
-vi.mock('../../src/firebase', () => ({ db: {} }));
 
 import {
   buildForumPostAnonymizationUpdate,

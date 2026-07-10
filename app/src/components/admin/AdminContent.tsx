@@ -1,17 +1,17 @@
 // components/admin/AdminContent.jsx
 import { useState, useEffect } from 'react';
 import { Save, Check, User, Upload, Loader, Target, Leaf } from 'lucide-react';
-import { db, storage } from '../../firebase';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
+import { storage } from '../../firebase';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { sanitizeSiteContentForm, detectMalicious, LIMITS } from '../../utils/sanitize';
 import { logError } from '../../utils/logError';
 import { useApp } from '../../context/AppContext';
+import { saveSiteContentFn } from '../../libs/callables';
 import MarkdownEditor from '../shared/MarkdownEditor';
 import Markdown from '../shared/Markdown';
 
 export default function AdminContent() {
-  const { siteContent, isAdmin, currentUser } = useApp();
+  const { siteContent, isAdmin } = useApp();
   const [draft, setDraft] = useState(siteContent);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -32,7 +32,6 @@ export default function AdminContent() {
       const r = ref(storage, path);
       await uploadBytes(r, file, { contentType: file.type });
       const url = await getDownloadURL(r);
-      if (draft.about?.imagePath) await deleteObject(ref(storage, draft.about.imagePath)).catch(() => {});
       setAbout({ imageUrl: url, imagePath: path });
     } catch (err) { setError('Image upload failed.'); logError(err, 'siteContent-image'); }
     finally { setImgLoading(false); e.target.value = ''; }
@@ -47,8 +46,7 @@ export default function AdminContent() {
         const { blocked, reason } = detectMalicious(val);
         if (blocked) { setError(`${name} blocked: ${reason}`); setSaving(false); return; }
       }
-      await setDoc(doc(db, 'siteContent', 'main'),
-        { ...clean, updatedAt: serverTimestamp(), updatedBy: currentUser?.id || null }, { merge: true });
+      await saveSiteContentFn(clean);
       setSaved(true); setTimeout(() => setSaved(false), 2500);
     } catch (err) { setError('Could not save. Please try again.'); logError(err, 'siteContent-save'); }
     finally { setSaving(false); }

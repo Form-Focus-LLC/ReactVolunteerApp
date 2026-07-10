@@ -1,5 +1,4 @@
-import { collection, doc, getDocs, query, updateDoc, where } from 'firebase/firestore';
-import { db } from '../firebase';
+import { adminAnonymizeForumPostsFn } from '../libs/callables';
 
 export const DELETED_FORUM_AUTHOR = '[Deleted User]';
 export const DELETED_FORUM_AUTHOR_ID = 'deleted';
@@ -38,25 +37,11 @@ export function buildForumPostAnonymizationUpdate(post: any, uid: string): Recor
 export async function anonymizeForumPostsForUser(
   uid: string,
   knownPosts?: any[],
-  options: { includeReplyOnlyPosts?: boolean } = {}
+  options: { includeReplyOnlyPosts?: boolean } = {},
 ): Promise<number> {
+  void knownPosts;
+  void options;
   if (!uid) return 0;
-
-  const includeReplyOnlyPosts = options.includeReplyOnlyPosts ?? !!knownPosts?.length;
-  const posts = knownPosts?.length
-    ? knownPosts
-    : (await getDocs(
-        includeReplyOnlyPosts
-          ? collection(db, 'forumPosts')
-          : query(collection(db, 'forumPosts'), where('authorId', '==', uid))
-      )).docs.map(d => ({ id: d.id, ...d.data() }));
-
-  let changedCount = 0;
-  for (const post of posts) {
-    const update = buildForumPostAnonymizationUpdate(post, uid);
-    if (!update || !post.id) continue;
-    await updateDoc(doc(db, 'forumPosts', post.id), update);
-    changedCount += 1;
-  }
-  return changedCount;
+  const res = await adminAnonymizeForumPostsFn({ uid });
+  return (res.data as { changed?: number }).changed ?? 0;
 }

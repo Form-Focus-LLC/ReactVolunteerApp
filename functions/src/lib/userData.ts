@@ -5,7 +5,7 @@ const DELETED_AUTHOR = '[Deleted User]';
 const DELETED_AUTHOR_ID = 'deleted';
 const DELETED_USER_NAME = 'deleted-user';
 
-export async function anonymizeForumPosts(uid: string): Promise<void> {
+export async function anonymizeForumPosts(uid: string): Promise<number> {
   const snap = await db.collection('forumPosts').get();
   const batch = db.batch();
   let writes = 0;
@@ -34,6 +34,7 @@ export async function anonymizeForumPosts(uid: string): Promise<void> {
   });
 
   if (writes) await batch.commit();
+  return writes;
 }
 
 export async function deleteByQuery(q: Query): Promise<void> {

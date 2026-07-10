@@ -30,54 +30,43 @@ function anonDb() {
 }
 
 describe('overlayUploads rules', () => {
-  it('allows admin to create an upload', async () => {
-    const db = adminDb();
-    await assertSucceeds(
-      db.collection('overlayUploads').add({ name: 'Test', status: 'pending', geojson: '{}', featureCount: 1, uploadedBy: 'admin1', uploadedByEmail: 'a@b.com', uploadedAt: new Date(), color: '#fff', description: '' })
-    );
-  });
+  it('allows admins to read uploads seeded by trusted server code', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc('overlayUploads/readtest').set({
+        name: 'R',
+        status: 'pending',
+        geojson: '{}',
+        featureCount: 0,
+        uploadedBy: 'admin1',
+        uploadedByEmail: '',
+        uploadedAt: new Date(),
+        color: '#000',
+        description: '',
+      });
+    });
 
-  it('denies non-admin user from creating an upload', async () => {
-    const db = userDb();
-    await assertFails(
-      db.collection('overlayUploads').add({ name: 'Test', status: 'pending', geojson: '{}', featureCount: 1, uploadedBy: 'user1', uploadedByEmail: 'u@b.com', uploadedAt: new Date(), color: '#fff', description: '' })
-    );
-  });
-
-  it('denies anonymous from creating an upload', async () => {
-    const db = anonDb();
-    await assertFails(
-      db.collection('overlayUploads').add({ name: 'Test', status: 'pending', geojson: '{}', featureCount: 1, uploadedBy: '', uploadedByEmail: '', uploadedAt: new Date(), color: '#fff', description: '' })
-    );
-  });
-
-  it('allows admin to read uploads', async () => {
-    // Seed a doc with the test admin context first.
-    const adb = adminDb();
-    const ref = adb.doc('overlayUploads/readtest');
-    await ref.set({ name: 'R', status: 'pending', geojson: '{}', featureCount: 0, uploadedBy: 'admin1', uploadedByEmail: '', uploadedAt: new Date(), color: '#000', description: '' });
     await assertSucceeds(adminDb().doc('overlayUploads/readtest').get());
-  });
-
-  it('denies non-admin from reading uploads', async () => {
     await assertFails(userDb().doc('overlayUploads/readtest').get());
+    await assertFails(anonDb().doc('overlayUploads/readtest').get());
   });
 
-  it('allows admin to update upload status', async () => {
-    const adb = adminDb();
-    const ref = adb.doc('overlayUploads/updatetest');
-    await ref.set({ name: 'U', status: 'pending', geojson: '{}', featureCount: 0, uploadedBy: 'admin1', uploadedByEmail: '', uploadedAt: new Date(), color: '#000', description: '' });
-    await assertSucceeds(adminDb().doc('overlayUploads/updatetest').update({ status: 'approved' }));
-  });
+  it('denies direct overlay upload mutations for all clients', async () => {
+    const payload = {
+      name: 'Test',
+      status: 'pending',
+      geojson: '{}',
+      featureCount: 1,
+      uploadedBy: 'admin1',
+      uploadedByEmail: 'a@b.com',
+      uploadedAt: new Date(),
+      color: '#fff',
+      description: '',
+    };
 
-  it('allows admin to delete upload', async () => {
-    const adb = adminDb();
-    const ref = adb.doc('overlayUploads/deltest');
-    await ref.set({ name: 'D', status: 'rejected', geojson: '{}', featureCount: 0, uploadedBy: 'admin1', uploadedByEmail: '', uploadedAt: new Date(), color: '#000', description: '' });
-    await assertSucceeds(adminDb().doc('overlayUploads/deltest').delete());
-  });
-
-  it('denies non-admin from deleting upload', async () => {
-    await assertFails(userDb().doc('overlayUploads/deltest').delete());
+    await assertFails(adminDb().collection('overlayUploads').add(payload));
+    await assertFails(userDb().collection('overlayUploads').add(payload));
+    await assertFails(anonDb().collection('overlayUploads').add(payload));
+    await assertFails(adminDb().doc('overlayUploads/readtest').update({ status: 'approved' }));
+    await assertFails(adminDb().doc('overlayUploads/readtest').delete());
   });
 });

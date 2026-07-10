@@ -1,0 +1,597 @@
+import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  deleteApp,
+  initializeApp as initializeClientApp,
+  type FirebaseApp,
+} from 'firebase/app';
+import {
+  connectAuthEmulator,
+  createUserWithEmailAndPassword,
+  getAuth as getClientAuth,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
+
+const projectId = 'demo-watershed';
+const region = 'us-central1';
+const authEmulatorUrl = 'http://127.0.0.1:9099';
+const callableBaseUrl = `http://127.0.0.1:5001/${projectId}/${region}`;
+const firestoreClearUrl = `http://127.0.0.1:8080/emulator/v1/projects/${projectId}/databases/(default)/documents`;
+const authClearUrl = `http://127.0.0.1:9099/emulator/v1/projects/${projectId}/accounts`;
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
+process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:9199';
+process.env.GCLOUD_PROJECT = projectId;
+process.env.GOOGLE_CLOUD_PROJECT = projectId;
+
+const clientConfig = {
+  apiKey: 'demo-api-key',
+  authDomain: `${projectId}.firebaseapp.com`,
+  projectId,
+  storageBucket: `${projectId}.appspot.com`,
+  appId: '1:000000000000:web:0000000000000000000000',
+};
+
+type CallablePayload<T> = {
+  result?: T;
+  error?: {
+    status?: string;
+    message?: string;
+  };
+};
+
+type TestUser = {
+  uid: string;
+  email: string;
+  password: string;
+  token: string;
+};
+
+let testEnv: any;
+const clientApps: FirebaseApp[] = [];
+
+function uniqueEmail(prefix: string): string {
+  return `${prefix}-${Date.now()}-${randomUUID()}@example.test`;
+}
+
+function createClientAuth() {
+  const app = initializeClientApp(clientConfig, `callable-e2e-${randomUUID()}`);
+  clientApps.push(app);
+  const auth = getClientAuth(app);
+  connectAuthEmulator(auth, authEmulatorUrl, { disableWarnings: true });
+  return auth;
+}
+
+async function parseCallableResponse<T>(response: APIResponse): Promise<CallablePayload<T>> {
+  const text = await response.text();
+  return text ? JSON.parse(text) : {};
+}
+
+async function callFunction<T>(
+  request: APIRequestContext,
+  name: string,
+  data: Record<string, unknown> = {},
+  token?: string,
+): Promise<T> {
+  const response = await request.post(`${callableBaseUrl}/${name}`, {
+    data: { data },
+    headers: {
+      Origin: 'http://127.0.0.1:5173',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  const payload = await parseCallableResponse<T>(response);
+  if (!response.ok() || payload.error) {
+    throw new Error(payload.error?.message || `${name} failed with ${response.status()}`);
+  }
+  return payload.result as T;
+}
+
+async function expectCallableError(
+  request: APIRequestContext,
+  name: string,
+  data: Record<string, unknown>,
+  token: string | undefined,
+  message: RegExp,
+): Promise<void> {
+  const response = await request.post(`${callableBaseUrl}/${name}`, {
+    data: { data },
+    headers: {
+      Origin: 'http://127.0.0.1:5173',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  const payload = await parseCallableResponse<unknown>(response);
+  expect(payload.error?.message || '').toMatch(message);
+}
+
+async function withAdminDb<T>(fn: (firestore: any) => Promise<T>): Promise<T> {
+  let result!: T;
+  await testEnv.withSecurityRulesDisabled(async (context: any) => {
+    result = await fn(context.firestore());
+  });
+  return result;
+}
+
+async function setDoc(docPath: string, data: Record<string, unknown>): Promise<void> {
+  await withAdminDb(async (firestore) => {
+    await firestore.doc(docPath).set(data);
+  });
+}
+
+async function addDoc(collectionPath: string, data: Record<string, unknown>): Promise<string> {
+  return withAdminDb(async (firestore) => {
+    const ref = await firestore.collection(collectionPath).add(data);
+    return ref.id;
+  });
+}
+
+async function getDocData(docPath: string): Promise<Record<string, any> | undefined> {
+  return withAdminDb(async (firestore) => {
+    const snap = await firestore.doc(docPath).get();
+    return snap.exists ? snap.data() : undefined;
+  });
+}
+
+async function expectDocExists(docPath: string, exists: boolean): Promise<void> {
+  await withAdminDb(async (firestore) => {
+    const snap = await firestore.doc(docPath).get();
+    expect(snap.exists).toBe(exists);
+  });
+}
+
+async function collectionData(collectionPath: string): Promise<Array<Record<string, any>>> {
+  return withAdminDb(async (firestore) => {
+    const snap = await firestore.collection(collectionPath).get();
+    return snap.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
+  });
+}
+
+async function setCustomClaims(uid: string, claims: Record<string, unknown>): Promise<void> {
+  const response = await fetch(`${authEmulatorUrl}/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-api-key`, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer owner',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      localId: uid,
+      customAttributes: JSON.stringify(claims),
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`Could not set custom claims: ${await response.text()}`);
+  }
+}
+
+async function createSignedInUser(options: {
+  email?: string;
+  password?: string;
+  name?: string;
+  userName?: string;
+  admin?: boolean;
+} = {}): Promise<TestUser> {
+  const password = options.password ?? 'secret123';
+  const email = options.email ?? uniqueEmail(options.admin ? 'admin' : 'user');
+  const auth = createClientAuth();
+  const credential = await createUserWithEmailAndPassword(auth, email, password);
+  const uid = credential.user.uid;
+
+  await setDoc(`users/${uid}`, {
+    name: options.name ?? (options.admin ? 'Admin Tester' : 'User Tester'),
+    userName: options.userName ?? (options.admin ? 'admin-tester' : 'user-tester'),
+    email,
+    role: options.admin ? 'admin' : 'user',
+    votes: {},
+    moderated: false,
+    joinDate: new Date(),
+  });
+
+  if (options.admin) {
+    await setCustomClaims(uid, { admin: true });
+    await signOut(auth);
+    await signInWithEmailAndPassword(auth, email, password);
+  }
+
+  const token = await auth.currentUser!.getIdToken(true);
+  return { uid, email, password, token };
+}
+
+async function tokenFor(email: string, password: string): Promise<string> {
+  const auth = createClientAuth();
+  const credential = await signInWithEmailAndPassword(auth, email, password);
+  return credential.user.getIdToken(true);
+}
+
+async function clearEmulators(request: APIRequestContext): Promise<void> {
+  const firestoreResponse = await request.delete(firestoreClearUrl);
+  expect(firestoreResponse.ok()).toBe(true);
+  const authResponse = await request.delete(authClearUrl);
+  expect(authResponse.ok()).toBe(true);
+}
+
+function sampleGeojson(): string {
+  return JSON.stringify({
+    type: 'FeatureCollection',
+    features: [{
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [-97.712, 30.244] },
+      properties: { stroke: '#ff0000', text: 'Trail marker', unsafe: '<script>x</script>' },
+    }],
+  });
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId,
+    firestore: {
+      host: '127.0.0.1',
+      port: 8080,
+      rules: readFileSync(path.join(repoRoot, 'firebase_rules/firestore.rules'), 'utf8'),
+    },
+  });
+});
+
+test.afterAll(async () => {
+  await testEnv?.cleanup();
+});
+
+test.beforeEach(async ({ request }) => {
+  await clearEmulators(request);
+});
+
+test.afterEach(async () => {
+  await Promise.all(clientApps.splice(0).map((app) => deleteApp(app).catch(() => undefined)));
+});
+
+test('public signup, mailing list, and client-error callables write server-owned records', async ({ request }) => {
+  await callFunction(request, 'submitVolunteerSignup', {
+    name: ' Public Volunteer ',
+    email: 'PUBLIC@example.TEST',
+    phone: '(555) 123-4567',
+  });
+
+  const volunteers = await collectionData('volunteers');
+  expect(volunteers).toHaveLength(1);
+  expect(volunteers[0]).toMatchObject({
+    name: 'Public Volunteer',
+    email: 'public@example.test',
+    phone: '(555) 123-4567',
+  });
+
+  await callFunction(request, 'subscribeMailingList', { email: 'NEWS@example.TEST' });
+  await callFunction(request, 'subscribeMailingList', { email: 'news@example.test' });
+  expect(await collectionData('mailingList')).toMatchObject([{ email: 'news@example.test' }]);
+
+  await callFunction(request, 'logClientError', {
+    context: 'e2e-client-error<script>',
+    message: 'Something broke',
+    stack: 'stack line',
+    url: 'http://127.0.0.1:5173/',
+    userAgent: 'Playwright',
+    extra: { flow: 'public' },
+  });
+  const logs = await collectionData('errorLogs');
+  expect(logs).toHaveLength(1);
+  expect(logs[0]).toMatchObject({ context: 'e2e-client-error', message: 'Something broke', uid: null });
+});
+
+test('account callables create, update, sync, and remove owned user data', async ({ request }) => {
+  const email = uniqueEmail('created-account');
+  const password = 'secret123';
+  const created = await callFunction<{ uid: string }>(request, 'createAccount', {
+    name: 'Callable Account',
+    userName: 'Callable Account',
+    email,
+    password,
+  });
+
+  await tokenFor(email, password);
+  await expectDocExists(`users/${created.uid}`, true);
+
+  const token = await tokenFor(email, password);
+  await callFunction(request, 'updateAccountProfile', {
+    name: 'Updated Account',
+    userName: 'updated-account',
+  }, token);
+  await callFunction(request, 'syncUserEmail', { email }, token);
+
+  await setDoc('forumPosts/owned-post', {
+    author: 'Updated Account',
+    authorId: created.uid,
+    authorUserName: 'updated-account',
+    replies: [{
+      id: 'reply-1',
+      author: 'Updated Account',
+      authorId: created.uid,
+      authorUserName: 'updated-account',
+      text: 'Please remove me.',
+    }],
+  });
+  await setDoc('rsvps/owned-rsvp', { userId: created.uid, eventId: 'event-1' });
+  await setDoc('documents/owned-doc', { userId: created.uid, storagePath: `documents/${created.uid}/file.pdf` });
+  await setDoc('mailingList/owned-mail', { email });
+
+  await callFunction(request, 'deleteOwnAccountData', {}, token);
+
+  await expect(tokenFor(email, password)).rejects.toThrow();
+  await expectDocExists(`users/${created.uid}`, false);
+  await expectDocExists('rsvps/owned-rsvp', false);
+  await expectDocExists('documents/owned-doc', false);
+  await expectDocExists('mailingList/owned-mail', false);
+
+  const post = await getDocData('forumPosts/owned-post');
+  expect(post?.authorId).toBe('deleted');
+  expect(post?.replies[0].authorId).toBe('deleted');
+});
+
+test('RSVP and forum callables enforce auth and mutate event/forum state', async ({ request }) => {
+  await expectCallableError(request, 'submitRsvp', {
+    eventId: 'event-1',
+    name: 'No Auth',
+    email: 'no-auth@example.test',
+  }, undefined, /signed in/i);
+
+  const user = await createSignedInUser({ name: 'Forum User', userName: 'forum-user' });
+  await setDoc('events/event-1', {
+    title: 'Trail Cleanup',
+    date: '2026-07-01',
+    time: '9:00 AM',
+    location: 'Creek Park',
+    description: 'Bring water.',
+  });
+
+  const rsvp = await callFunction<{ id: string }>(request, 'submitRsvp', {
+    eventId: 'event-1',
+    name: 'Forum User',
+    email: user.email,
+    comments: 'See you there.',
+  }, user.token);
+  await expectDocExists(`rsvps/${rsvp.id}`, true);
+  await expectCallableError(request, 'submitRsvp', {
+    eventId: 'event-1',
+    name: 'Forum User',
+    email: user.email,
+  }, user.token, /already RSVPed/i);
+  await callFunction(request, 'cancelRsvp', { rsvpId: rsvp.id }, user.token);
+  await expectDocExists(`rsvps/${rsvp.id}`, false);
+
+  const post = await callFunction<{ id: string; status: string }>(request, 'submitForumPost', {
+    title: 'Cleanup plan',
+    content: 'Meet near the bridge.',
+  }, user.token);
+  expect(post.status).toBe('approved');
+
+  const replyResult = await callFunction<{ reply: { id: string } }>(request, 'submitReply', {
+    postId: post.id,
+    text: 'I can bring bags.',
+  }, user.token);
+  await callFunction(request, 'castVote', { postId: post.id, type: 'up' }, user.token);
+  await callFunction(request, 'castVote', { postId: post.id, replyId: replyResult.reply.id, type: 'down' }, user.token);
+  await callFunction(request, 'flagContent', { postId: post.id }, user.token);
+  await callFunction(request, 'flagContent', { postId: post.id, replyId: replyResult.reply.id }, user.token);
+
+  const savedPost = await getDocData(`forumPosts/${post.id}`);
+  expect(savedPost).toMatchObject({ flagged: true, upvotes: 1, downvotes: 0 });
+  expect(savedPost?.replies[0]).toMatchObject({ flagged: true, downvotes: 1 });
+});
+
+test('document callables create user/admin records and enforce admin lifecycle actions', async ({ request }) => {
+  const user = await createSignedInUser({ name: 'Doc User', userName: 'doc-user' });
+  const admin = await createSignedInUser({ admin: true, name: 'Doc Admin', userName: 'doc-admin' });
+
+  await expectCallableError(request, 'setDocumentStatus', {
+    id: 'missing',
+    status: 'approved',
+  }, user.token, /Admin access/i);
+
+  await expectCallableError(request, 'createDocumentRecord', {
+    title: 'Wrong path',
+    storagePath: 'documents/not-owner/file.pdf',
+  }, user.token, /not owned/i);
+
+  const userDoc = await callFunction<{ id: string }>(request, 'createDocumentRecord', {
+    title: 'User Packet',
+    name: 'packet.pdf',
+    contentType: 'application/pdf',
+    size: '12 KB',
+    notes: 'Needs review.',
+    visibility: 'public',
+    storageUrl: 'http://127.0.0.1/file.pdf',
+    storagePath: `documents/${user.uid}/packet.pdf`,
+  }, user.token);
+  await expectDocExists(`documents/${userDoc.id}`, true);
+
+  const adminDoc = await callFunction<{ id: string }>(request, 'createAdminDocumentRecord', {
+    title: 'Admin Packet',
+    name: 'admin.pdf',
+    contentType: 'application/pdf',
+    size: '24 KB',
+    notes: 'Published admin packet.',
+    publish: true,
+    storageUrl: 'http://127.0.0.1/admin.pdf',
+    storagePath: `documents/${admin.uid}/admin.pdf`,
+  }, admin.token);
+
+  await callFunction(request, 'setDocumentStatus', { id: userDoc.id, status: 'approved' }, admin.token);
+  const published = await callFunction<{ published: boolean }>(request, 'toggleDocumentPublished', { id: userDoc.id }, admin.token);
+  expect(published.published).toBe(true);
+
+  const updatedUserDoc = await getDocData(`documents/${userDoc.id}`);
+  expect(updatedUserDoc).toMatchObject({ status: 'approved', published: true });
+
+  await callFunction(request, 'deleteDocumentRecord', { id: adminDoc.id }, admin.token);
+  await expectDocExists(`documents/${adminDoc.id}`, false);
+});
+
+test('admin CRUD, content, and user-management callables are admin-only and update records', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const user = await createSignedInUser({ name: 'Managed User', userName: 'managed-user' });
+
+  await expectCallableError(request, 'deleteVolunteer', { id: 'missing' }, user.token, /Admin access/i);
+
+  const volunteerId = await addDoc('volunteers', { name: 'Old Volunteer', email: 'old@example.test', phone: '' });
+  await callFunction(request, 'updateVolunteer', {
+    id: volunteerId,
+    name: 'New Volunteer',
+    email: 'new@example.test',
+    phone: '555-1000',
+  }, admin.token);
+  await expectDocExists(`volunteers/${volunteerId}`, true);
+  expect(await getDocData(`volunteers/${volunteerId}`)).toMatchObject({ name: 'New Volunteer', email: 'new@example.test' });
+  await callFunction(request, 'deleteVolunteer', { id: volunteerId }, admin.token);
+  await expectDocExists(`volunteers/${volunteerId}`, false);
+
+  const mailingId = await addDoc('mailingList', { email: 'subscriber@example.test' });
+  await callFunction(request, 'removeMailingListEntry', { id: mailingId }, admin.token);
+  await expectDocExists(`mailingList/${mailingId}`, false);
+
+  const savedEvent = await callFunction<{ id: string }>(request, 'saveEvent', {
+    title: 'Admin Cleanup',
+    date: '2026-08-01',
+    time: '8:30 AM',
+    location: 'Trailhead',
+    description: 'Admin-created event.',
+    lat: 30.24,
+    lng: -97.71,
+  }, admin.token);
+  await callFunction(request, 'saveEvent', {
+    id: savedEvent.id,
+    title: 'Updated Admin Cleanup',
+    date: '2026-08-01',
+    time: '9:00 AM',
+    location: 'Trailhead',
+    description: 'Updated event.',
+  }, admin.token);
+  expect(await getDocData(`events/${savedEvent.id}`)).toMatchObject({ title: 'Updated Admin Cleanup' });
+  await callFunction(request, 'deleteEvent', { id: savedEvent.id }, admin.token);
+  await expectDocExists(`events/${savedEvent.id}`, false);
+
+  await callFunction(request, 'saveSiteContent', {
+    mission: '**Mission** text',
+    goals: 'Goal text',
+    about: {
+      name: 'Admin Lead',
+      bio: 'Lead bio',
+      imageUrl: 'https://example.test/profile.png',
+      imagePath: 'siteContent/profile_test.png',
+    },
+  }, admin.token);
+  expect(await getDocData('siteContent/main')).toMatchObject({
+    mission: '**Mission** text',
+    updatedBy: admin.uid,
+  });
+
+  const linkedVolunteerId = await addDoc('volunteers', { name: 'Linked Old', email: 'old-linked@example.test', phone: '' });
+  await callFunction(request, 'toggleUserModeration', { uid: user.uid }, admin.token);
+  await callFunction(request, 'saveAdminUserProfile', {
+    uid: user.uid,
+    volunteerId: linkedVolunteerId,
+    name: 'Managed Renamed',
+    userName: 'managed-renamed',
+    email: 'managed-renamed@example.test',
+    phone: '555-2222',
+  }, admin.token);
+  expect(await getDocData(`users/${user.uid}`)).toMatchObject({
+    moderated: true,
+    name: 'Managed Renamed',
+    userName: 'managed-renamed',
+    email: 'managed-renamed@example.test',
+  });
+  expect(await getDocData(`volunteers/${linkedVolunteerId}`)).toMatchObject({ name: 'Managed Renamed', email: 'managed-renamed@example.test' });
+
+  await setDoc('forumPosts/managed-post', {
+    author: 'Managed Renamed',
+    authorId: user.uid,
+    authorUserName: 'managed-renamed',
+    replies: [{ id: 'managed-reply', author: 'Managed Renamed', authorId: user.uid, authorUserName: 'managed-renamed' }],
+  });
+  const anonymized = await callFunction<{ changed: number }>(request, 'adminAnonymizeForumPosts', { uid: user.uid }, admin.token);
+  expect(anonymized.changed).toBe(1);
+
+  await setDoc('rsvps/managed-rsvp', { userId: user.uid });
+  await setDoc('documents/managed-doc', { userId: user.uid });
+  await setDoc('mailingList/managed-mail', { email: 'managed-renamed@example.test' });
+  await callFunction(request, 'adminDeleteUserData', { uid: user.uid, email: 'managed-renamed@example.test' }, admin.token);
+  await expectDocExists(`users/${user.uid}`, false);
+  await expectDocExists('rsvps/managed-rsvp', false);
+  await expectDocExists('documents/managed-doc', false);
+  await expectDocExists('mailingList/managed-mail', false);
+});
+
+test('admin forum and overlay moderation callables publish, reject, and delete records', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+
+  const forumId = await addDoc('forumPosts', {
+    status: 'pending',
+    flagged: true,
+    replies: [
+      { id: 'reply-1', text: 'Flagged reply', flagged: true },
+      { id: 'reply-2', text: 'Second reply', flagged: false },
+    ],
+  });
+  await callFunction(request, 'approveForumPost', { id: forumId }, admin.token);
+  await callFunction(request, 'unflagForumReply', { postId: forumId, replyId: 'reply-1' }, admin.token);
+  await callFunction(request, 'deleteForumReply', { postId: forumId, replyId: 'reply-2' }, admin.token);
+  const forum = await getDocData(`forumPosts/${forumId}`);
+  expect(forum).toMatchObject({ status: 'approved', flagged: false });
+  expect(forum?.replies).toEqual([{ id: 'reply-1', text: 'Flagged reply', flagged: false }]);
+  await callFunction(request, 'deleteForumPost', { id: forumId }, admin.token);
+  await expectDocExists(`forumPosts/${forumId}`, false);
+
+  const imported = await callFunction<{ id: string }>(request, 'importOverlay', {
+    name: 'Imported Overlay',
+    description: 'Imported from E2E.',
+    color: '#00ff00',
+    geojson: sampleGeojson(),
+  }, admin.token);
+  expect(await getDocData(`overlays/${imported.id}`)).toMatchObject({
+    name: 'Imported Overlay',
+    featureCount: 1,
+    published: true,
+  });
+  const toggled = await callFunction<{ published: boolean }>(request, 'toggleOverlayPublished', { id: imported.id }, admin.token);
+  expect(toggled.published).toBe(false);
+  await callFunction(request, 'deleteOverlay', { id: imported.id }, admin.token);
+  await expectDocExists(`overlays/${imported.id}`, false);
+
+  const uploadId = await addDoc('overlayUploads', {
+    name: 'Uploaded Overlay',
+    description: 'Review me.',
+    color: '#3366ff',
+    geojson: sampleGeojson(),
+    status: 'pending',
+  });
+  const approved = await callFunction<{ id: string }>(request, 'approveOverlayUpload', { uploadId }, admin.token);
+  expect(await getDocData(`overlays/${approved.id}`)).toMatchObject({ sourceUploadId: uploadId });
+  expect(await getDocData(`overlayUploads/${uploadId}`)).toMatchObject({ status: 'approved', deployedOverlayId: approved.id, reviewedBy: admin.uid });
+
+  const rejectId = await addDoc('overlayUploads', {
+    name: 'Rejected Overlay',
+    description: 'Reject me.',
+    color: '#3366ff',
+    geojson: sampleGeojson(),
+    status: 'pending',
+  });
+  await callFunction(request, 'rejectOverlayUpload', { uploadId: rejectId, note: 'Needs cleanup.' }, admin.token);
+  expect(await getDocData(`overlayUploads/${rejectId}`)).toMatchObject({ status: 'rejected', reviewNote: 'Needs cleanup.', reviewedBy: admin.uid });
+
+  const deleteId = await addDoc('overlayUploads', {
+    name: 'Delete Overlay',
+    description: 'Delete me.',
+    color: '#3366ff',
+    geojson: sampleGeojson(),
+    status: 'pending',
+  });
+  await callFunction(request, 'deleteOverlayUpload', { uploadId: deleteId }, admin.token);
+  await expectDocExists(`overlayUploads/${deleteId}`, false);
+});

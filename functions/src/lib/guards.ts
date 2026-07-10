@@ -7,6 +7,14 @@ export function requireAuth(request: CallableRequest) {
   return { uid: request.auth.uid, token: request.auth.token };
 }
 
+export function requireAdmin(request: CallableRequest) {
+  const auth = requireAuth(request);
+  if (auth.token.admin !== true) {
+    throw new HttpsError('permission-denied', 'Admin access is required.');
+  }
+  return auth;
+}
+
 export function clientIp(request: CallableRequest): string {
   const fwd = request.rawRequest.headers['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd) return fwd.split(',')[0].trim();

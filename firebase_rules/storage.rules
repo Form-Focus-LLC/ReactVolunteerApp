@@ -51,7 +51,8 @@ service firebase.storage {
                     && isAllowedDocumentType()
                     && request.resource.metadata.published in ['true', 'false'];
 
-      allow delete: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin()
+                    || (isOwner(userId) && resource.metadata.published != 'true');
     }
 
     match /backgrounds/{fileName} {

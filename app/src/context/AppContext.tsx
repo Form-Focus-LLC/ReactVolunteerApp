@@ -1,10 +1,9 @@
 // context/AppContext.jsx
 import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, updateProfile as updateAuthProfile } from 'firebase/auth';
-import { collection, doc, addDoc, deleteDoc, increment, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { deleteObject, getDownloadURL, ref, updateMetadata, uploadBytes } from 'firebase/storage';
-import { auth, db, storage } from '../firebase';
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { auth, storage } from '../firebase';
 import {
   LIMITS,
   detectMalicious,
@@ -27,16 +26,20 @@ import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { useUserData } from '../hooks/useUserData';
-import { approveUpload, rejectUpload, deleteUpload, togglePublished } from '../services/overlayApprovalService';
-import { requestPasswordReset, sanitizeAccountProfile } from '../services/accountService';
-import { cleanupUserData } from '../services/accountCleanup';
-import { anonymizeForumPostsForUser } from '../services/forumAnonymization';
+import { requestPasswordReset } from '../services/accountService';
 
 import {
-  createAccountFn, deleteOwnAccountDataFn, submitVolunteerSignupFn, subscribeMailingListFn,
+  createAccountFn, submitVolunteerSignupFn, subscribeMailingListFn,
   submitRsvpFn, cancelRsvpFn, submitForumPostFn, submitReplyFn, castVoteFn, flagContentFn,
   callableErrorMessage,
-} from '../lib/callables';
+  createDocumentRecordFn, createAdminDocumentRecordFn, setDocumentStatusFn,
+  toggleDocumentPublishedFn, deleteDocumentRecordFn, deleteVolunteerFn, updateVolunteerFn,
+  removeMailingListEntryFn, saveEventFn, deleteEventFn, approveForumPostFn,
+  deleteForumPostFn, deleteForumReplyFn, unflagForumReplyFn, importOverlayFn,
+  deleteOverlayFn, toggleOverlayPublishedFn, approveOverlayUploadFn, rejectOverlayUploadFn,
+  deleteOverlayUploadFn, toggleUserModerationFn, saveAdminUserProfileFn,
+  adminAnonymizeForumPostsFn, adminDeleteUserDataFn,
+} from '../libs/callables';
 
 const AppContext = createContext<any>(null);
 // eslint-disable-next-line react-refresh/only-export-components
@@ -385,19 +388,13 @@ const flagReply = async (postId, replyId) => {
         thumbnailPath = thumbPath;
       }
 
-      await addDoc(collection(db, 'documents'), {
-        userId: currentUser.id,
-        userName: currentUser.name,
-        userEmail: currentUser.email,
+      await createDocumentRecordFn({
         title: cleanTitle,
         notes: cleanNotes,
         name: safeName,
-        type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
+        contentType: file.type,
         size: `${(file.size / 1024).toFixed(0)} KB`,
         visibility: uploadForm.visibility === 'public' ? 'public' : 'private',
-        published: false,
-        uploadDate: serverTimestamp(),
-        status: 'pending',
         storageUrl,
         storagePath: filePath,
         thumbnailUrl,
@@ -460,24 +457,17 @@ const flagReply = async (postId, replyId) => {
         thumbnailPath = thumbPath;
       }
 
-      await addDoc(collection(db, 'documents'), {
-        userId: currentUser.id,
-        userName: currentUser.name,
-        userEmail: currentUser.email,
+      await createAdminDocumentRecordFn({
         title: cleanTitle,
         notes: cleanNotes,
         name: safeName,
-        type: file.type.includes('pdf') ? 'PDF' : file.type.includes('png') ? 'PNG' : 'JPG',
+        contentType: file.type,
         size: `${(file.size / 1024).toFixed(0)} KB`,
-        visibility: 'public',
-        published: !!adminUploadForm.publish,
-        uploadDate: serverTimestamp(),
-        status: 'approved',
         storageUrl,
         storagePath: filePath,
         thumbnailUrl,
         thumbnailPath,
-        uploadedByAdmin: true,
+        publish: !!adminUploadForm.publish,
       });
       setAdminUploadForm({ title: '', notes: '', publish: true, file: null });
     } catch (err) {
@@ -490,7 +480,7 @@ const flagReply = async (postId, replyId) => {
 
 
   const deleteVolunteer = async (id) => {
-    try { await deleteDoc(doc(db, 'volunteers', id)); }
+    try { await deleteVolunteerFn({ id }); }
     catch (err) { logError(err, 'deleteVolunteer', { id }); }
   };
 
@@ -502,7 +492,7 @@ const flagReply = async (postId, replyId) => {
         phone: editForm.phone,
       });
       if (!clean.name || !clean.email) return;
-      await updateDoc(doc(db, 'volunteers', editingId), clean);
+      await updateVolunteerFn({ id: editingId, ...clean });
       setEditingId(null);
     } catch (err) {
       logError(err, 'saveEdit', { editingId });
@@ -510,7 +500,7 @@ const flagReply = async (postId, replyId) => {
   };
 
   const removeMail = async (item) => {
-    try { await deleteDoc(doc(db, 'mailingList', item.id)); }
+    try { await removeMailingListEntryFn({ id: item.id }); }
     catch (err) { logError(err, 'removeMail', { id: item?.id }); }
   };
 
@@ -528,11 +518,7 @@ const flagReply = async (postId, replyId) => {
     if (descCheck.blocked) { setEventError(`Invalid content: ${descCheck.reason}`); return; }
 
     try {
-      if (editingEventId) {
-        await updateDoc(doc(db, 'events', editingEventId), clean);
-      } else {
-        await addDoc(collection(db, 'events'), { ...clean, createdAt: serverTimestamp() });
-      }
+      await saveEventFn({ id: editingEventId || undefined, ...clean });
       setShowEventModal(false);
     } catch (err) {
       setEventError('Could not save event. Please try again.');
@@ -541,28 +527,28 @@ const flagReply = async (postId, replyId) => {
   };
 
   const deleteEvent = async (id) => {
-    try { await deleteDoc(doc(db, 'events', id)); }
+    try { await deleteEventFn({ id }); }
     catch (err) { logError(err, 'deleteEvent', { id }); }
   };
 
   const approveDoc = async (id) => {
-    try { await updateDoc(doc(db, 'documents', id), { status: 'approved' }); }
+    try { await setDocumentStatusFn({ id, status: 'approved' }); }
     catch (err) { logError(err, 'approveDoc', { id }); }
   };
 
   const rejectDoc = async (id) => {
-    try { await updateDoc(doc(db, 'documents', id), { status: 'rejected' }); }
+    try { await setDocumentStatusFn({ id, status: 'rejected' }); }
     catch (err) { logError(err, 'rejectDoc', { id }); }
   };
 
   const approvePost = async (id) => {
-    try { await updateDoc(doc(db, 'forumPosts', id), { status: 'approved', flagged: false }); }
+    try { await approveForumPostFn({ id }); }
     catch (err) { logError(err, 'approvePost', { id }); }
   };
 
   const deletePost = async (id) => {
     try {
-      await deleteDoc(doc(db, 'forumPosts', id));
+      await deleteForumPostFn({ id });
       setAdminViewThread(null);
       setSelectedPost(null);
     } catch (err) {
@@ -572,12 +558,7 @@ const flagReply = async (postId, replyId) => {
 
   const deleteReply = async (postId, replyId) => {
     try {
-      const post = forumPosts.find(p => p.id === postId);
-      if (!post) return;
-
-      await updateDoc(doc(db, 'forumPosts', postId), {
-        replies: (post.replies || []).filter(r => r.id !== replyId),
-      });
+      await deleteForumReplyFn({ postId, replyId });
     } catch (err) {
       logError(err, 'deleteReply', { postId, replyId });
     }
@@ -585,12 +566,7 @@ const flagReply = async (postId, replyId) => {
 
   const unflagReply = async (postId, replyId) => {
     try {
-      const post = forumPosts.find(p => p.id === postId);
-      if (!post) return;
-
-      await updateDoc(doc(db, 'forumPosts', postId), {
-        replies: (post.replies || []).map(r => r.id === replyId ? { ...r, flagged: false } : r),
-      });
+      await unflagForumReplyFn({ postId, replyId });
     } catch (err) {
       logError(err, 'unflagReply', { postId, replyId });
     }
@@ -598,11 +574,7 @@ const flagReply = async (postId, replyId) => {
 
   const togglePublishDoc = async (d) => {
     try {
-      const next = !d.published;
-      const metadata = { customMetadata: { published: next ? 'true' : 'false' } };
-      if (d.storagePath) await updateMetadata(ref(storage, d.storagePath), metadata);
-      if (d.thumbnailPath) await updateMetadata(ref(storage, d.thumbnailPath), metadata);
-      await updateDoc(doc(db, 'documents', d.id), { published: next });
+      await toggleDocumentPublishedFn({ id: d.id });
     } catch (err) {
       logError(err, 'togglePublishDoc', { id: d.id });
     }
@@ -610,9 +582,7 @@ const flagReply = async (postId, replyId) => {
 
   const deleteDocRecord = async (d) => {
     try {
-      if (d.storagePath) await deleteObject(ref(storage, d.storagePath)).catch(() => {});
-      if (d.thumbnailPath) await deleteObject(ref(storage, d.thumbnailPath)).catch(() => {});
-      await deleteDoc(doc(db, 'documents', d.id));
+      await deleteDocumentRecordFn({ id: d.id });
     } catch (err) {
       logError(err, 'deleteDocRecord', { id: d?.id });
     }
@@ -639,14 +609,11 @@ const flagReply = async (postId, replyId) => {
 
     try {
       const cleanGeojson = JSON.parse(JSON.stringify(geojson));
-      await addDoc(collection(db, 'overlays'), {
+      await importOverlayFn({
         name: importName.trim(),
         description: importDesc.trim() || '',
         color: importColor || cleanGeojson.features?.[0]?.properties?.stroke || '#3366ff',
         geojson: JSON.stringify(cleanGeojson),
-        featureCount: cleanGeojson.features?.length || 0,
-        createdAt: serverTimestamp(),
-        published: true,
       });
       setShowImportModal(false);
       setImportJson('');
@@ -689,31 +656,21 @@ const flagReply = async (postId, replyId) => {
   };
 
   const deleteOverlayGroup = async (id) => {
-    try { await deleteDoc(doc(db, 'overlays', id)); }
+    try { await deleteOverlayFn({ id }); }
     catch (err) { logError(err, 'deleteOverlayGroup', { id }); }
   };
 
   const approveOverlayUpload = async (uploadId) => {
-    if (!currentUser) return;
-    const upload = overlayUploads.find(u => u.id === uploadId);
-    if (!upload) return;
     try {
-      await approveUpload(uploadId, {
-        name: upload.name,
-        description: upload.description || '',
-        color: upload.color || '#3366ff',
-        geojson: upload.geojson,
-        featureCount: upload.featureCount || 0,
-      }, currentUser.id);
+      await approveOverlayUploadFn({ uploadId });
     } catch (err) {
       logError(err, 'approveOverlayUpload', { uploadId });
     }
   };
 
   const rejectOverlayUpload = async (uploadId, note = '') => {
-    if (!currentUser) return;
     try {
-      await rejectUpload(uploadId, currentUser.id, note);
+      await rejectOverlayUploadFn({ uploadId, note });
     } catch (err) {
       logError(err, 'rejectOverlayUpload', { uploadId });
     }
@@ -721,17 +678,15 @@ const flagReply = async (postId, replyId) => {
 
   const deleteOverlayUpload = async (uploadId) => {
     try {
-      await deleteUpload(uploadId);
+      await deleteOverlayUploadFn({ uploadId });
     } catch (err) {
       logError(err, 'deleteOverlayUpload', { uploadId });
     }
   };
 
-    const toggleOverlayPublished = async (id) => {
-    const overlay = overlayGroups.find(g => g.id === id);
-    if (!overlay) return;
+  const toggleOverlayPublished = async (id) => {
     try {
-      await togglePublished(id, overlay.published !== false);
+      await toggleOverlayPublishedFn({ id });
     } catch (err) {
       logError(err, 'toggleOverlayPublished', { id });
     }
@@ -759,7 +714,7 @@ const flagReply = async (postId, replyId) => {
 
   const toggleUserModeration = async (uid, current) => {
     try {
-      await updateDoc(doc(db, 'users', uid), { moderated: !current });
+      await toggleUserModerationFn({ uid });
     } catch (err) {
       logError(err, 'toggleUserModeration', { uid });
     }
@@ -774,32 +729,13 @@ const flagReply = async (postId, replyId) => {
     if (!cleanName) throw new Error('Please enter a valid name.');
     if (!cleanEmail) throw new Error('Please enter a valid email address.');
 
-    const saved = {
+    const res = await saveAdminUserProfileFn({
       ...profile,
       name: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
-    };
-
-    if (profile.uid) {
-      const cleanProfile = sanitizeAccountProfile({
-        name: cleanName,
-        userName: profile.userName || '',
-      });
-      await updateDoc(doc(db, 'users', profile.uid), {
-        ...cleanProfile,
-        email: cleanEmail,
-      });
-      saved.userName = cleanProfile.userName;
-    }
-
-    if (profile.volunteerId) {
-      await updateDoc(doc(db, 'volunteers', profile.volunteerId), {
-        name: cleanName,
-        email: cleanEmail,
-        phone: cleanPhone,
-      });
-    }
+    });
+    const saved = res.data as typeof profile;
 
     setAdminProfileUser(saved);
     return saved;
@@ -807,7 +743,8 @@ const flagReply = async (postId, replyId) => {
 
   const adminAnonymizeForumPosts = async (uid) => {
     if (!isAdmin || !uid) throw new Error('Admin access is required.');
-    return anonymizeForumPostsForUser(uid, forumPosts, { includeReplyOnlyPosts: true });
+    const res = await adminAnonymizeForumPostsFn({ uid });
+    return (res.data as { changed?: number }).changed ?? 0;
   };
 
   const openProfileForVolunteer = (v) => {
@@ -850,7 +787,7 @@ const flagReply = async (postId, replyId) => {
 
   const adminDeleteUserData = async (uid, email) => {
     try {
-      await cleanupUserData(uid, email, forumPosts);
+      await adminDeleteUserDataFn({ uid, email });
       setAdminProfileUser(null);
     } catch (err) {
       logError(err, 'adminDeleteUserData', { uid });

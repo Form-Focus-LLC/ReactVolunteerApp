@@ -85,6 +85,23 @@ describe('document storage rules', () => {
       customMetadata: { published: 'true' },
     }));
   });
+
+  it('prevents owners from deleting published documents while preserving private cleanup', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('documents/user1/private-delete.pdf').put(pdf, {
+        contentType: 'application/pdf',
+        customMetadata: { published: 'false' },
+      });
+      await ctx.storage().ref('documents/user1/published-delete.pdf').put(pdf, {
+        contentType: 'application/pdf',
+        customMetadata: { published: 'true' },
+      });
+    });
+
+    await assertSucceeds(userStorage().ref('documents/user1/private-delete.pdf').delete());
+    await assertFails(userStorage().ref('documents/user1/published-delete.pdf').delete());
+    await assertSucceeds(adminStorage().ref('documents/user1/published-delete.pdf').delete());
+  });
 });
 
 describe('site content profile image storage rules', () => {

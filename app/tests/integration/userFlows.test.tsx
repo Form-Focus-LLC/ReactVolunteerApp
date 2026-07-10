@@ -21,6 +21,39 @@ const mocks = vi.hoisted(() => ({
   uploadBytes: vi.fn(),
   getDownloadURL: vi.fn(),
   logError: vi.fn(),
+  createAccountFn: vi.fn(),
+  submitVolunteerSignupFn: vi.fn(),
+  subscribeMailingListFn: vi.fn(),
+  submitRsvpFn: vi.fn(),
+  cancelRsvpFn: vi.fn(),
+  submitForumPostFn: vi.fn(),
+  submitReplyFn: vi.fn(),
+  castVoteFn: vi.fn(),
+  flagContentFn: vi.fn(),
+  createDocumentRecordFn: vi.fn(),
+  createAdminDocumentRecordFn: vi.fn(),
+  setDocumentStatusFn: vi.fn(),
+  toggleDocumentPublishedFn: vi.fn(),
+  deleteDocumentRecordFn: vi.fn(),
+  deleteVolunteerFn: vi.fn(),
+  updateVolunteerFn: vi.fn(),
+  removeMailingListEntryFn: vi.fn(),
+  saveEventFn: vi.fn(),
+  deleteEventFn: vi.fn(),
+  approveForumPostFn: vi.fn(),
+  deleteForumPostFn: vi.fn(),
+  deleteForumReplyFn: vi.fn(),
+  unflagForumReplyFn: vi.fn(),
+  importOverlayFn: vi.fn(),
+  deleteOverlayFn: vi.fn(),
+  toggleOverlayPublishedFn: vi.fn(),
+  approveOverlayUploadFn: vi.fn(),
+  rejectOverlayUploadFn: vi.fn(),
+  deleteOverlayUploadFn: vi.fn(),
+  toggleUserModerationFn: vi.fn(),
+  saveAdminUserProfileFn: vi.fn(),
+  adminAnonymizeForumPostsFn: vi.fn(),
+  adminDeleteUserDataFn: vi.fn(),
   state: {
     auth: { currentUser: null, isAdmin: false, userVotes: {} },
     publicData: { events: [], forumPosts: [], publicDocs: [], overlayGroups: [] },
@@ -79,6 +112,46 @@ vi.mock('firebase/storage', () => ({
 }));
 
 vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {} }));
+vi.mock('../../src/libs/callables', () => ({
+  createAccountFn: mocks.createAccountFn,
+  submitVolunteerSignupFn: mocks.submitVolunteerSignupFn,
+  subscribeMailingListFn: mocks.subscribeMailingListFn,
+  submitRsvpFn: mocks.submitRsvpFn,
+  cancelRsvpFn: mocks.cancelRsvpFn,
+  submitForumPostFn: mocks.submitForumPostFn,
+  submitReplyFn: mocks.submitReplyFn,
+  castVoteFn: mocks.castVoteFn,
+  flagContentFn: mocks.flagContentFn,
+  createDocumentRecordFn: mocks.createDocumentRecordFn,
+  createAdminDocumentRecordFn: mocks.createAdminDocumentRecordFn,
+  setDocumentStatusFn: mocks.setDocumentStatusFn,
+  toggleDocumentPublishedFn: mocks.toggleDocumentPublishedFn,
+  deleteDocumentRecordFn: mocks.deleteDocumentRecordFn,
+  deleteVolunteerFn: mocks.deleteVolunteerFn,
+  updateVolunteerFn: mocks.updateVolunteerFn,
+  removeMailingListEntryFn: mocks.removeMailingListEntryFn,
+  saveEventFn: mocks.saveEventFn,
+  deleteEventFn: mocks.deleteEventFn,
+  approveForumPostFn: mocks.approveForumPostFn,
+  deleteForumPostFn: mocks.deleteForumPostFn,
+  deleteForumReplyFn: mocks.deleteForumReplyFn,
+  unflagForumReplyFn: mocks.unflagForumReplyFn,
+  importOverlayFn: mocks.importOverlayFn,
+  deleteOverlayFn: mocks.deleteOverlayFn,
+  toggleOverlayPublishedFn: mocks.toggleOverlayPublishedFn,
+  approveOverlayUploadFn: mocks.approveOverlayUploadFn,
+  rejectOverlayUploadFn: mocks.rejectOverlayUploadFn,
+  deleteOverlayUploadFn: mocks.deleteOverlayUploadFn,
+  toggleUserModerationFn: mocks.toggleUserModerationFn,
+  saveAdminUserProfileFn: mocks.saveAdminUserProfileFn,
+  adminAnonymizeForumPostsFn: mocks.adminAnonymizeForumPostsFn,
+  adminDeleteUserDataFn: mocks.adminDeleteUserDataFn,
+  callableErrorMessage: (err, fallback) => (
+    typeof err?.code === 'string' && err.code.startsWith('functions/')
+      ? err?.message || fallback
+      : fallback
+  ),
+}));
 vi.mock('../../src/utils/logError', () => ({ logError: mocks.logError }));
 vi.mock('../../src/utils/thumbnail', () => ({ makeThumbnail: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../../src/components/Map', () => ({ default: () => <div data-testid="map-view" /> }));
@@ -182,6 +255,7 @@ function ForumDetailHarness() {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   mocks.addDoc.mockResolvedValue({ id: 'new-doc' });
   mocks.setDoc.mockResolvedValue(undefined);
   mocks.updateDoc.mockResolvedValue(undefined);
@@ -199,6 +273,39 @@ beforeEach(() => {
   mocks.getBlob.mockResolvedValue(new Blob(['ok'], { type: 'application/pdf' }));
   mocks.uploadBytes.mockResolvedValue({});
   mocks.getDownloadURL.mockResolvedValue('https://example.test/document.pdf');
+  mocks.createAccountFn.mockResolvedValue({ data: { uid: 'new-user' } });
+  mocks.submitVolunteerSignupFn.mockResolvedValue({ data: { ok: true } });
+  mocks.subscribeMailingListFn.mockResolvedValue({ data: { ok: true } });
+  mocks.submitRsvpFn.mockResolvedValue({ data: { id: 'rsvp-1' } });
+  mocks.cancelRsvpFn.mockResolvedValue({ data: { ok: true } });
+  mocks.submitForumPostFn.mockResolvedValue({ data: { id: 'post-1', status: 'approved' } });
+  mocks.submitReplyFn.mockResolvedValue({ data: { reply: { id: 'reply-1' } } });
+  mocks.castVoteFn.mockResolvedValue({ data: { votes: {} } });
+  mocks.flagContentFn.mockResolvedValue({ data: { ok: true } });
+  mocks.createDocumentRecordFn.mockResolvedValue({ data: { id: 'doc-1' } });
+  mocks.createAdminDocumentRecordFn.mockResolvedValue({ data: { id: 'doc-1' } });
+  mocks.setDocumentStatusFn.mockResolvedValue({ data: { ok: true } });
+  mocks.toggleDocumentPublishedFn.mockResolvedValue({ data: { published: true } });
+  mocks.deleteDocumentRecordFn.mockResolvedValue({ data: { ok: true } });
+  mocks.deleteVolunteerFn.mockResolvedValue({ data: { ok: true } });
+  mocks.updateVolunteerFn.mockResolvedValue({ data: { ok: true } });
+  mocks.removeMailingListEntryFn.mockResolvedValue({ data: { ok: true } });
+  mocks.saveEventFn.mockResolvedValue({ data: { id: 'event-1' } });
+  mocks.deleteEventFn.mockResolvedValue({ data: { ok: true } });
+  mocks.approveForumPostFn.mockResolvedValue({ data: { ok: true } });
+  mocks.deleteForumPostFn.mockResolvedValue({ data: { ok: true } });
+  mocks.deleteForumReplyFn.mockResolvedValue({ data: { ok: true } });
+  mocks.unflagForumReplyFn.mockResolvedValue({ data: { ok: true } });
+  mocks.importOverlayFn.mockResolvedValue({ data: { id: 'overlay-1' } });
+  mocks.deleteOverlayFn.mockResolvedValue({ data: { ok: true } });
+  mocks.toggleOverlayPublishedFn.mockResolvedValue({ data: { published: false } });
+  mocks.approveOverlayUploadFn.mockResolvedValue({ data: { id: 'overlay-1' } });
+  mocks.rejectOverlayUploadFn.mockResolvedValue({ data: { ok: true } });
+  mocks.deleteOverlayUploadFn.mockResolvedValue({ data: { ok: true } });
+  mocks.toggleUserModerationFn.mockResolvedValue({ data: { moderated: true } });
+  mocks.saveAdminUserProfileFn.mockResolvedValue({ data: {} });
+  mocks.adminAnonymizeForumPostsFn.mockResolvedValue({ data: { changed: 0 } });
+  mocks.adminDeleteUserDataFn.mockResolvedValue({ data: { ok: true } });
   mocks.state.auth = { currentUser: null, isAdmin: false, userVotes: {} };
   mocks.state.publicData = { events: [], forumPosts: [], publicDocs: [], overlayGroups: [] };
   mocks.state.userData = { rsvps: [] };
@@ -308,13 +415,16 @@ describe('home page signup flows', () => {
     await user.type(screen.getAllByPlaceholderText('Email')[0], 'jane@example.com');
     await user.click(screen.getByRole('button', { name: /sign up/i }));
 
-    await waitFor(() => expect(mocks.addDoc).toHaveBeenCalled());
-    expect(mocks.addDoc.mock.calls[0][0]).toMatchObject({ name: 'volunteers' });
+    await waitFor(() => expect(mocks.submitVolunteerSignupFn).toHaveBeenCalledWith({
+      name: 'Jane Walker',
+      email: 'jane@example.com',
+      phone: '',
+    }));
     expect(await screen.findByText(/thanks for signing up/i)).toBeInTheDocument();
   });
 
   it('shows a graceful volunteer signup failure', async () => {
-    mocks.addDoc.mockRejectedValueOnce(new Error('network down'));
+    mocks.submitVolunteerSignupFn.mockRejectedValueOnce(new Error('network down'));
     renderWithProvider(<HomePage />);
     const user = userEvent.setup();
 
@@ -327,7 +437,7 @@ describe('home page signup flows', () => {
   });
 
   it('shows a graceful newsletter failure instead of silently logging only', async () => {
-    mocks.addDoc.mockRejectedValueOnce(new Error('network down'));
+    mocks.subscribeMailingListFn.mockRejectedValueOnce(new Error('network down'));
     renderWithProvider(<HomePage />);
     const user = userEvent.setup();
 
@@ -340,7 +450,7 @@ describe('home page signup flows', () => {
 });
 
 describe('authentication flows', () => {
-  it('creates an account and writes the user profile document', async () => {
+  it('creates an account through the callable and signs in', async () => {
     renderWithProvider(<AuthHarness mode="signup" />);
     const user = userEvent.setup();
 
@@ -352,11 +462,13 @@ describe('authentication flows', () => {
     await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret123');
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
-    await waitFor(() => expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalled());
-    expect(mocks.setDoc).toHaveBeenCalledWith(
-      expect.objectContaining({ path: 'users/new-user' }),
-      expect.objectContaining({ email: 'jane@example.com', userName: 'jane-walker', role: 'user', moderated: false })
-    );
+    await waitFor(() => expect(mocks.createAccountFn).toHaveBeenCalledWith({
+      name: 'Jane Walker',
+      userName: 'jane-walker',
+      email: 'jane@example.com',
+      password: 'secret123',
+    }));
+    expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith({}, 'jane@example.com', 'secret123');
   });
 
   it('keeps the sign-in modal open with a friendly error on auth failure', async () => {
@@ -384,14 +496,14 @@ describe('event and forum flows', () => {
     await user.type(screen.getByPlaceholderText(/comments/i), 'See you there.');
     await user.click(screen.getByRole('button', { name: /confirm rsvp/i }));
 
-    await waitFor(() => expect(mocks.addDoc).toHaveBeenCalled());
-    expect(mocks.addDoc.mock.calls[0][0]).toMatchObject({ name: 'rsvps' });
-    expect(mocks.addDoc.mock.calls[0][1]).toMatchObject({ eventId: 'event-1', userId: 'user-1' });
+    await waitFor(() => expect(mocks.submitRsvpFn).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: 'event-1', name: 'Jane', email: 'jane@example.com' })
+    ));
   });
 
   it('shows a graceful RSVP failure', async () => {
     mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
-    mocks.addDoc.mockRejectedValueOnce(new Error('network down'));
+    mocks.submitRsvpFn.mockRejectedValueOnce(new Error('network down'));
     renderWithProvider(<RsvpHarness />);
     const user = userEvent.setup();
 
@@ -415,7 +527,7 @@ describe('event and forum flows', () => {
       upvotes: 0,
       downvotes: 0,
     }];
-    mocks.updateDoc.mockRejectedValueOnce(new Error('network down'));
+    mocks.submitReplyFn.mockRejectedValueOnce(new Error('network down'));
     renderWithProvider(<ForumDetailHarness />);
     const user = userEvent.setup();
 

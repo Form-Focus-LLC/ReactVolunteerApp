@@ -54,6 +54,38 @@ export const createAccount = onCall(callableOptions, async (request) => {
   return { uid: userRecord.uid };
 });
 
+export const updateAccountProfile = onCall(callableOptions, async (request) => {
+  const { uid } = requireAuth(request);
+  await enforceRateLimit({ key: `updateProfile:${uid}`, max: 20, windowSeconds: 3600 });
+
+  const cleanName = enforceLimit(sanitizeText(request.data?.name), LIMITS.name);
+  const cleanUserName = sanitizeUserName(request.data?.userName);
+  if (!cleanName) throw new HttpsError('invalid-argument', 'Please enter a valid name.');
+  if (!cleanUserName) {
+    throw new HttpsError('invalid-argument', 'Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.');
+  }
+  const nameCheck = detectMalicious(cleanName);
+  if (nameCheck.blocked) throw new HttpsError('invalid-argument', `Invalid name: ${nameCheck.reason}`);
+
+  await adminAuth.updateUser(uid, { displayName: cleanName }).catch(() => {});
+  await db.collection('users').doc(uid).set({ name: cleanName, userName: cleanUserName }, { merge: true });
+  return { name: cleanName, userName: cleanUserName };
+});
+
+export const syncUserEmail = onCall(callableOptions, async (request) => {
+  const { uid, token } = requireAuth(request);
+  const tokenEmail = sanitizeEmail(token.email);
+  const requestedEmail = sanitizeEmail(request.data?.email);
+  const email = tokenEmail || requestedEmail;
+  if (!email) throw new HttpsError('invalid-argument', 'Missing verified email.');
+  if (requestedEmail && tokenEmail && requestedEmail !== tokenEmail) {
+    throw new HttpsError('permission-denied', 'Email does not match the signed-in account.');
+  }
+
+  await db.collection('users').doc(uid).set({ email }, { merge: true });
+  return { email };
+});
+
 export const deleteOwnAccountData = onCall(callableOptions, async (request) => {
   const { uid, token } = requireAuth(request);
 

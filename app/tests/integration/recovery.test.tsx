@@ -3,17 +3,57 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const addDoc = vi.hoisted(() => vi.fn(() => Promise.reject(new Error('network down'))));
 const logError = vi.hoisted(() => vi.fn());
+const subscribeMailingListFn = vi.hoisted(() => vi.fn(() => Promise.reject(new Error('network down'))));
 
 vi.mock('firebase/firestore', async (orig) => ({
   ...(await orig()),
-  addDoc, collection: vi.fn(() => ({})), doc: vi.fn(() => ({})),
+  collection: vi.fn(() => ({})), doc: vi.fn(() => ({})),
   onSnapshot: vi.fn(() => () => {}), serverTimestamp: vi.fn(), query: vi.fn(() => ({})),
   orderBy: vi.fn(), where: vi.fn(), getDoc: vi.fn(() => Promise.resolve({ exists: () => false })),
 }));
 vi.mock('firebase/auth', () => ({ onAuthStateChanged: vi.fn(() => () => {}), signOut: vi.fn() }));
-vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {} }));
+vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {}, functions: {} }));
+vi.mock('../../src/libs/callables', () => ({
+  createAccountFn: vi.fn(),
+  submitVolunteerSignupFn: vi.fn(),
+  subscribeMailingListFn,
+  submitRsvpFn: vi.fn(),
+  cancelRsvpFn: vi.fn(),
+  submitForumPostFn: vi.fn(),
+  submitReplyFn: vi.fn(),
+  castVoteFn: vi.fn(() => Promise.resolve({ data: { votes: {} } })),
+  flagContentFn: vi.fn(),
+  createDocumentRecordFn: vi.fn(),
+  createAdminDocumentRecordFn: vi.fn(),
+  setDocumentStatusFn: vi.fn(),
+  toggleDocumentPublishedFn: vi.fn(),
+  deleteDocumentRecordFn: vi.fn(),
+  deleteVolunteerFn: vi.fn(),
+  updateVolunteerFn: vi.fn(),
+  removeMailingListEntryFn: vi.fn(),
+  saveEventFn: vi.fn(),
+  deleteEventFn: vi.fn(),
+  approveForumPostFn: vi.fn(),
+  deleteForumPostFn: vi.fn(),
+  deleteForumReplyFn: vi.fn(),
+  unflagForumReplyFn: vi.fn(),
+  importOverlayFn: vi.fn(),
+  deleteOverlayFn: vi.fn(),
+  toggleOverlayPublishedFn: vi.fn(),
+  approveOverlayUploadFn: vi.fn(),
+  rejectOverlayUploadFn: vi.fn(),
+  deleteOverlayUploadFn: vi.fn(),
+  toggleUserModerationFn: vi.fn(),
+  saveAdminUserProfileFn: vi.fn(),
+  adminAnonymizeForumPostsFn: vi.fn(),
+  adminDeleteUserDataFn: vi.fn(),
+  callableErrorMessage: (err, fallback) => (
+    typeof err?.code === 'string' && err.code.startsWith('functions/')
+      ? err?.message || fallback
+      : fallback
+  ),
+}));
 vi.mock('../../src/utils/logError', () => ({ logError }));
 
 import { AppProvider, useApp } from '../../src/context/AppContext';
