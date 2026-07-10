@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   createAccountFn: vi.fn(),
   submitVolunteerSignupFn: vi.fn(),
   subscribeMailingListFn: vi.fn(),
+  submitProfileMessageFn: vi.fn(),
   submitRsvpFn: vi.fn(),
   cancelRsvpFn: vi.fn(),
   submitForumPostFn: vi.fn(),
@@ -65,6 +66,7 @@ const mocks = vi.hoisted(() => ({
       volunteers: [],
       allUserDocs: [],
       mailingList: [],
+      profileMessages: [],
       overlayUploads: [],
     },
     siteContent: {
@@ -116,6 +118,7 @@ vi.mock('../../src/libs/callables', () => ({
   createAccountFn: mocks.createAccountFn,
   submitVolunteerSignupFn: mocks.submitVolunteerSignupFn,
   subscribeMailingListFn: mocks.subscribeMailingListFn,
+  submitProfileMessageFn: mocks.submitProfileMessageFn,
   submitRsvpFn: mocks.submitRsvpFn,
   cancelRsvpFn: mocks.cancelRsvpFn,
   submitForumPostFn: mocks.submitForumPostFn,
@@ -276,6 +279,7 @@ beforeEach(() => {
   mocks.createAccountFn.mockResolvedValue({ data: { uid: 'new-user' } });
   mocks.submitVolunteerSignupFn.mockResolvedValue({ data: { ok: true } });
   mocks.subscribeMailingListFn.mockResolvedValue({ data: { ok: true } });
+  mocks.submitProfileMessageFn.mockResolvedValue({ data: { ok: true } });
   mocks.submitRsvpFn.mockResolvedValue({ data: { id: 'rsvp-1' } });
   mocks.cancelRsvpFn.mockResolvedValue({ data: { ok: true } });
   mocks.submitForumPostFn.mockResolvedValue({ data: { id: 'post-1', status: 'approved' } });
@@ -316,6 +320,7 @@ beforeEach(() => {
     volunteers: [],
     allUserDocs: [],
     mailingList: [],
+    profileMessages: [],
     overlayUploads: [],
   };
   mocks.state.siteContent = {
@@ -368,6 +373,14 @@ describe('visitor navigation and public content', () => {
 
     expect(screen.getByRole('heading', { name: /plant id guide/i })).toBeInTheDocument();
     expect(screen.getByText(/johnsongrass \/ johnson grass/i)).toBeInTheDocument();
+  });
+
+  it('shows a signed-in greeting in the account menu trigger', () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane Walker', email: 'jane@example.com', moderated: false };
+
+    renderWithProvider(<UserView />);
+
+    expect(screen.getByRole('button', { name: /account menu/i })).toHaveTextContent('Hi, Jane');
   });
 });
 
@@ -556,6 +569,37 @@ describe('document and profile flows', () => {
 
     expect(await screen.findByText(/could not load this document/i)).toBeInTheDocument();
     expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'DocumentViewer-load', { docId: 'doc-1' });
+  });
+
+  it('lets signed-in users send a profile message', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    renderWithProvider(<ProfilePage />);
+    const user = userEvent.setup();
+
+    await user.selectOptions(screen.getByLabelText(/topic/i), 'privacy');
+    await user.type(screen.getByLabelText(/^message$/i), 'Please update my contact preferences.');
+    await user.click(screen.getByRole('button', { name: /send message/i }));
+
+    await waitFor(() => expect(mocks.submitProfileMessageFn).toHaveBeenCalledWith({
+      topic: 'privacy',
+      message: 'Please update my contact preferences.',
+    }));
+    expect(await screen.findByText(/message sent/i)).toBeInTheDocument();
+  });
+
+  it('blocks interaction with backend progress while a profile message is sending', async () => {
+    let resolveMessage: (value: unknown) => void = () => {};
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    mocks.submitProfileMessageFn.mockReturnValueOnce(new Promise(resolve => { resolveMessage = resolve; }));
+    renderWithProvider(<ProfilePage />);
+    const user = userEvent.setup();
+
+    await user.type(screen.getByLabelText(/^message$/i), 'Please contact me.');
+    await user.click(screen.getByRole('button', { name: /send message/i }));
+
+    expect(await screen.findByRole('status', { name: /sending your message/i })).toBeInTheDocument();
+    resolveMessage({ data: { ok: true } });
+    await waitFor(() => expect(screen.queryByRole('status', { name: /sending your message/i })).not.toBeInTheDocument());
   });
 
   it('blocks a profile upload with no file before touching storage', async () => {

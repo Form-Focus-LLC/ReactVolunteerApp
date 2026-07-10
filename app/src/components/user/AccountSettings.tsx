@@ -9,7 +9,7 @@ import ChangePasswordModal from '../modals/ChangePasswordModal';
 import DeleteAccountModal from '../modals/DeleteAccountModal';
 
 export default function AccountSettings() {
-  const { currentUser, setCurrentUser } = useApp();
+  const { currentUser, setCurrentUser, runBackendTask } = useApp();
   const [editingProfile, setEditingProfile] = useState(false);
   const [nameValue, setNameValue] = useState('');
   const [userNameValue, setUserNameValue] = useState('');
@@ -36,7 +36,7 @@ export default function AccountSettings() {
     setProfileError('');
     setProfileSaving(true);
     try {
-      const clean = await updateAccountProfile({ name: nameValue, userName: userNameValue });
+      const clean = await runBackendTask('Saving profile...', () => updateAccountProfile({ name: nameValue, userName: userNameValue }));
       setCurrentUser({ ...currentUser, ...clean });
       setEditingProfile(false);
       setProfileSaved(true);
@@ -54,7 +54,7 @@ export default function AccountSettings() {
     setResetStatus('sending');
     setResetError('');
     try {
-      await requestPasswordReset(currentUser.email);
+      await runBackendTask('Sending password reset...', () => requestPasswordReset(currentUser.email));
       setResetStatus('sent');
     } catch (err) {
       setResetStatus('error');

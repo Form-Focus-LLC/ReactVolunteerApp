@@ -1,6 +1,6 @@
 // context/AppContext.jsx
 import type { ReactNode } from 'react';
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { auth, storage } from '../firebase';
@@ -27,9 +27,10 @@ import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
 import { useUserData } from '../hooks/useUserData';
 import { requestPasswordReset } from '../services/accountService';
+import BackendProgressOverlay from '../components/shared/BackendProgressOverlay';
 
 import {
-  createAccountFn, submitVolunteerSignupFn, subscribeMailingListFn,
+  createAccountFn, submitVolunteerSignupFn, subscribeMailingListFn, submitProfileMessageFn,
   submitRsvpFn, cancelRsvpFn, submitForumPostFn, submitReplyFn, castVoteFn, flagContentFn,
   callableErrorMessage,
   createDocumentRecordFn, createAdminDocumentRecordFn, setDocumentStatusFn,
@@ -49,7 +50,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { currentUser, setCurrentUser, isAdmin, authLoading, userVotes, setUserVotes } = useAuth();
   const { events, forumPosts, publicDocs, overlayGroups } = usePublicData();
   const { rsvps } = useUserData(currentUser);
-  const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, overlayUploads } = useAdminData(isAdmin);
+  const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, profileMessages, overlayUploads } = useAdminData(isAdmin);
   // const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList } = useAdminData(isAdmin);
   const siteContent = useSiteContent();
 
@@ -87,6 +88,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   const [newPostForm, setNewPostForm] = useState({ title: '', content: '' });
   const [uploadForm, setUploadForm] = useState<{ title: string; notes: string; visibility: string; file: File | null }>({ title: '', notes: '', visibility: 'private', file: null });
+  const [profileMessageForm, setProfileMessageForm] = useState({ topic: 'general', message: '' });
   const [adminUploadForm, setAdminUploadForm] = useState<{ title: string; notes: string; publish: boolean; file: File | null }>({ title: '', notes: '', publish: true, file: null });
   const [importJson, setImportJson] = useState('');
   const [importName, setImportName] = useState('');
@@ -104,6 +106,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [uploadLoading, setUploadLoading] = useState(false);
+  const [profileMessageError, setProfileMessageError] = useState('');
+  const [profileMessageSubmitted, setProfileMessageSubmitted] = useState(false);
+  const [profileMessageLoading, setProfileMessageLoading] = useState(false);
   const [signupError, setSignupError] = useState('');
   const [mailError, setMailError] = useState('');
   const [rsvpError, setRsvpError] = useState('');
@@ -111,6 +116,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [eventError, setEventError] = useState('');
   const [adminUploadError, setAdminUploadError] = useState('');
   const [adminUploadLoading, setAdminUploadLoading] = useState(false);
+  const backendTaskIdRef = useRef(0);
+  const [backendTasks, setBackendTasks] = useState<Array<{ id: number; message: string }>>([]);
+
+  const runBackendTask = async <T,>(message: string, task: () => Promise<T>): Promise<T> => {
+    const id = ++backendTaskIdRef.current;
+    setBackendTasks(tasks => [...tasks, { id, message }]);
+    try {
+      return await task();
+    } finally {
+      setBackendTasks(tasks => tasks.filter(t => t.id !== id));
+    }
+  };
+
+  const activeBackendTask = backendTasks[backendTasks.length - 1] || null;
 
   useEffect(() => {
     if (!currentUser) setView('user');
@@ -153,8 +172,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { blocked, reason } = detectMalicious(cleanName);
   if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
   try {
-    await createAccountFn({ name: cleanName, userName: cleanUserName, email: cleanEmail, password: authForm.password });
-    await signInWithEmailAndPassword(auth, cleanEmail, authForm.password); // auth listener populates currentUser
+    await runBackendTask('Creating your account...', async () => {
+      await createAccountFn({ name: cleanName, userName: cleanUserName, email: cleanEmail, password: authForm.password });
+      await signInWithEmailAndPassword(auth, cleanEmail, authForm.password); // auth listener populates currentUser
+    });
     setShowAuthModal(false);
     setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
   } catch (err) {
@@ -172,7 +193,7 @@ const handleSignup = async (e) => {
   const nameCheck = detectMalicious(clean.name);
   if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
   try {
-    await submitVolunteerSignupFn(clean);
+    await runBackendTask('Submitting volunteer signup...', () => submitVolunteerSignupFn(clean));
     setForm({ name: '', email: '', phone: '' });
     setSubmitted(true);
     setTimeout(() => setSubmitted(false), 3000);
@@ -188,7 +209,7 @@ const handleMailingList = async (e) => {
   const cleanEmail = sanitizeEmail(mailForm);
   if (!cleanEmail) { setMailError('Please enter a valid email address.'); return; }
   try {
-    await subscribeMailingListFn({ email: cleanEmail });
+    await runBackendTask('Subscribing to mailing list...', () => subscribeMailingListFn({ email: cleanEmail }));
     setMailForm('');
     setMailSubmitted(true);
     setTimeout(() => setMailSubmitted(false), 3000);
@@ -198,11 +219,51 @@ const handleMailingList = async (e) => {
   }
 };
 
-const toggleRsvp = (eventId) => {
+const handleProfileMessageSubmit = async (e) => {
+  e.preventDefault();
+  setProfileMessageError('');
+  setProfileMessageSubmitted(false);
+
+  if (!currentUser) {
+    setShowAuthModal(true);
+    return;
+  }
+
+  const topic = sanitizeText(profileMessageForm.topic).toLowerCase();
+  const message = enforceLimit(sanitizeMultiline(profileMessageForm.message), LIMITS.comment);
+  if (!message) { setProfileMessageError('Please enter a message.'); return; }
+
+  const messageCheck = detectMalicious(message);
+  if (messageCheck.blocked) {
+    setProfileMessageError(`Invalid message: ${messageCheck.reason}`);
+    return;
+  }
+
+  setProfileMessageLoading(true);
+  try {
+    await runBackendTask('Sending your message...', () => submitProfileMessageFn({ topic, message }));
+    setProfileMessageForm(current => ({ ...current, message: '' }));
+    setProfileMessageSubmitted(true);
+    setTimeout(() => setProfileMessageSubmitted(false), 4000);
+  } catch (err) {
+    setProfileMessageError(callableErrorMessage(err, 'Could not send message. Please try again.'));
+    logError(err, 'handleProfileMessageSubmit', { topic });
+  } finally {
+    setProfileMessageLoading(false);
+  }
+};
+
+const toggleRsvp = async (eventId) => {
   if (!currentUser) { setShowAuthModal(true); return; }
   if (isRsvped(eventId)) {
     const existing = rsvps.find(r => r.eventId === eventId && r.userId === currentUser.id);
-    if (existing) cancelRsvpFn({ rsvpId: existing.id }).catch(err => logError(err, 'toggleRsvp-cancel'));
+    if (existing) {
+      try {
+        await runBackendTask('Cancelling RSVP...', () => cancelRsvpFn({ rsvpId: existing.id }));
+      } catch (err) {
+        logError(err, 'toggleRsvp-cancel');
+      }
+    }
     return;
   }
   setRsvpForm({ eventId, name: currentUser.name || '', email: currentUser.email || '', comments: '' });
@@ -219,7 +280,7 @@ const handleRsvpSubmit = async (e) => {
   const commentCheck = detectMalicious(clean.comments);
   if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
   try {
-    await submitRsvpFn({ eventId: rsvpForm.eventId, name: clean.name, email: clean.email, comments: clean.comments });
+    await runBackendTask('Submitting RSVP...', () => submitRsvpFn({ eventId: rsvpForm.eventId, name: clean.name, email: clean.email, comments: clean.comments }));
     setShowRsvpModal(false);
     setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
   } catch (err) {
@@ -231,7 +292,7 @@ const handleRsvpSubmit = async (e) => {
 const handleVote = async (postId, replyId, type) => {
   if (!currentUser) { setShowAuthModal(true); return; }
   try {
-    const res = await castVoteFn({ postId, replyId: replyId || null, type });
+    const res = await runBackendTask('Saving vote...', () => castVoteFn({ postId, replyId: replyId || null, type }));
     const votes = (res.data as any)?.votes;
     if (votes) setUserVotes(votes); // post/reply counts refresh via the forum onSnapshot
   } catch (err) {
@@ -247,7 +308,7 @@ const handleReply = async (postId) => {
   const { blocked, reason } = detectMalicious(cleanText);
   if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
   try {
-    await submitReplyFn({ postId, text: replyText });
+    await runBackendTask('Posting reply...', () => submitReplyFn({ postId, text: replyText }));
     setReplyText('');
   } catch (err) {
     setPostError(callableErrorMessage(err, 'Could not post reply. Please try again.'));
@@ -267,7 +328,7 @@ const handleNewPost = async (e) => {
   if (!clean.title) { setPostError('Please enter a valid title.'); return; }
   if (!clean.content) { setPostError('Please enter post content.'); return; }
   try {
-    await submitForumPostFn({ title: newPostForm.title, content: newPostForm.content });
+    await runBackendTask('Creating forum post...', () => submitForumPostFn({ title: newPostForm.title, content: newPostForm.content }));
     setNewPostForm({ title: '', content: '' });
     setShowNewPostModal(false);
   } catch (err) {
@@ -277,12 +338,12 @@ const handleNewPost = async (e) => {
 };
 
 const flagPost = async (postId) => {
-  try { await flagContentFn({ postId }); }
+  try { await runBackendTask('Flagging post...', () => flagContentFn({ postId })); }
   catch (err) { logError(err, 'flagPost', { postId }); }
 };
 
 const flagReply = async (postId, replyId) => {
-  try { await flagContentFn({ postId, replyId }); }
+  try { await runBackendTask('Flagging reply...', () => flagContentFn({ postId, replyId })); }
   catch (err) { logError(err, 'flagReply', { postId, replyId }); }
 };
 
@@ -317,7 +378,7 @@ const flagReply = async (postId, replyId) => {
     setAuthError('');
 
     try {
-      await signInWithEmailAndPassword(auth, authForm.email, authForm.password);
+      await runBackendTask('Signing you in...', () => signInWithEmailAndPassword(auth, authForm.email, authForm.password));
       setShowAuthModal(false);
       setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
     } catch (err) {
@@ -328,7 +389,7 @@ const flagReply = async (postId, replyId) => {
 
   const handleSignOut = async () => {
     try {
-      await signOut(auth);
+      await runBackendTask('Signing you out...', () => signOut(auth));
       setPage('home');
       setView('user');
     } catch (err) {
@@ -368,37 +429,39 @@ const flagReply = async (postId, replyId) => {
       const filePath = `documents/${currentUser.id}/${stamp}_${safeName}`;
       const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
 
-      const fileRef = ref(storage, filePath);
-      await uploadBytes(fileRef, file, {
-        contentType: file.type,
-        customMetadata: { published: 'false' },
-      });
-      const storageUrl = await getDownloadURL(fileRef);
-
-      let thumbnailUrl = '';
-      let thumbnailPath = '';
-      const thumbBlob = await makeThumbnail(file);
-      if (thumbBlob) {
-        const thumbRef = ref(storage, thumbPath);
-        await uploadBytes(thumbRef, thumbBlob, {
-          contentType: 'image/jpeg',
+      await runBackendTask('Uploading document...', async () => {
+        const fileRef = ref(storage, filePath);
+        await uploadBytes(fileRef, file, {
+          contentType: file.type,
           customMetadata: { published: 'false' },
         });
-        thumbnailUrl = await getDownloadURL(thumbRef);
-        thumbnailPath = thumbPath;
-      }
+        const storageUrl = await getDownloadURL(fileRef);
 
-      await createDocumentRecordFn({
-        title: cleanTitle,
-        notes: cleanNotes,
-        name: safeName,
-        contentType: file.type,
-        size: `${(file.size / 1024).toFixed(0)} KB`,
-        visibility: uploadForm.visibility === 'public' ? 'public' : 'private',
-        storageUrl,
-        storagePath: filePath,
-        thumbnailUrl,
-        thumbnailPath,
+        let thumbnailUrl = '';
+        let thumbnailPath = '';
+        const thumbBlob = await makeThumbnail(file);
+        if (thumbBlob) {
+          const thumbRef = ref(storage, thumbPath);
+          await uploadBytes(thumbRef, thumbBlob, {
+            contentType: 'image/jpeg',
+            customMetadata: { published: 'false' },
+          });
+          thumbnailUrl = await getDownloadURL(thumbRef);
+          thumbnailPath = thumbPath;
+        }
+
+        await createDocumentRecordFn({
+          title: cleanTitle,
+          notes: cleanNotes,
+          name: safeName,
+          contentType: file.type,
+          size: `${(file.size / 1024).toFixed(0)} KB`,
+          visibility: uploadForm.visibility === 'public' ? 'public' : 'private',
+          storageUrl,
+          storagePath: filePath,
+          thumbnailUrl,
+          thumbnailPath,
+        });
       });
       setUploadForm({ title: '', notes: '', visibility: 'private', file: null });
     } catch (err) {
@@ -437,37 +500,39 @@ const flagReply = async (postId, replyId) => {
       const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
       const publishedMetadata = { published: adminUploadForm.publish ? 'true' : 'false' };
 
-      const fileRef = ref(storage, filePath);
-      await uploadBytes(fileRef, file, {
-        contentType: file.type,
-        customMetadata: publishedMetadata,
-      });
-      const storageUrl = await getDownloadURL(fileRef);
-
-      let thumbnailUrl = '';
-      let thumbnailPath = '';
-      const thumbBlob = await makeThumbnail(file);
-      if (thumbBlob) {
-        const thumbRef = ref(storage, thumbPath);
-        await uploadBytes(thumbRef, thumbBlob, {
-          contentType: 'image/jpeg',
+      await runBackendTask('Uploading admin document...', async () => {
+        const fileRef = ref(storage, filePath);
+        await uploadBytes(fileRef, file, {
+          contentType: file.type,
           customMetadata: publishedMetadata,
         });
-        thumbnailUrl = await getDownloadURL(thumbRef);
-        thumbnailPath = thumbPath;
-      }
+        const storageUrl = await getDownloadURL(fileRef);
 
-      await createAdminDocumentRecordFn({
-        title: cleanTitle,
-        notes: cleanNotes,
-        name: safeName,
-        contentType: file.type,
-        size: `${(file.size / 1024).toFixed(0)} KB`,
-        storageUrl,
-        storagePath: filePath,
-        thumbnailUrl,
-        thumbnailPath,
-        publish: !!adminUploadForm.publish,
+        let thumbnailUrl = '';
+        let thumbnailPath = '';
+        const thumbBlob = await makeThumbnail(file);
+        if (thumbBlob) {
+          const thumbRef = ref(storage, thumbPath);
+          await uploadBytes(thumbRef, thumbBlob, {
+            contentType: 'image/jpeg',
+            customMetadata: publishedMetadata,
+          });
+          thumbnailUrl = await getDownloadURL(thumbRef);
+          thumbnailPath = thumbPath;
+        }
+
+        await createAdminDocumentRecordFn({
+          title: cleanTitle,
+          notes: cleanNotes,
+          name: safeName,
+          contentType: file.type,
+          size: `${(file.size / 1024).toFixed(0)} KB`,
+          storageUrl,
+          storagePath: filePath,
+          thumbnailUrl,
+          thumbnailPath,
+          publish: !!adminUploadForm.publish,
+        });
       });
       setAdminUploadForm({ title: '', notes: '', publish: true, file: null });
     } catch (err) {
@@ -480,7 +545,7 @@ const flagReply = async (postId, replyId) => {
 
 
   const deleteVolunteer = async (id) => {
-    try { await deleteVolunteerFn({ id }); }
+    try { await runBackendTask('Deleting volunteer...', () => deleteVolunteerFn({ id })); }
     catch (err) { logError(err, 'deleteVolunteer', { id }); }
   };
 
@@ -492,7 +557,7 @@ const flagReply = async (postId, replyId) => {
         phone: editForm.phone,
       });
       if (!clean.name || !clean.email) return;
-      await updateVolunteerFn({ id: editingId, ...clean });
+      await runBackendTask('Saving volunteer...', () => updateVolunteerFn({ id: editingId, ...clean }));
       setEditingId(null);
     } catch (err) {
       logError(err, 'saveEdit', { editingId });
@@ -500,7 +565,7 @@ const flagReply = async (postId, replyId) => {
   };
 
   const removeMail = async (item) => {
-    try { await removeMailingListEntryFn({ id: item.id }); }
+    try { await runBackendTask('Removing mailing-list entry...', () => removeMailingListEntryFn({ id: item.id })); }
     catch (err) { logError(err, 'removeMail', { id: item?.id }); }
   };
 
@@ -518,7 +583,7 @@ const flagReply = async (postId, replyId) => {
     if (descCheck.blocked) { setEventError(`Invalid content: ${descCheck.reason}`); return; }
 
     try {
-      await saveEventFn({ id: editingEventId || undefined, ...clean });
+      await runBackendTask(editingEventId ? 'Saving event...' : 'Creating event...', () => saveEventFn({ id: editingEventId || undefined, ...clean }));
       setShowEventModal(false);
     } catch (err) {
       setEventError('Could not save event. Please try again.');
@@ -527,28 +592,28 @@ const flagReply = async (postId, replyId) => {
   };
 
   const deleteEvent = async (id) => {
-    try { await deleteEventFn({ id }); }
+    try { await runBackendTask('Deleting event...', () => deleteEventFn({ id })); }
     catch (err) { logError(err, 'deleteEvent', { id }); }
   };
 
   const approveDoc = async (id) => {
-    try { await setDocumentStatusFn({ id, status: 'approved' }); }
+    try { await runBackendTask('Approving document...', () => setDocumentStatusFn({ id, status: 'approved' })); }
     catch (err) { logError(err, 'approveDoc', { id }); }
   };
 
   const rejectDoc = async (id) => {
-    try { await setDocumentStatusFn({ id, status: 'rejected' }); }
+    try { await runBackendTask('Rejecting document...', () => setDocumentStatusFn({ id, status: 'rejected' })); }
     catch (err) { logError(err, 'rejectDoc', { id }); }
   };
 
   const approvePost = async (id) => {
-    try { await approveForumPostFn({ id }); }
+    try { await runBackendTask('Approving forum post...', () => approveForumPostFn({ id })); }
     catch (err) { logError(err, 'approvePost', { id }); }
   };
 
   const deletePost = async (id) => {
     try {
-      await deleteForumPostFn({ id });
+      await runBackendTask('Deleting forum post...', () => deleteForumPostFn({ id }));
       setAdminViewThread(null);
       setSelectedPost(null);
     } catch (err) {
@@ -558,7 +623,7 @@ const flagReply = async (postId, replyId) => {
 
   const deleteReply = async (postId, replyId) => {
     try {
-      await deleteForumReplyFn({ postId, replyId });
+      await runBackendTask('Deleting forum reply...', () => deleteForumReplyFn({ postId, replyId }));
     } catch (err) {
       logError(err, 'deleteReply', { postId, replyId });
     }
@@ -566,7 +631,7 @@ const flagReply = async (postId, replyId) => {
 
   const unflagReply = async (postId, replyId) => {
     try {
-      await unflagForumReplyFn({ postId, replyId });
+      await runBackendTask('Clearing reply flag...', () => unflagForumReplyFn({ postId, replyId }));
     } catch (err) {
       logError(err, 'unflagReply', { postId, replyId });
     }
@@ -574,7 +639,7 @@ const flagReply = async (postId, replyId) => {
 
   const togglePublishDoc = async (d) => {
     try {
-      await toggleDocumentPublishedFn({ id: d.id });
+      await runBackendTask(d.published ? 'Unpublishing document...' : 'Publishing document...', () => toggleDocumentPublishedFn({ id: d.id }));
     } catch (err) {
       logError(err, 'togglePublishDoc', { id: d.id });
     }
@@ -582,7 +647,7 @@ const flagReply = async (postId, replyId) => {
 
   const deleteDocRecord = async (d) => {
     try {
-      await deleteDocumentRecordFn({ id: d.id });
+      await runBackendTask('Deleting document...', () => deleteDocumentRecordFn({ id: d.id }));
     } catch (err) {
       logError(err, 'deleteDocRecord', { id: d?.id });
     }
@@ -609,12 +674,12 @@ const flagReply = async (postId, replyId) => {
 
     try {
       const cleanGeojson = JSON.parse(JSON.stringify(geojson));
-      await importOverlayFn({
+      await runBackendTask('Importing overlay...', () => importOverlayFn({
         name: importName.trim(),
         description: importDesc.trim() || '',
         color: importColor || cleanGeojson.features?.[0]?.properties?.stroke || '#3366ff',
         geojson: JSON.stringify(cleanGeojson),
-      });
+      }));
       setShowImportModal(false);
       setImportJson('');
       setImportName('');
@@ -656,13 +721,13 @@ const flagReply = async (postId, replyId) => {
   };
 
   const deleteOverlayGroup = async (id) => {
-    try { await deleteOverlayFn({ id }); }
+    try { await runBackendTask('Deleting overlay...', () => deleteOverlayFn({ id })); }
     catch (err) { logError(err, 'deleteOverlayGroup', { id }); }
   };
 
   const approveOverlayUpload = async (uploadId) => {
     try {
-      await approveOverlayUploadFn({ uploadId });
+      await runBackendTask('Approving overlay upload...', () => approveOverlayUploadFn({ uploadId }));
     } catch (err) {
       logError(err, 'approveOverlayUpload', { uploadId });
     }
@@ -670,7 +735,7 @@ const flagReply = async (postId, replyId) => {
 
   const rejectOverlayUpload = async (uploadId, note = '') => {
     try {
-      await rejectOverlayUploadFn({ uploadId, note });
+      await runBackendTask('Rejecting overlay upload...', () => rejectOverlayUploadFn({ uploadId, note }));
     } catch (err) {
       logError(err, 'rejectOverlayUpload', { uploadId });
     }
@@ -678,7 +743,7 @@ const flagReply = async (postId, replyId) => {
 
   const deleteOverlayUpload = async (uploadId) => {
     try {
-      await deleteOverlayUploadFn({ uploadId });
+      await runBackendTask('Deleting overlay upload...', () => deleteOverlayUploadFn({ uploadId }));
     } catch (err) {
       logError(err, 'deleteOverlayUpload', { uploadId });
     }
@@ -686,7 +751,7 @@ const flagReply = async (postId, replyId) => {
 
   const toggleOverlayPublished = async (id) => {
     try {
-      await toggleOverlayPublishedFn({ id });
+      await runBackendTask('Updating overlay visibility...', () => toggleOverlayPublishedFn({ id }));
     } catch (err) {
       logError(err, 'toggleOverlayPublished', { id });
     }
@@ -714,7 +779,7 @@ const flagReply = async (postId, replyId) => {
 
   const toggleUserModeration = async (uid, current) => {
     try {
-      await toggleUserModerationFn({ uid });
+      await runBackendTask(current ? 'Lifting user restriction...' : 'Requiring user approval...', () => toggleUserModerationFn({ uid }));
     } catch (err) {
       logError(err, 'toggleUserModeration', { uid });
     }
@@ -729,12 +794,12 @@ const flagReply = async (postId, replyId) => {
     if (!cleanName) throw new Error('Please enter a valid name.');
     if (!cleanEmail) throw new Error('Please enter a valid email address.');
 
-    const res = await saveAdminUserProfileFn({
+    const res = await runBackendTask('Saving user profile...', () => saveAdminUserProfileFn({
       ...profile,
       name: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
-    });
+    }));
     const saved = res.data as typeof profile;
 
     setAdminProfileUser(saved);
@@ -743,7 +808,7 @@ const flagReply = async (postId, replyId) => {
 
   const adminAnonymizeForumPosts = async (uid) => {
     if (!isAdmin || !uid) throw new Error('Admin access is required.');
-    const res = await adminAnonymizeForumPostsFn({ uid });
+    const res = await runBackendTask('Anonymizing forum activity...', () => adminAnonymizeForumPostsFn({ uid }));
     return (res.data as { changed?: number }).changed ?? 0;
   };
 
@@ -778,7 +843,7 @@ const flagReply = async (postId, replyId) => {
 
   const adminSendPasswordReset = async (email) => {
     try {
-      await requestPasswordReset(email);
+      await runBackendTask('Sending password reset...', () => requestPasswordReset(email));
     } catch (err) {
       logError(err, 'adminSendPasswordReset', { email });
       throw err;
@@ -787,7 +852,7 @@ const flagReply = async (postId, replyId) => {
 
   const adminDeleteUserData = async (uid, email) => {
     try {
-      await adminDeleteUserDataFn({ uid, email });
+      await runBackendTask('Deleting user data...', () => adminDeleteUserDataFn({ uid, email }));
       setAdminProfileUser(null);
     } catch (err) {
       logError(err, 'adminDeleteUserData', { uid });
@@ -800,6 +865,9 @@ const flagReply = async (postId, replyId) => {
     adminDeleteUserData,
     adminAnonymizeForumPosts,
     saveAdminUserProfile,
+    runBackendTask,
+    backendBusy: backendTasks.length > 0,
+    backendProgressMessage: activeBackendTask?.message || '',
     currentUser,
     setCurrentUser,
     isAdmin,
@@ -817,6 +885,7 @@ const flagReply = async (postId, replyId) => {
     volunteers,
     allUserDocs,
     mailingList,
+    profileMessages,
     siteContent,
     view,
     setView,
@@ -868,6 +937,8 @@ const flagReply = async (postId, replyId) => {
     setNewPostForm,
     uploadForm,
     setUploadForm,
+    profileMessageForm,
+    setProfileMessageForm,
     adminUploadForm,
     setAdminUploadForm,
     importJson,
@@ -902,6 +973,12 @@ const flagReply = async (postId, replyId) => {
     setUploadError,
     uploadLoading,
     setUploadLoading,
+    profileMessageError,
+    setProfileMessageError,
+    profileMessageSubmitted,
+    setProfileMessageSubmitted,
+    profileMessageLoading,
+    setProfileMessageLoading,
     signupError,
     setSignupError,
     mailError,
@@ -934,6 +1011,7 @@ const flagReply = async (postId, replyId) => {
     handleMailingList,
     toggleRsvp,
     handleRsvpSubmit,
+    handleProfileMessageSubmit,
     handleDocumentUpload,
     handleAdminUpload,
     handleVote,
@@ -969,5 +1047,16 @@ const flagReply = async (postId, replyId) => {
     deleteOverlayUpload,
   };
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      <div
+        className={activeBackendTask ? 'pointer-events-none select-none' : undefined}
+        inert={activeBackendTask ? true : undefined}
+        aria-hidden={activeBackendTask ? true : undefined}
+      >
+        {children}
+      </div>
+      {activeBackendTask && <BackendProgressOverlay message={activeBackendTask.message} />}
+    </AppContext.Provider>
+  );
 }

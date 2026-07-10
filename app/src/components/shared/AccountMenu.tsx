@@ -7,6 +7,7 @@ export default function AccountMenu({ embedded = false }) {
     currentUser, isAdmin, view, setView, setPage, setSelectedPost,
     accountMenuOpen, setAccountMenuOpen, handleSignOut, setShowAuthModal,
   } = useApp();
+  const firstName = (currentUser?.name || currentUser?.userName || 'there').trim().split(/\s+/)[0] || 'there';
 
   return (
     <div className={embedded ? 'relative z-[3000] flex-shrink-0' : 'fixed top-4 right-4 z-[3000]'}>
@@ -15,9 +16,10 @@ export default function AccountMenu({ embedded = false }) {
           <button
             onClick={() => setAccountMenuOpen(o => !o)}
             aria-label="Account menu"
-            className="w-11 h-11 rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white"
+            className="h-11 max-w-[11rem] rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center gap-2 px-3 shadow-lg ring-2 ring-white"
           >
-            <User size={20} />
+            <User size={20} className="flex-shrink-0" />
+            <span className="text-sm font-semibold truncate">Hi, {firstName}</span>
           </button>
           {accountMenuOpen && (
             <>

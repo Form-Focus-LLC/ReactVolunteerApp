@@ -14,6 +14,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `package-lock.json` - Locks the root workspace dependency graph.
 - `skills-lock.json` - Tracks installed Firebase-related Codex/agent skill metadata.
 - `SOURCE_MAP.md` - Provides this one-line-per-file project map.
+- `TODO.md` - Tracks small launch-readiness follow-ups such as getting a domain and proper contact email address.
 - `volunteer_page.txt` - Preserves an older single-file volunteer page implementation/reference.
 
 ## `.claude/`
@@ -65,7 +66,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `functions/src/callables/documents.ts` - Implements document record creation, publishing, moderation, and deletion callables.
 - `functions/src/callables/events.ts` - Implements authenticated RSVP creation and cancellation callables.
 - `functions/src/callables/forum.ts` - Implements forum post, reply, vote, and flagging callables.
-- `functions/src/callables/public.ts` - Implements public volunteer signup and mailing-list subscription callables.
+- `functions/src/callables/public.ts` - Implements public volunteer signup, mailing-list subscription, and signed-in profile message callables.
 
 ## `functions/src/lib/`
 
@@ -116,11 +117,11 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/src/context/`
 
-- `app/src/context/AppContext.tsx` - Central provider for auth state, callable-backed app workflows, forms, modal state, and derived counts.
+- `app/src/context/AppContext.tsx` - Central provider for auth state, callable-backed app workflows, global backend progress, forms, modal state, and derived counts.
 
 ## `app/src/hooks/`
 
-- `app/src/hooks/useAdminData.ts` - Subscribes admins to users, RSVPs, error logs, volunteers, documents, mailing list entries, and overlay uploads.
+- `app/src/hooks/useAdminData.ts` - Subscribes admins to users, RSVPs, error logs, volunteers, documents, mailing list entries, profile messages, and overlay uploads.
 - `app/src/hooks/useAuth.ts` - Tracks Firebase Auth state and loads the current user's Firestore profile and admin status.
 - `app/src/hooks/useLocalStorageState.ts` - Persists React state to `localStorage` with guarded parsing and write failures.
 - `app/src/hooks/usePublicData.ts` - Subscribes public visitors to events, forum posts, published documents, and overlays.
@@ -163,8 +164,8 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/src/components/admin/`
 
-- `app/src/components/admin/AdminContent.tsx` - Lets admins edit public mission/goals/about content and upload site profile imagery through callables.
-- `app/src/components/admin/AdminDashboard.tsx` - Shows admin summary counts and dashboard entry points.
+- `app/src/components/admin/AdminContent.tsx` - Lets admins edit public mission/goals/about content and upload site profile imagery with backend progress feedback.
+- `app/src/components/admin/AdminDashboard.tsx` - Shows admin summary counts, recent profile messages, and dashboard entry points.
 - `app/src/components/admin/AdminDocuments.tsx` - Lets admins upload, publish/unpublish, preview, reject, approve, and delete documents.
 - `app/src/components/admin/AdminEvents.tsx` - Lists events and opens event create/edit/delete flows.
 - `app/src/components/admin/AdminForum.tsx` - Lets admins moderate forum posts, replies, flags, votes, and user context.
@@ -189,7 +190,8 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/src/components/shared/`
 
-- `app/src/components/shared/AccountMenu.tsx` - Shows account, admin, and sign-out controls.
+- `app/src/components/shared/AccountMenu.tsx` - Shows the signed-in greeting, account, admin, and sign-out controls.
+- `app/src/components/shared/BackendProgressOverlay.tsx` - Blocks interaction and shows a spinner/message while Firebase backend work is in progress.
 - `app/src/components/shared/Markdown.tsx` - Renders GitHub-flavored markdown without raw HTML.
 - `app/src/components/shared/MarkdownEditor.tsx` - Provides markdown editing controls and preview mode.
 - `app/src/components/shared/OverlaySwatch.tsx` - Renders compact overlay color/pattern swatches.
@@ -210,8 +212,8 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/components/user/pages/ForumPage.tsx` - Displays forum posts, replies, voting, flagging, and new-post entry points.
 - `app/src/components/user/pages/HomePage.tsx` - Renders the home page with mission content, map overlays, FAQ, and signup calls to action.
 - `app/src/components/user/pages/PlantsPage.tsx` - Shows invasive plant guidance and guarded external reference links.
-- `app/src/components/user/pages/PrivacyPage.tsx` - Displays the privacy policy page.
-- `app/src/components/user/pages/ProfilePage.tsx` - Shows and edits the signed-in user's profile, RSVPs, documents, comments, and account settings.
+- `app/src/components/user/pages/PrivacyPage.tsx` - Displays the privacy policy page, including profile-message contact disclosure.
+- `app/src/components/user/pages/ProfilePage.tsx` - Shows and edits the signed-in user's profile, RSVPs, documents, comments, account settings, and profile message form.
 
 ## `app/tests/`
 

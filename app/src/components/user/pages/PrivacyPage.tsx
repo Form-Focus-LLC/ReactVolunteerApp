@@ -7,7 +7,7 @@ const sections = [
     title: 'Information we collect',
     items: [
       'Contact and account details you provide, such as your name, user name, email address, phone number, and password credentials handled by Firebase Authentication.',
-      'Volunteer activity details, including signups, event RSVPs, mailing-list subscriptions, forum posts and replies, votes, flags, profile updates, and documents or files you choose to upload.',
+      'Volunteer activity details, including signups, event RSVPs, mailing-list subscriptions, forum posts and replies, votes, flags, profile updates, profile messages you send to the site administrator, and documents or files you choose to upload.',
       'Administrative and support information, such as error reports, browser or device details, IP address data processed by Firebase services, security tokens, and usage information needed to operate and protect the site.',
     ],
   },
@@ -15,6 +15,7 @@ const sections = [
     title: 'How we use information',
     items: [
       'To create and manage accounts, coordinate volunteer activities, handle event participation, publish approved community content, and respond to support or safety issues.',
+      'To review and respond to messages you submit from your user profile, including the topic you choose and the freeform message you provide.',
       'To protect the site from abuse, enforce moderation decisions, maintain security, troubleshoot errors, and improve reliability.',
       'To send messages related to volunteer coordination, account activity, mailing-list subscriptions, or changes to services and policies.',
     ],
@@ -31,6 +32,7 @@ const sections = [
     title: 'Your choices',
     items: [
       'You can update account profile details from your profile or account settings when signed in.',
+      'You can message the site administrator from your signed-in profile by choosing a topic and sending a short freeform message.',
       'You can request account deletion through the account settings flow, which removes or anonymizes related data where supported by the service.',
       'You can unsubscribe from mailing-list communications by contacting the site administrator or using any unsubscribe process provided in a message.',
       'You can control cookies and similar storage through your browser, though blocking essential storage may prevent sign-in or security features from working.',

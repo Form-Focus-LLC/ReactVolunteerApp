@@ -35,6 +35,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /profileMessages/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /siteContent/{id} {
       allow read: if true;
       allow write: if false;

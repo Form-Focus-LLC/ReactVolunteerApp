@@ -334,6 +334,31 @@ test('account callables create, update, sync, and remove owned user data', async
   expect(post?.replies[0].authorId).toBe('deleted');
 });
 
+test('profile message callable requires auth and stores contact submissions', async ({ request }) => {
+  await expectCallableError(request, 'submitProfileMessage', {
+    topic: 'general',
+    message: 'Hello',
+  }, undefined, /signed in/i);
+
+  const user = await createSignedInUser({ name: 'Message User', userName: 'message-user' });
+  await callFunction(request, 'submitProfileMessage', {
+    topic: 'technical',
+    message: ' The map button is stuck. ',
+  }, user.token);
+
+  const messages = await collectionData('profileMessages');
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toMatchObject({
+    userId: user.uid,
+    userName: 'Message User',
+    userEmail: user.email,
+    topic: 'technical',
+    topicLabel: 'Technical issue',
+    message: 'The map button is stuck.',
+    status: 'new',
+  });
+});
+
 test('RSVP and forum callables enforce auth and mutate event/forum state', async ({ request }) => {
   await expectCallableError(request, 'submitRsvp', {
     eventId: 'event-1',

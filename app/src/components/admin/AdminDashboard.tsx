@@ -5,7 +5,7 @@ export default function AdminDashboard() {
   const {
     events, forumPosts, adminRsvps, allUserDocs, volunteers, mailingList,
     pendingDocsCount, flaggedPostsCount, flaggedRepliesCount, allUsers,
-    errorLogs, setAdminTab, setAdminViewThread, setViewingDoc,
+    errorLogs, profileMessages, setAdminTab, setAdminViewThread, setViewingDoc,
   } = useApp();
 
   const today = new Date();
@@ -15,6 +15,7 @@ export default function AdminDashboard() {
   const recentPosts = forumPosts.slice(0, 5);
   const recentRsvps = adminRsvps.slice(0, 5);
   const recentUploads = allUserDocs.slice(0, 5);
+  const recentMessages = profileMessages.slice(0, 5);
 
   const weeks = [3, 2, 1, 0].map(w => {
     const end = new Date(); end.setDate(end.getDate() - w * 7);
@@ -127,6 +128,20 @@ export default function AdminDashboard() {
                 <p className="font-medium truncate">{d.title || d.name}</p>
                 <p className="text-gray-500">{d.userName} • {d.status}</p>
               </button>
+            ))}
+        </div>
+        <div className="bg-white rounded-2xl p-5 shadow-sm">
+          <h3 className="font-bold text-gray-800 mb-3">Recent Messages</h3>
+          {recentMessages.length === 0 ? <p className="text-sm text-gray-400">No messages.</p>
+            : recentMessages.map(m => (
+              <div key={m.id} className="py-2 border-b last:border-0 text-sm">
+                <p className="font-medium text-gray-800">{m.topicLabel || m.topic || 'Message'}</p>
+                <p className="text-gray-500">
+                  {m.userName || m.userEmail || 'User'}
+                  {m.createdAt?.toDate?.() ? ` - ${m.createdAt.toDate().toLocaleString()}` : ''}
+                </p>
+                <p className="text-gray-600 line-clamp-2">{m.message}</p>
+              </div>
             ))}
         </div>
       </div>

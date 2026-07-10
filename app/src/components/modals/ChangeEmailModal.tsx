@@ -3,8 +3,10 @@ import { X, Mail, AlertTriangle } from 'lucide-react';
 import { requestEmailChange } from '../../services/accountService';
 import { AccountError } from '../../services/accountErrors';
 import { logError } from '../../utils/logError';
+import { useApp } from '../../context/AppContext';
 
 export default function ChangeEmailModal({ open, currentEmail, onClose }) {
+  const { runBackendTask } = useApp();
   const [newEmail, setNewEmail] = useState('');
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState('idle');       // idle | submitting | success | error
@@ -17,7 +19,7 @@ export default function ChangeEmailModal({ open, currentEmail, onClose }) {
     setErrorMsg('');
     setStatus('submitting');
     try {
-      await requestEmailChange(newEmail.trim(), password);
+      await runBackendTask('Sending email verification...', () => requestEmailChange(newEmail.trim(), password));
       setStatus('success');
     } catch (err) {
       setStatus('error');

@@ -74,7 +74,7 @@ vi.mock('../../src/libs/callables', () => ({
 vi.mock('lucide-react', async () => {
   const React = await import('react');
   const Icon = React.forwardRef((props, ref) => React.createElement('svg', { ...props, ref }));
-  return { __esModule: true, X: Icon };
+  return { __esModule: true, Loader2: Icon, X: Icon };
 });
 
 import { AppProvider, useApp } from '../../src/context/AppContext';

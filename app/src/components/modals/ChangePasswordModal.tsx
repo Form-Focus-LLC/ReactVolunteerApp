@@ -3,8 +3,10 @@ import { X, KeyRound } from 'lucide-react';
 import { changePassword } from '../../services/accountService';
 import { AccountError } from '../../services/accountErrors';
 import { logError } from '../../utils/logError';
+import { useApp } from '../../context/AppContext';
 
 export default function ChangePasswordModal({ open, onClose }) {
+  const { runBackendTask } = useApp();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -37,7 +39,7 @@ export default function ChangePasswordModal({ open, onClose }) {
 
     setStatus('submitting');
     try {
-      await changePassword(currentPassword, newPassword);
+      await runBackendTask('Changing password...', () => changePassword(currentPassword, newPassword));
       setStatus('success');
     } catch (err) {
       setStatus('error');

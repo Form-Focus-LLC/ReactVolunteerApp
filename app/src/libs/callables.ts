@@ -4,6 +4,7 @@ export const createAccountFn = httpsCallable(functions, 'createAccount');
 export const deleteOwnAccountDataFn = httpsCallable(functions, 'deleteOwnAccountData');
 export const submitVolunteerSignupFn = httpsCallable(functions, 'submitVolunteerSignup');
 export const subscribeMailingListFn = httpsCallable(functions, 'subscribeMailingList');
+export const submitProfileMessageFn = httpsCallable(functions, 'submitProfileMessage');
 export const submitRsvpFn = httpsCallable(functions, 'submitRsvp');
 export const cancelRsvpFn = httpsCallable(functions, 'cancelRsvp');
 export const submitForumPostFn = httpsCallable(functions, 'submitForumPost');

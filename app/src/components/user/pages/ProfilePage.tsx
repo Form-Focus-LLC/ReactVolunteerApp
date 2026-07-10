@@ -1,13 +1,25 @@
 // components/user/pages/ProfilePage.jsx
-import { User, Shield, LogOut, ThumbsUp, ThumbsDown, Upload, Loader, FileText } from 'lucide-react';
+import { User, Shield, LogOut, ThumbsUp, ThumbsDown, Upload, Loader, FileText, MessageSquare, Send } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
 import AccountSettings from '../AccountSettings';
+
+const messageTopics = [
+  { value: 'general', label: 'General question' },
+  { value: 'volunteering', label: 'Volunteering' },
+  { value: 'events', label: 'Events' },
+  { value: 'documents', label: 'Documents' },
+  { value: 'account', label: 'Account help' },
+  { value: 'privacy', label: 'Privacy request' },
+  { value: 'technical', label: 'Technical issue' },
+];
 
 export default function ProfilePage() {
   const {
     currentUser, getAllUserComments, rsvps, isAdmin, handleSignOut, userDocs,
     uploadForm, setUploadForm, uploadError, setUploadError, uploadLoading, handleDocumentUpload,
+    profileMessageForm, setProfileMessageForm, profileMessageError, setProfileMessageError,
+    profileMessageSubmitted, setProfileMessageSubmitted, profileMessageLoading, handleProfileMessageSubmit,
   } = useApp();
 
   if (!currentUser) return null;
@@ -31,6 +43,48 @@ export default function ProfilePage() {
           <div className="bg-gray-50 rounded-xl p-4"><div className="text-2xl font-bold text-cyan-600">{userDocs.length}</div><div className="text-sm text-gray-500">Documents</div></div>
         </div>
       </div>
+
+      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+        <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+          <MessageSquare className="text-teal-600" size={20} />Message the Team
+        </h3>
+        <form onSubmit={handleProfileMessageSubmit} className="space-y-3">
+          <label className="block text-sm font-medium text-gray-700" htmlFor="profile-message-topic">Topic</label>
+          <select
+            id="profile-message-topic"
+            value={profileMessageForm.topic}
+            onChange={e => {
+              setProfileMessageError('');
+              setProfileMessageSubmitted(false);
+              setProfileMessageForm({ ...profileMessageForm, topic: e.target.value });
+            }}
+            className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none bg-white"
+          >
+            {messageTopics.map(topic => <option key={topic.value} value={topic.value}>{topic.label}</option>)}
+          </select>
+          <label className="block text-sm font-medium text-gray-700" htmlFor="profile-message-body">Message</label>
+          <textarea
+            id="profile-message-body"
+            placeholder="Type your message"
+            maxLength={LIMITS.comment}
+            rows={4}
+            value={profileMessageForm.message}
+            onChange={e => {
+              setProfileMessageError('');
+              setProfileMessageSubmitted(false);
+              setProfileMessageForm({ ...profileMessageForm, message: e.target.value });
+            }}
+            className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none"
+          />
+          {profileMessageError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{profileMessageError}</p>}
+          {profileMessageSubmitted && <p className="text-emerald-600 text-sm bg-emerald-50 px-4 py-2 rounded-lg">Message sent.</p>}
+          <button type="submit" disabled={profileMessageLoading}
+            className={`w-full py-2 rounded-lg font-medium text-white flex items-center justify-center gap-2 ${profileMessageLoading ? 'bg-gray-300' : 'bg-teal-500 hover:bg-teal-600'}`}>
+            {profileMessageLoading ? <><Loader size={16} className="animate-spin" />Sending...</> : <><Send size={16} />Send Message</>}
+          </button>
+        </form>
+      </div>
+
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <h3 className="text-xl font-bold text-gray-800 mb-4">My Comments</h3>
         {myComments.length === 0 ? <p className="text-gray-400 text-center py-8">No comments yet</p>

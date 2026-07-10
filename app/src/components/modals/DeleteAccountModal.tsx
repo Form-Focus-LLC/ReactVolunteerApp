@@ -3,8 +3,10 @@ import { X, AlertTriangle, Trash2 } from 'lucide-react';
 import { deleteOwnAccount } from '../../services/accountService';
 import { AccountError, CleanupPartialError } from '../../services/accountErrors';
 import { logError } from '../../utils/logError';
+import { useApp } from '../../context/AppContext';
 
 export default function DeleteAccountModal({ open, onClose }) {
+  const { runBackendTask } = useApp();
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [status, setStatus] = useState('idle');       // idle | deleting | error
@@ -23,7 +25,7 @@ export default function DeleteAccountModal({ open, onClose }) {
     setStatus('deleting');
 
     try {
-      await deleteOwnAccount(password);
+      await runBackendTask('Deleting account...', () => deleteOwnAccount(password));
       // Auth state listener will detect the deletion and reset the app.
       // The modal unmounts when the user becomes null.
     } catch (err) {

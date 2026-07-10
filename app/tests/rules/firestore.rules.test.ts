@@ -32,6 +32,13 @@ describe('callable-owned write surface', () => {
       email: 'trail@example.com',
       addedAt: new Date(),
     }));
+    await assertFails(anon().doc('profileMessages/msg1').set({
+      userId: 'user1',
+      topic: 'general',
+      message: 'Hello',
+      status: 'new',
+      createdAt: new Date(),
+    }));
     await assertFails(anon().doc('errorLogs/e1').set({
       context: 'DocumentViewer-load',
       message: 'Could not load this document.',
@@ -71,6 +78,12 @@ describe('callable-owned write surface', () => {
       published: false,
       status: 'pending',
     }));
+    await assertFails(user().doc('profileMessages/msg1').set({
+      userId: 'user1',
+      topic: 'account',
+      message: 'Please help with my profile.',
+      status: 'new',
+    }));
   });
 
   it('denies direct admin writes because Functions own mutations', async () => {
@@ -105,6 +118,7 @@ describe('read access', () => {
       await ctx.firestore().doc('documents/private1').set({ userId: 'user1', published: false });
       await ctx.firestore().doc('volunteers/v1').set({ email: 'jane@example.com' });
       await ctx.firestore().doc('mailingList/m1').set({ email: 'trail@example.com' });
+      await ctx.firestore().doc('profileMessages/msg1').set({ userId: 'user1', topic: 'general', message: 'Hello' });
       await ctx.firestore().doc('errorLogs/e1').set({ message: 'Nope' });
       await ctx.firestore().doc('overlayUploads/u1').set({ name: 'Upload' });
     });
@@ -123,10 +137,12 @@ describe('read access', () => {
 
     await assertSucceeds(admin().doc('volunteers/v1').get());
     await assertSucceeds(admin().doc('mailingList/m1').get());
+    await assertSucceeds(admin().doc('profileMessages/msg1').get());
     await assertSucceeds(admin().doc('errorLogs/e1').get());
     await assertSucceeds(admin().doc('overlayUploads/u1').get());
     await assertFails(user().doc('volunteers/v1').get());
     await assertFails(user().doc('mailingList/m1').get());
+    await assertFails(user().doc('profileMessages/msg1').get());
     await assertFails(user().doc('errorLogs/e1').get());
     await assertFails(user().doc('overlayUploads/u1').get());
   });

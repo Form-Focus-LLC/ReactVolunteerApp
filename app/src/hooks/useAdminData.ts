@@ -10,12 +10,14 @@ export function useAdminData(isAdmin) {
   const [volunteers, setVolunteers] = useState([]);
   const [allUserDocs, setAllUserDocs] = useState([]);
   const [mailingList, setMailingList] = useState([]);
+  const [profileMessages, setProfileMessages] = useState([]);
   const [overlayUploads, setOverlayUploads] = useState([]);
 
   useEffect(() => {
     if (!isAdmin) {
       setAllUsers([]); setAdminRsvps([]); setErrorLogs([]);
       setVolunteers([]); setAllUserDocs([]); setMailingList([]);
+      setProfileMessages([]);
       setOverlayUploads([]);
       return;
     }
@@ -32,6 +34,9 @@ export function useAdminData(isAdmin) {
         s => setAllUserDocs(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'documents-listener')),
       onSnapshot(collection(db, 'mailingList'),
         s => setMailingList(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'mailing-listener')),
+      onSnapshot(query(collection(db, 'profileMessages'), orderBy('createdAt', 'desc')),
+        s => setProfileMessages(s.docs.map(d => ({ id: d.id, ...d.data() }))),
+        e => logError(e, 'profileMessages-listener')),
       onSnapshot(query(collection(db, 'overlayUploads'), orderBy('uploadedAt', 'desc')),
         s => setOverlayUploads(s.docs.map(d => ({ id: d.id, ...d.data() }))),
         e => logError(e, 'overlayUploads-listener')),
@@ -39,7 +44,7 @@ export function useAdminData(isAdmin) {
     return () => u.forEach(fn => fn());
   }, [isAdmin]);
 
-  return { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, overlayUploads };
+  return { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, profileMessages, overlayUploads };
 }
 
 // // hooks/useAdminData.js
