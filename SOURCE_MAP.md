@@ -72,7 +72,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 - `functions/src/lib/firebaseAdmin.ts` - Initializes Firebase Admin Auth, Firestore, and Storage clients.
 - `functions/src/lib/guards.ts` - Provides auth, admin, and client IP guards for callable Functions.
-- `functions/src/lib/options.ts` - Defines shared callable Function runtime options.
+- `functions/src/lib/options.ts` - Defines shared callable Function runtime options, CORS allowlist, and production App Check enforcement.
 - `functions/src/lib/rateLimiter.ts` - Provides Firestore-backed rate limiting for callable endpoints.
 - `functions/src/lib/userData.ts` - Deletes or anonymizes user-owned Firestore and Storage data from trusted server code.
 
@@ -104,7 +104,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 - `app/src/App.css` - App-specific stylesheet retained from the React UI.
 - `app/src/App.tsx` - Wraps the app in `AppProvider` and switches between user and admin shells.
-- `app/src/firebase.ts` - Initializes Firebase App, Auth, Firestore, Storage, Functions, App Check, Analytics, and emulator wiring.
+- `app/src/firebase.ts` - Initializes Firebase App, Auth, Firestore, Storage, Functions, reCAPTCHA-backed App Check, Analytics, and emulator wiring.
 - `app/src/index.css` - Global Tailwind/CSS entrypoint and shared visual styling.
 - `app/src/main.tsx` - Creates the React root, installs global error logging, and renders the app under `StrictMode`.
 - `app/src/vite-env.d.ts` - Provides Vite client TypeScript declarations.
@@ -178,9 +178,9 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 ## `app/src/components/modals/`
 
 - `app/src/components/modals/AuthModal.tsx` - Handles sign-in and account creation forms.
-- `app/src/components/modals/ChangeEmailModal.tsx` - Handles verified email-change requests with current-password confirmation.
-- `app/src/components/modals/ChangePasswordModal.tsx` - Handles password changes with reauthentication.
-- `app/src/components/modals/DeleteAccountModal.tsx` - Handles account deletion confirmation and password reauthentication.
+- `app/src/components/modals/ChangeEmailModal.tsx` - Handles verified email-change requests with current-password confirmation and backend progress feedback.
+- `app/src/components/modals/ChangePasswordModal.tsx` - Handles password changes with reauthentication and backend progress feedback.
+- `app/src/components/modals/DeleteAccountModal.tsx` - Handles account deletion confirmation, password reauthentication, and backend progress feedback.
 - `app/src/components/modals/EventFormModal.tsx` - Handles admin event creation/editing with optional map preview.
 - `app/src/components/modals/EventMapModal.tsx` - Shows a selected event map with overlay controls.
 - `app/src/components/modals/ImportOverlayModal.tsx` - Handles admin overlay import/upload form UI.
@@ -201,7 +201,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 ## `app/src/components/user/`
 
 - `app/src/components/user/AboutMe.tsx` - Renders editable about-me content in card or inline variants.
-- `app/src/components/user/AccountSettings.tsx` - Provides user-facing account settings for email, password, profile, and deletion flows.
+- `app/src/components/user/AccountSettings.tsx` - Provides user-facing account settings for email, password, profile, deletion, and backend progress-backed account actions.
 - `app/src/components/user/UserView.tsx` - Provides the volunteer shell, page switching, auth/profile actions, and shared user modals.
 
 ## `app/src/components/user/pages/`
@@ -230,7 +230,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/tests/integration/markdownRender.test.tsx` - Verifies markdown rendering safety and external-link attributes.
 - `app/tests/integration/newPost.test.tsx` - Tests forum post creation behavior through context and modal UI.
 - `app/tests/integration/recovery.test.tsx` - Tests graceful UI recovery when callable-backed submissions fail.
-- `app/tests/integration/userFlows.test.tsx` - Exercises visitor navigation, plant URL guards, signup, auth, event/forum, document, and profile flows.
+- `app/tests/integration/userFlows.test.tsx` - Exercises visitor navigation, plant URL guards, signup, auth, event/forum, document, profile, backend progress, and signed-in greeting flows.
 
 ## `app/tests/rules/`
 
