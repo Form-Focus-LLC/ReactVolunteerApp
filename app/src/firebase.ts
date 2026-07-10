@@ -32,18 +32,17 @@ if (useEmulators && !globalThis.__WATERSHED_FIREBASE_EMULATORS_CONNECTED__) {
   globalThis.__WATERSHED_FIREBASE_EMULATORS_CONNECTED__ = true;
 }
 
+// Debug token only applies to real (non-emulated) local dev.
 if (import.meta.env.DEV && !useEmulators) {
   globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN =
     import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN || true;
 }
-
 export const appCheck = useEmulators
   ? null
   : initializeAppCheck(app, {
       provider: new ReCaptchaV3Provider(import.meta.env.VITE_RECAPTCHA_SITE_KEY),
       isTokenAutoRefreshEnabled: true,
     });
-
 if (import.meta.env.DEV && appCheck) {
   getToken(appCheck, true).catch((err) => {
     console.warn('Firebase App Check token refresh failed.', err);
