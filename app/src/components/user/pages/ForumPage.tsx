@@ -7,11 +7,28 @@ import VoteButtons from '../../shared/VoteButtons';
 export default function ForumPage() {
   const {
     forumPosts, selectedPost, setSelectedPost, currentUser,
-    flagPost, flagReply, replyText, setReplyText, handleReply,
+    openReportDialog, hasReportedContent, replyText, setReplyText, handleReply,
     postError, setPostError, setShowAuthModal, setShowNewPostModal,
   } = useApp();
 
   const approved = forumPosts.filter(p => p.status === 'approved');
+  const reportButton = (target) => {
+    if (!currentUser || currentUser.id === target.authorId) return null;
+    const reported = hasReportedContent(target.postId, target.replyId || null);
+    return (
+      <button
+        onClick={() => openReportDialog(target)}
+        disabled={reported}
+        className={`text-xs flex items-center gap-1 rounded-full px-2 py-1 ${
+          reported
+            ? 'bg-red-50 text-red-600 cursor-default'
+            : 'text-gray-400 hover:text-red-500 hover:bg-red-50'
+        }`}
+      >
+        <Flag size={12} />{reported ? 'Reported' : 'Report'}
+      </button>
+    );
+  };
 
   return (
     <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
@@ -24,7 +41,7 @@ export default function ForumPage() {
               <span className="flex items-center gap-1"><User size={14} />{selectedPost.author}{selectedPost.authorUserName ? ` @${selectedPost.authorUserName}` : ''}</span>
               <span>{selectedPost.date}</span>
               <VoteButtons postId={selectedPost.id} upvotes={selectedPost.upvotes} downvotes={selectedPost.downvotes} />
-              {currentUser && currentUser.id !== selectedPost.authorId && <button onClick={() => flagPost(selectedPost.id)} className="text-xs text-gray-400 hover:text-red-500 flex items-center gap-1"><Flag size={12} />Flag</button>}
+              {reportButton({ type: 'post', postId: selectedPost.id, authorId: selectedPost.authorId, title: selectedPost.title })}
             </div>
           </div>
           <p className="text-gray-700 mb-6">{selectedPost.content}</p>
@@ -37,7 +54,7 @@ export default function ForumPage() {
                   <div className="flex items-center gap-2"><span className="font-medium text-gray-800">{r.author}{r.authorUserName ? ` @${r.authorUserName}` : ''}</span><span className="text-xs text-gray-400">{r.date}</span></div>
                   <div className="flex items-center gap-2">
                     <VoteButtons postId={selectedPost.id} replyId={r.id} upvotes={r.upvotes} downvotes={r.downvotes} />
-                    {currentUser && currentUser.id !== r.authorId && <button onClick={() => flagReply(selectedPost.id, r.id)} className="text-xs text-gray-400 hover:text-red-500"><Flag size={12} /></button>}
+                    {reportButton({ type: 'reply', postId: selectedPost.id, replyId: r.id, authorId: r.authorId, title: selectedPost.title })}
                   </div>
                 </div>
                 <p className="text-gray-600">{r.text}</p>

@@ -8,6 +8,27 @@ import {
   sanitizePostForm, sanitizeMultiline, enforceLimit, detectMalicious, LIMITS,
 } from '../shared';
 
+const REPORT_REASONS: Record<string, string> = {
+  spam: 'Spam or scam',
+  harassment: 'Harassment or abuse',
+  unsafe: 'Unsafe or illegal content',
+  privacy: 'Private information',
+  other: 'Other',
+};
+
+function cleanReportReason(value: unknown): string {
+  const reason = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return REPORT_REASONS[reason] ? reason : 'other';
+}
+
+function reportContentKey(postId: string, replyId: string | null): string {
+  return `${postId}_${replyId || 'post'}`.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 240);
+}
+
+function reportExcerpt(value: unknown): string {
+  return enforceLimit(sanitizeMultiline(value), 240);
+}
+
 export const submitForumPost = onCall(callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `forumPost:${uid}`, max: 10, windowSeconds: 3600 });
@@ -142,17 +163,74 @@ export const flagContent = onCall(callableOptions, async (request) => {
   const postId = request.data?.postId;
   if (typeof postId !== 'string' || !postId) throw new HttpsError('invalid-argument', 'Missing post.');
   const rid = typeof request.data?.replyId === 'string' && request.data.replyId ? request.data.replyId : null;
+  const reason = cleanReportReason(request.data?.reason);
+  const details = enforceLimit(sanitizeMultiline(request.data?.details), LIMITS.comment);
+  if (!details) throw new HttpsError('invalid-argument', 'Please describe why you are reporting this.');
+  const detailCheck = detectMalicious(details);
+  if (detailCheck.blocked) throw new HttpsError('invalid-argument', `Report blocked: ${detailCheck.reason}`);
 
   const postRef = db.collection('forumPosts').doc(postId);
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(postRef);
+  const userRef = db.collection('users').doc(uid);
+  const contentKey = reportContentKey(postId, rid);
+  const reportRef = db.collection('forumReports').doc(`${contentKey}_${uid}`);
+  const reportedContent = await db.runTransaction(async (tx) => {
+    const [snap, userSnap, reportSnap] = await Promise.all([
+      tx.get(postRef),
+      tx.get(userRef),
+      tx.get(reportRef),
+    ]);
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
+    if (reportSnap.exists) throw new HttpsError('already-exists', 'You already reported this content.');
+
+    const post = snap.data() ?? {};
+    const reports: Record<string, boolean> = { ...(userSnap.data()?.reportedContent ?? {}) };
+    if (reports[contentKey]) throw new HttpsError('already-exists', 'You already reported this content.');
+
+    const reporter = userSnap.data() ?? {};
+    let targetAuthorId = post.authorId || '';
+    let targetAuthorName = post.author || '';
+    let targetAuthorUserName = post.authorUserName || '';
+    let excerpt = reportExcerpt(post.content || post.title || '');
+
     if (rid) {
-      const replies = snap.data()?.replies ?? [];
+      const replies = Array.isArray(post.replies) ? post.replies : [];
+      const targetReply = replies.find((r: any) => r?.id === rid);
+      if (!targetReply) throw new HttpsError('not-found', 'Reply not found.');
+      if (targetReply.authorId === uid) throw new HttpsError('failed-precondition', 'You cannot report your own reply.');
+      targetAuthorId = targetReply.authorId || '';
+      targetAuthorName = targetReply.author || '';
+      targetAuthorUserName = targetReply.authorUserName || '';
+      excerpt = reportExcerpt(targetReply.text || '');
       tx.update(postRef, { replies: replies.map((r: any) => (r.id === rid ? { ...r, flagged: true } : r)) });
     } else {
+      if (post.authorId === uid) throw new HttpsError('failed-precondition', 'You cannot report your own post.');
       tx.update(postRef, { flagged: true });
     }
+
+    reports[contentKey] = true;
+    tx.set(reportRef, {
+      contentKey,
+      postId,
+      replyId: rid || '',
+      targetType: rid ? 'reply' : 'post',
+      postTitle: post.title || '',
+      excerpt,
+      targetAuthorId,
+      targetAuthorName,
+      targetAuthorUserName,
+      reporterId: uid,
+      reporterName: reporter.name || '',
+      reporterUserName: reporter.userName || '',
+      reporterEmail: reporter.email || '',
+      reason,
+      reasonLabel: REPORT_REASONS[reason],
+      details,
+      status: 'new',
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(userRef, { reportedContent: reports }, { merge: true });
+    return reports;
   });
-  return { ok: true };
+  return { ok: true, reportedContent };
 });

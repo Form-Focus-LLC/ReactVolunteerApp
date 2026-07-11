@@ -27,7 +27,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `firebase_rules/`
 
-- `firebase_rules/firestore.rules` - Restricts direct Firestore writes, closes username reservations to clients, and leaves sensitive mutations to callable Functions while preserving allowed reads.
+- `firebase_rules/firestore.rules` - Restricts direct Firestore writes, closes username reservations/report records to clients, and leaves sensitive mutations to callable Functions while preserving allowed reads.
 - `firebase_rules/storage.rules` - Enforces Firebase Storage access for documents, background images, and site-content profile images.
 
 ## `shared/`
@@ -65,7 +65,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `functions/src/callables/clientError.ts` - Implements rate-limited remote client error logging.
 - `functions/src/callables/documents.ts` - Implements document record creation, publishing, moderation, and deletion callables.
 - `functions/src/callables/events.ts` - Implements authenticated RSVP creation and cancellation callables.
-- `functions/src/callables/forum.ts` - Implements forum post, reply, vote, and flagging callables.
+- `functions/src/callables/forum.ts` - Implements forum post, reply, vote, and report callables with private report records and per-user reported-state tracking.
 - `functions/src/callables/public.ts` - Implements public volunteer signup, mailing-list subscription, and signed-in profile message callables.
 
 ## `functions/src/lib/`
@@ -74,7 +74,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `functions/src/lib/guards.ts` - Provides auth, admin, and client IP guards for callable Functions.
 - `functions/src/lib/options.ts` - Defines shared callable Function runtime options, CORS allowlist, and production App Check enforcement.
 - `functions/src/lib/rateLimiter.ts` - Provides Firestore-backed rate limiting for callable endpoints.
-- `functions/src/lib/userData.ts` - Deletes or anonymizes user-owned Firestore and Storage data from trusted server code.
+- `functions/src/lib/userData.ts` - Deletes or anonymizes user-owned Firestore, forum report metadata, and Storage data from trusted server code.
 
 ## `app/`
 
@@ -117,12 +117,12 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/src/context/`
 
-- `app/src/context/AppContext.tsx` - Central provider for auth state, callable-backed app workflows, global backend progress, forms, modal state, and derived counts.
+- `app/src/context/AppContext.tsx` - Central provider for auth state, callable-backed app workflows, forum report dialog state, global backend progress, forms, modal state, and derived counts.
 
 ## `app/src/hooks/`
 
-- `app/src/hooks/useAdminData.ts` - Subscribes admins to users, RSVPs, error logs, volunteers, documents, mailing list entries, profile messages, and overlay uploads.
-- `app/src/hooks/useAuth.ts` - Tracks Firebase Auth state and loads the current user's Firestore profile and admin status.
+- `app/src/hooks/useAdminData.ts` - Subscribes admins to users, RSVPs, error logs, volunteers, documents, mailing list entries, profile messages, forum reports, and overlay uploads.
+- `app/src/hooks/useAuth.ts` - Tracks Firebase Auth state and loads the current user's Firestore profile, reported-content map, and admin status.
 - `app/src/hooks/useLocalStorageState.ts` - Persists React state to `localStorage` with guarded parsing and write failures.
 - `app/src/hooks/usePublicData.ts` - Subscribes public visitors to events, forum posts, published documents, and overlays.
 - `app/src/hooks/useSiteContent.ts` - Subscribes to editable public site content such as mission, goals, and about-me copy.
@@ -168,7 +168,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/components/admin/AdminDashboard.tsx` - Shows admin summary counts, recent profile messages, and dashboard entry points.
 - `app/src/components/admin/AdminDocuments.tsx` - Lets admins upload, publish/unpublish, preview, reject, approve, and delete documents.
 - `app/src/components/admin/AdminEvents.tsx` - Lists events and opens event create/edit/delete flows.
-- `app/src/components/admin/AdminForum.tsx` - Lets admins moderate forum posts, replies, flags, votes, and user context.
+- `app/src/components/admin/AdminForum.tsx` - Lets admins moderate forum posts, replies, report reasons, flags, votes, and user context.
 - `app/src/components/admin/AdminMailing.tsx` - Shows mailing-list information for admin outreach.
 - `app/src/components/admin/AdminOverlays.tsx` - Lets admins import, preview, approve, reject, toggle, and delete GeoJSON overlay groups.
 - `app/src/components/admin/AdminView.tsx` - Provides the admin shell, tabs, account menu, dashboard routing, and shared admin modals.
@@ -185,6 +185,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/components/modals/EventMapModal.tsx` - Shows a selected event map with overlay controls.
 - `app/src/components/modals/ImportOverlayModal.tsx` - Handles admin overlay import/upload form UI.
 - `app/src/components/modals/NewPostModal.tsx` - Handles forum post creation.
+- `app/src/components/modals/ReportContentModal.tsx` - Collects signed-in user report reasons/details for forum posts and replies.
 - `app/src/components/modals/RsvpModal.tsx` - Handles event RSVP submission.
 - `app/src/components/modals/UserProfileModal.tsx` - Lets admins inspect read-only profile details, toggle moderation, send password resets, anonymize forum activity, and delete user data.
 
@@ -202,14 +203,14 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 - `app/src/components/user/AboutMe.tsx` - Renders editable about-me content in card or inline variants.
 - `app/src/components/user/AccountSettings.tsx` - Provides user-facing account settings for email, password, profile, deletion, and backend progress-backed account actions.
-- `app/src/components/user/UserView.tsx` - Provides the volunteer shell, page switching, auth/profile actions, and shared user modals.
+- `app/src/components/user/UserView.tsx` - Provides the volunteer shell, page switching, auth/profile actions, and shared user/report modals.
 
 ## `app/src/components/user/pages/`
 
 - `app/src/components/user/pages/CalendarPage.tsx` - Lists upcoming volunteer events and opens RSVP or map actions.
 - `app/src/components/user/pages/CookiePage.tsx` - Displays the cookie policy page.
 - `app/src/components/user/pages/DocumentsPage.tsx` - Lists published documents and opens the document viewer.
-- `app/src/components/user/pages/ForumPage.tsx` - Displays forum posts, replies, voting, flagging, and new-post entry points.
+- `app/src/components/user/pages/ForumPage.tsx` - Displays forum posts, replies, voting, per-user report status, report entry points, and new-post entry points.
 - `app/src/components/user/pages/HomePage.tsx` - Renders the home page with mission content, map overlays, FAQ, and signup calls to action.
 - `app/src/components/user/pages/PlantsPage.tsx` - Shows invasive plant guidance and guarded external reference links.
 - `app/src/components/user/pages/PrivacyPage.tsx` - Displays the privacy policy page, including profile-message contact disclosure.
@@ -221,7 +222,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/tests/e2e/`
 
-- `app/tests/e2e/callable-functions.spec.ts` - Exercises callable Functions against Firebase emulators for public, auth, username uniqueness, document, admin, forum, and overlay workflows.
+- `app/tests/e2e/callable-functions.spec.ts` - Exercises callable Functions against Firebase emulators for public, auth, username uniqueness, forum reports, document, admin, forum, and overlay workflows.
 - `app/tests/e2e/volunteer-journey.spec.ts` - Runs Playwright visitor and signed-in volunteer journeys against local Firebase emulators.
 
 ## `app/tests/integration/`
@@ -230,11 +231,11 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/tests/integration/markdownRender.test.tsx` - Verifies markdown rendering safety and external-link attributes.
 - `app/tests/integration/newPost.test.tsx` - Tests forum post creation behavior and Create Post submission copy through context and modal UI.
 - `app/tests/integration/recovery.test.tsx` - Tests graceful UI recovery when callable-backed submissions fail.
-- `app/tests/integration/userFlows.test.tsx` - Exercises visitor navigation, plant URL guards, signup, auth, event/forum, document, profile, backend progress, and signed-in greeting flows.
+- `app/tests/integration/userFlows.test.tsx` - Exercises visitor navigation, plant URL guards, signup, auth, event/forum reporting, document, profile, backend progress, and signed-in greeting flows.
 
 ## `app/tests/rules/`
 
-- `app/tests/rules/firestore.rules.test.ts` - Tests Firestore rules now that writes and username reservations are owned by callable Functions.
+- `app/tests/rules/firestore.rules.test.ts` - Tests Firestore rules now that writes, username reservations, and forum report records are owned by callable Functions.
 - `app/tests/rules/overlayUploads.rules.test.ts` - Tests overlay upload read access and direct-write denial.
 - `app/tests/rules/storage.rules.test.ts` - Tests Storage rules for document uploads, document reads, metadata publishing, and site profile images.
 

@@ -67,6 +67,7 @@ const mocks = vi.hoisted(() => ({
       allUserDocs: [],
       mailingList: [],
       profileMessages: [],
+      forumReports: [],
       overlayUploads: [],
     },
     siteContent: {
@@ -214,6 +215,7 @@ import ForumPage from '../../src/components/user/pages/ForumPage';
 import ProfilePage from '../../src/components/user/pages/ProfilePage';
 import DocumentViewer from '../../src/components/DocumentViewer';
 import PlantsPage from '../../src/components/user/pages/PlantsPage';
+import ReportContentModal from '../../src/components/modals/ReportContentModal';
 import { getSafeExternalUrl } from '../../src/utils/safeExternalPlantUrls';
 
 function renderWithProvider(ui) {
@@ -253,6 +255,7 @@ function ForumDetailHarness() {
     <>
       <button onClick={() => ctx.setSelectedPost(mocks.state.publicData.forumPosts[0])}>open thread</button>
       <ForumPage />
+      {ctx.reportTarget && <ReportContentModal />}
     </>
   );
 }
@@ -321,6 +324,7 @@ beforeEach(() => {
     allUserDocs: [],
     mailingList: [],
     profileMessages: [],
+    forumReports: [],
     overlayUploads: [],
   };
   mocks.state.siteContent = {
@@ -550,6 +554,39 @@ describe('event and forum flows', () => {
 
     expect(await screen.findByText(/could not post reply/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /cleanup thread/i })).toBeInTheDocument();
+  });
+
+  it('collects a report reason and marks the post reported for the signed-in user', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false, reportedContent: {} };
+    mocks.state.publicData.forumPosts = [{
+      id: 'post-1',
+      title: 'Cleanup thread',
+      author: 'Sam',
+      authorId: 'user-2',
+      content: 'Meet at 9.',
+      date: 'today',
+      status: 'approved',
+      replies: [],
+      upvotes: 0,
+      downvotes: 0,
+    }];
+    mocks.flagContentFn.mockResolvedValueOnce({ data: { ok: true, reportedContent: { 'post-1_post': true } } });
+    renderWithProvider(<ForumDetailHarness />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('open thread'));
+    await user.click(screen.getByRole('button', { name: /^report$/i }));
+    await user.selectOptions(screen.getByLabelText(/reason/i), 'privacy');
+    await user.type(screen.getByLabelText(/what should we know/i), 'This includes a private phone number.');
+    await user.click(screen.getByRole('button', { name: /submit report/i }));
+
+    await waitFor(() => expect(mocks.flagContentFn).toHaveBeenCalledWith({
+      postId: 'post-1',
+      replyId: null,
+      reason: 'privacy',
+      details: 'This includes a private phone number.',
+    }));
+    expect(screen.getByRole('button', { name: /reported/i })).toBeDisabled();
   });
 });
 

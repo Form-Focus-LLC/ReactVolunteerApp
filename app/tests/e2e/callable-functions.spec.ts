@@ -343,6 +343,17 @@ test('account callables create, update, sync, and remove owned user data', async
   await setDoc('rsvps/owned-rsvp', { userId: created.uid, eventId: 'event-1' });
   await setDoc('documents/owned-doc', { userId: created.uid, storagePath: `documents/${created.uid}/file.pdf` });
   await setDoc('mailingList/owned-mail', { email });
+  await setDoc('forumReports/reporter-owned', {
+    reporterId: created.uid,
+    targetAuthorId: 'other-user',
+    reporterName: 'Updated Account',
+  });
+  await setDoc('forumReports/target-owned', {
+    reporterId: 'other-user',
+    targetAuthorId: created.uid,
+    targetAuthorName: 'Updated Account',
+    targetAuthorUserName: 'updated-account',
+  });
 
   await callFunction(request, 'deleteOwnAccountData', {}, token);
 
@@ -352,10 +363,16 @@ test('account callables create, update, sync, and remove owned user data', async
   await expectDocExists('rsvps/owned-rsvp', false);
   await expectDocExists('documents/owned-doc', false);
   await expectDocExists('mailingList/owned-mail', false);
+  await expectDocExists('forumReports/reporter-owned', false);
 
   const post = await getDocData('forumPosts/owned-post');
   expect(post?.authorId).toBe('deleted');
   expect(post?.replies[0].authorId).toBe('deleted');
+  expect(await getDocData('forumReports/target-owned')).toMatchObject({
+    targetAuthorId: 'deleted',
+    targetAuthorName: '[Deleted User]',
+    targetAuthorUserName: 'deleted-user',
+  });
 });
 
 test('profile message callable requires auth and stores contact submissions', async ({ request }) => {
@@ -426,12 +443,59 @@ test('RSVP and forum callables enforce auth and mutate event/forum state', async
   }, user.token);
   await callFunction(request, 'castVote', { postId: post.id, type: 'up' }, user.token);
   await callFunction(request, 'castVote', { postId: post.id, replyId: replyResult.reply.id, type: 'down' }, user.token);
-  await callFunction(request, 'flagContent', { postId: post.id }, user.token);
-  await callFunction(request, 'flagContent', { postId: post.id, replyId: replyResult.reply.id }, user.token);
+  await expectCallableError(request, 'flagContent', {
+    postId: post.id,
+    reason: 'spam',
+    details: 'Trying to report my own post.',
+  }, user.token, /own post/i);
+
+  const reporter = await createSignedInUser({ name: 'Forum Reporter', userName: 'forum-reporter' });
+  await callFunction(request, 'flagContent', {
+    postId: post.id,
+    reason: 'privacy',
+    details: 'This includes private information.',
+  }, reporter.token);
+  await expectCallableError(request, 'flagContent', {
+    postId: post.id,
+    reason: 'privacy',
+    details: 'Trying to report the same post twice.',
+  }, reporter.token, /already reported/i);
+  await callFunction(request, 'flagContent', {
+    postId: post.id,
+    replyId: replyResult.reply.id,
+    reason: 'harassment',
+    details: 'This reply is abusive.',
+  }, reporter.token);
 
   const savedPost = await getDocData(`forumPosts/${post.id}`);
   expect(savedPost).toMatchObject({ flagged: true, upvotes: 1, downvotes: 0 });
   expect(savedPost?.replies[0]).toMatchObject({ flagged: true, downvotes: 1 });
+  const reports = await collectionData('forumReports');
+  expect(reports).toHaveLength(2);
+  expect(reports).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      postId: post.id,
+      replyId: '',
+      targetType: 'post',
+      reporterId: reporter.uid,
+      reason: 'privacy',
+      details: 'This includes private information.',
+    }),
+    expect.objectContaining({
+      postId: post.id,
+      replyId: replyResult.reply.id,
+      targetType: 'reply',
+      reporterId: reporter.uid,
+      reason: 'harassment',
+      details: 'This reply is abusive.',
+    }),
+  ]));
+  expect(await getDocData(`users/${reporter.uid}`)).toMatchObject({
+    reportedContent: {
+      [`${post.id}_post`]: true,
+      [`${post.id}_${replyResult.reply.id}`]: true,
+    },
+  });
 });
 
 test('document callables create user/admin records and enforce admin lifecycle actions', async ({ request }) => {

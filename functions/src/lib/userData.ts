@@ -37,6 +37,23 @@ export async function anonymizeForumPosts(uid: string): Promise<number> {
   return writes;
 }
 
+export async function anonymizeForumReportsForTarget(uid: string): Promise<number> {
+  const snap = await db.collection('forumReports').where('targetAuthorId', '==', uid).get();
+  if (snap.empty) return 0;
+  const batch = db.batch();
+  snap.forEach((d) => batch.update(d.ref, {
+    targetAuthorName: DELETED_AUTHOR,
+    targetAuthorId: DELETED_AUTHOR_ID,
+    targetAuthorUserName: DELETED_USER_NAME,
+  }));
+  await batch.commit();
+  return snap.size;
+}
+
+export async function deleteForumReportsForReporter(uid: string): Promise<void> {
+  await deleteByQuery(db.collection('forumReports').where('reporterId', '==', uid));
+}
+
 export async function deleteByQuery(q: Query): Promise<void> {
   const snap = await q.get();
   if (snap.empty) return;

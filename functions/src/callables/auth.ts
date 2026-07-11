@@ -4,7 +4,13 @@ import { callableOptions } from '../lib/options';
 import { clientIp, requireAuth } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminAuth } from '../lib/firebaseAdmin';
-import { anonymizeForumPosts, deleteByQuery, deleteUserDocuments } from '../lib/userData';
+import {
+  anonymizeForumPosts,
+  anonymizeForumReportsForTarget,
+  deleteByQuery,
+  deleteForumReportsForReporter,
+  deleteUserDocuments,
+} from '../lib/userData';
 import {
   sanitizeText, sanitizeUserName, sanitizeEmail, enforceLimit, detectMalicious, LIMITS,
 } from '../shared';
@@ -152,7 +158,8 @@ export const deleteOwnAccountData = onCall(callableOptions, async (request) => {
   const userName = sanitizeUserName(userSnap.data()?.userName || '');
   const failures: string[] = [];
 
-  try { await anonymizeForumPosts(uid); } catch { failures.push('forum posts'); }
+  try { await anonymizeForumPosts(uid); await anonymizeForumReportsForTarget(uid); } catch { failures.push('forum posts'); }
+  try { await deleteForumReportsForReporter(uid); } catch { failures.push('forum reports'); }
   try { await deleteByQuery(db.collection('rsvps').where('userId', '==', uid)); } catch { failures.push('RSVPs'); }
   try { await deleteUserDocuments(uid); } catch { failures.push('documents'); }
   try { if (email) await deleteByQuery(db.collection('mailingList').where('email', '==', email)); } catch { failures.push('mailing list'); }

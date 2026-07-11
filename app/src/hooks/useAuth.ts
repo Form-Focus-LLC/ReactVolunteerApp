@@ -28,6 +28,7 @@ export function useAuth() {
             userName: data.userName || '',
             email: user.email || data.email || '',
             moderated: data.moderated === true,
+            reportedContent: data.reportedContent || {},
           });
           setIsAdmin(token.claims.admin === true);
           setUserVotes(data.votes || {});

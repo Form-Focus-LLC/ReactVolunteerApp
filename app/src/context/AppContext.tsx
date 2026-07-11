@@ -50,7 +50,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { currentUser, setCurrentUser, isAdmin, authLoading, userVotes, setUserVotes } = useAuth();
   const { events, forumPosts, publicDocs, overlayGroups } = usePublicData();
   const { rsvps } = useUserData(currentUser);
-  const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, profileMessages, overlayUploads } = useAdminData(isAdmin);
+  const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, profileMessages, forumReports, overlayUploads } = useAdminData(isAdmin);
   // const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList } = useAdminData(isAdmin);
   const siteContent = useSiteContent();
 
@@ -87,6 +87,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     description: '',
   });
   const [newPostForm, setNewPostForm] = useState({ title: '', content: '' });
+  const [reportTarget, setReportTarget] = useState<any>(null);
+  const [reportForm, setReportForm] = useState({ reason: 'spam', details: '' });
   const [uploadForm, setUploadForm] = useState<{ title: string; notes: string; visibility: string; file: File | null }>({ title: '', notes: '', visibility: 'private', file: null });
   const [profileMessageForm, setProfileMessageForm] = useState({ topic: 'general', message: '' });
   const [adminUploadForm, setAdminUploadForm] = useState<{ title: string; notes: string; publish: boolean; file: File | null }>({ title: '', notes: '', publish: true, file: null });
@@ -113,6 +115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [mailError, setMailError] = useState('');
   const [rsvpError, setRsvpError] = useState('');
   const [postError, setPostError] = useState('');
+  const [reportError, setReportError] = useState('');
   const [eventError, setEventError] = useState('');
   const [adminUploadError, setAdminUploadError] = useState('');
   const [adminUploadLoading, setAdminUploadLoading] = useState(false);
@@ -337,14 +340,52 @@ const handleNewPost = async (e) => {
   }
 };
 
-const flagPost = async (postId) => {
-  try { await runBackendTask('Flagging post...', () => flagContentFn({ postId })); }
-  catch (err) { logError(err, 'flagPost', { postId }); }
+const reportKeyFor = (postId, replyId = null) => `${postId}_${replyId || 'post'}`.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 240);
+
+const hasReportedContent = (postId, replyId = null) => (
+  !!currentUser?.reportedContent?.[reportKeyFor(postId, replyId)]
+);
+
+const openReportDialog = (target) => {
+  if (!currentUser) { setShowAuthModal(true); return; }
+  if (!target?.postId || hasReportedContent(target.postId, target.replyId || null)) return;
+  setReportTarget(target);
+  setReportForm({ reason: 'spam', details: '' });
+  setReportError('');
 };
 
-const flagReply = async (postId, replyId) => {
-  try { await runBackendTask('Flagging reply...', () => flagContentFn({ postId, replyId })); }
-  catch (err) { logError(err, 'flagReply', { postId, replyId }); }
+const closeReportDialog = () => {
+  setReportTarget(null);
+  setReportForm({ reason: 'spam', details: '' });
+  setReportError('');
+};
+
+const submitReport = async (e) => {
+  e.preventDefault();
+  if (!currentUser || !reportTarget) return;
+  setReportError('');
+
+  const reason = sanitizeText(reportForm.reason).toLowerCase() || 'other';
+  const details = enforceLimit(sanitizeMultiline(reportForm.details), LIMITS.comment);
+  if (!details) { setReportError('Please describe why you are reporting this.'); return; }
+  const detailsCheck = detectMalicious(details);
+  if (detailsCheck.blocked) { setReportError(`Report blocked: ${detailsCheck.reason}`); return; }
+
+  try {
+    const res = await runBackendTask('Submitting report...', () => flagContentFn({
+      postId: reportTarget.postId,
+      replyId: reportTarget.replyId || null,
+      reason,
+      details,
+    }));
+    const reportedContent = (res.data as any)?.reportedContent
+      || { ...(currentUser.reportedContent || {}), [reportKeyFor(reportTarget.postId, reportTarget.replyId || null)]: true };
+    setCurrentUser({ ...currentUser, reportedContent });
+    closeReportDialog();
+  } catch (err) {
+    setReportError(callableErrorMessage(err, 'Could not submit report. Please try again.'));
+    logError(err, 'submitReport', { postId: reportTarget.postId, replyId: reportTarget.replyId });
+  }
 };
 
   const pendingUploadsCount = overlayUploads.filter(u => u.status === 'pending').length;
@@ -886,6 +927,7 @@ const flagReply = async (postId, replyId) => {
     allUserDocs,
     mailingList,
     profileMessages,
+    forumReports,
     siteContent,
     view,
     setView,
@@ -935,6 +977,9 @@ const flagReply = async (postId, replyId) => {
     setEventForm,
     newPostForm,
     setNewPostForm,
+    reportTarget,
+    reportForm,
+    setReportForm,
     uploadForm,
     setUploadForm,
     profileMessageForm,
@@ -987,6 +1032,8 @@ const flagReply = async (postId, replyId) => {
     setRsvpError,
     postError,
     setPostError,
+    reportError,
+    setReportError,
     eventError,
     setEventError,
     adminUploadError,
@@ -1017,8 +1064,10 @@ const flagReply = async (postId, replyId) => {
     handleVote,
     handleReply,
     handleNewPost,
-    flagPost,
-    flagReply,
+    hasReportedContent,
+    openReportDialog,
+    closeReportDialog,
+    submitReport,
     deleteVolunteer,
     saveEdit,
     startEdit,

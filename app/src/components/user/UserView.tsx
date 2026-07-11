@@ -13,6 +13,7 @@ import DocumentViewer from '../DocumentViewer';
 import AuthModal from '../modals/AuthModal';
 import RsvpModal from '../modals/RsvpModal';
 import NewPostModal from '../modals/NewPostModal';
+import ReportContentModal from '../modals/ReportContentModal';
 import EventMapModal from '../modals/EventMapModal';
 import AboutMe from './AboutMe';
 import AccountMenu from '../shared/AccountMenu';
@@ -29,6 +30,7 @@ export default function UserView() {
   const {
     page, setPage, setSelectedPost,
     viewingDoc, setViewingDoc, showAuthModal, showRsvpModal, selectedEventMap, showNewPostModal,
+    reportTarget,
   } = useApp();
 
   return (
@@ -80,6 +82,7 @@ export default function UserView() {
       {showRsvpModal && <RsvpModal />}
       {selectedEventMap && <EventMapModal />}
       {showNewPostModal && <NewPostModal />}
+      {reportTarget && <ReportContentModal />}
     </div>
   );
 }

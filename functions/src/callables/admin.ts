@@ -3,7 +3,13 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
 import { db, adminStorage } from '../lib/firebaseAdmin';
-import { anonymizeForumPosts, deleteByQuery, deleteUserDocuments } from '../lib/userData';
+import {
+  anonymizeForumPosts,
+  anonymizeForumReportsForTarget,
+  deleteByQuery,
+  deleteForumReportsForReporter,
+  deleteUserDocuments,
+} from '../lib/userData';
 import {
   detectMalicious,
   enforceLimit,
@@ -262,8 +268,10 @@ export const saveAdminUserProfile = onCall(callableOptions, async (request) => {
 
 export const adminAnonymizeForumPosts = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  const changed = await anonymizeForumPosts(requireId(request.data?.uid, 'user id'));
-  return { changed };
+  const uid = requireId(request.data?.uid, 'user id');
+  const changedPosts = await anonymizeForumPosts(uid);
+  const changedReports = await anonymizeForumReportsForTarget(uid);
+  return { changed: changedPosts + changedReports };
 });
 
 export const adminDeleteUserData = onCall(callableOptions, async (request) => {
@@ -274,7 +282,8 @@ export const adminDeleteUserData = onCall(callableOptions, async (request) => {
   const userName = sanitizeUserName(userSnap.data()?.userName || '');
   const failures: string[] = [];
 
-  try { await anonymizeForumPosts(uid); } catch { failures.push('forum posts'); }
+  try { await anonymizeForumPosts(uid); await anonymizeForumReportsForTarget(uid); } catch { failures.push('forum posts'); }
+  try { await deleteForumReportsForReporter(uid); } catch { failures.push('forum reports'); }
   try { await deleteByQuery(db.collection('rsvps').where('userId', '==', uid)); } catch { failures.push('RSVPs'); }
   try { await deleteUserDocuments(uid); } catch { failures.push('documents'); }
   try { if (email) await deleteByQuery(db.collection('mailingList').where('email', '==', email)); } catch { failures.push('mailing list'); }

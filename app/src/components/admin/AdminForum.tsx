@@ -18,9 +18,35 @@ function authorLabel(author: string, userName?: string) {
   return `${author || 'User'}${userName ? ` @${userName}` : ''}`;
 }
 
+function formatReportDate(value: any) {
+  const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString() : '';
+}
+
+function ReportSummary({ reports }: { reports: any[] }) {
+  if (!reports.length) return null;
+  return (
+    <div className="mt-3 rounded-lg border border-red-100 bg-white/70 p-3 space-y-2">
+      <p className="text-xs font-semibold text-red-700">{reports.length} report{reports.length === 1 ? '' : 's'}</p>
+      {reports.slice(0, 2).map(report => (
+        <div key={report.id} className="text-xs text-gray-600">
+          <p>
+            <span className="font-medium text-gray-800">{report.reasonLabel || 'Report'}</span>
+            {report.reporterName && <span> by {authorLabel(report.reporterName, report.reporterUserName)}</span>}
+            {formatReportDate(report.createdAt) && <span> on {formatReportDate(report.createdAt)}</span>}
+          </p>
+          <p className="mt-1 text-gray-500">{report.details}</p>
+        </div>
+      ))}
+      {reports.length > 2 && <p className="text-xs text-gray-400">Open the thread to review more reports.</p>}
+    </div>
+  );
+}
+
 export default function AdminForum() {
   const {
     forumPosts,
+    forumReports,
     adminViewUser,
     setAdminViewUser,
     adminViewThread,
@@ -38,6 +64,9 @@ export default function AdminForum() {
     (p.replies || [])
       .filter(r => r.flagged)
       .map(r => ({ ...r, postId: p.id, postTitle: p.title }))
+  );
+  const reportsFor = (postId: string, replyId = '') => (
+    (forumReports || []).filter(r => r.postId === postId && (r.replyId || '') === replyId)
   );
   const allAuthors = [
     ...new Map<string, any>(
@@ -114,6 +143,7 @@ export default function AdminForum() {
               </div>
             </div>
             <p className="text-gray-700">{live.content}</p>
+            <ReportSummary reports={reportsFor(live.id)} />
           </div>
 
           <h3 className="font-semibold text-gray-800 mb-3">{(live.replies || []).length} Replies</h3>
@@ -134,6 +164,7 @@ export default function AdminForum() {
                   </div>
                 </div>
                 <p className="text-gray-700">{r.text}</p>
+                <ReportSummary reports={reportsFor(live.id, r.id)} />
               </div>
             ))}
           </div>
@@ -160,6 +191,7 @@ export default function AdminForum() {
                   </div>
                   <h3 className="font-semibold text-gray-800">{p.title}</h3>
                   <p className="text-gray-600 text-sm">{p.content}</p>
+                  <ReportSummary reports={reportsFor(p.id)} />
                 </div>
                 <div className="flex gap-2 ml-4 shrink-0">
                   <button onClick={() => setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
@@ -176,6 +208,7 @@ export default function AdminForum() {
                     <span className="text-gray-500 text-sm">on "{r.postTitle}"</span>
                   </div>
                   <p className="text-gray-600">"{r.text}" - <span className="font-medium">{authorLabel(r.author, r.authorUserName)}</span></p>
+                  <ReportSummary reports={reportsFor(r.postId, r.id)} />
                 </div>
                 <div className="flex gap-2 ml-4 shrink-0">
                   <button onClick={() => setAdminViewThread(forumPosts.find(p => p.id === r.postId))} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
