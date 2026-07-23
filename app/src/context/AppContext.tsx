@@ -19,7 +19,6 @@ import {
 } from '../utils/sanitize';
 import { sanitizeGeoJSON } from '../utils/geojson';
 import { logError } from '../utils/logError';
-import { makeThumbnail } from '../utils/thumbnail';
 import { useAdminData } from '../hooks/useAdminData';
 import { useAuth } from '../hooks/useAuth';
 import { useLocalStorageState } from '../hooks/useLocalStorageState';
@@ -43,6 +42,11 @@ import {
 } from '../libs/callables';
 
 const AppContext = createContext<any>(null);
+
+async function generateThumbnail(file: File): Promise<Blob | null> {
+  const { makeThumbnail } = await import('../utils/thumbnail');
+  return makeThumbnail(file);
+}
 // eslint-disable-next-line react-refresh/only-export-components
 export const useApp = () => useContext(AppContext);
 
@@ -480,7 +484,7 @@ const submitReport = async (e) => {
 
         let thumbnailUrl = '';
         let thumbnailPath = '';
-        const thumbBlob = await makeThumbnail(file);
+        const thumbBlob = await generateThumbnail(file);
         if (thumbBlob) {
           const thumbRef = ref(storage, thumbPath);
           await uploadBytes(thumbRef, thumbBlob, {
@@ -551,7 +555,7 @@ const submitReport = async (e) => {
 
         let thumbnailUrl = '';
         let thumbnailPath = '';
-        const thumbBlob = await makeThumbnail(file);
+        const thumbBlob = await generateThumbnail(file);
         if (thumbBlob) {
           const thumbRef = ref(storage, thumbPath);
           await uploadBytes(thumbRef, thumbBlob, {

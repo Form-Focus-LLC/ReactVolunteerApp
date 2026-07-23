@@ -9,6 +9,22 @@ export default defineConfig({
     minify: 'oxc',
     cssMinify: 'lightningcss',
     sourcemap: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'initial-vendor',
+              test: /node_modules[\\/]/,
+              tags: ['$initial'],
+              minSize: 100_000,
+              maxSize: 350_000,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
   },
   server: {
     fs: { allow: ['..'] }, // allows importing ../../firebase.config.json

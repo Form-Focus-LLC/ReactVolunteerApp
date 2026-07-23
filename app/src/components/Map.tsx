@@ -129,11 +129,18 @@ type MapProps = {
   pickedLocation?: any;
 };
 
+const DEFAULT_CENTER: [number, number] = [30.244, -97.712];
+const EMPTY_MARKERS: any[] = [];
+const EMPTY_OVERLAY_GROUPS: any[] = [];
+const EMPTY_VISIBLE_GROUP_IDS: string[] = [];
+
 export default function Map({
-  center = [30.244, -97.712], zoom = 14, height = '400px',
-  markers = [], overlayGroups = [], visibleGroupIds = [],
+  center = DEFAULT_CENTER, zoom = 14, height = '400px',
+  markers = EMPTY_MARKERS, overlayGroups = EMPTY_OVERLAY_GROUPS, visibleGroupIds = EMPTY_VISIBLE_GROUP_IDS,
   pickMode = false, onPick, pickedLocation,
 }: MapProps) {
+  const centerLat = center[0];
+  const centerLng = center[1];
   const cRef = useRef<HTMLDivElement | null>(null);
   const mRef = useRef<L.Map | null>(null);
   const svgR = useRef<any>(null);
@@ -141,10 +148,12 @@ export default function Map({
   const mkRef = useRef<any[]>([]);
   const pkRef = useRef<any>(null);
   const ptRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialViewRef = useRef({ center: [centerLat, centerLng] as [number, number], zoom });
 
   useEffect(() => {
     if (!cRef.current || mRef.current) return;
-    const m = L.map(cRef.current, { center: center as L.LatLngExpression, zoom, zoomControl: true });
+    const initialView = initialViewRef.current;
+    const m = L.map(cRef.current, { center: initialView.center, zoom: initialView.zoom, zoomControl: true });
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://openstreetmap.org/copyright">OSM</a>', maxZoom: 19
     }).addTo(m);
@@ -157,10 +166,15 @@ export default function Map({
     };
     m.on('zoomend', refresh);
     m.on('moveend', refresh);
-    return () => { m.remove(); mRef.current = null; gRef.current = {}; };
+    return () => {
+      if (ptRef.current) clearTimeout(ptRef.current);
+      m.remove();
+      mRef.current = null;
+      gRef.current = {};
+    };
   }, []);
 
-  useEffect(() => { mRef.current?.setView(center as L.LatLngExpression, zoom); }, [center?.[0], center?.[1], zoom]);
+  useEffect(() => { mRef.current?.setView([centerLat, centerLng], zoom); }, [centerLat, centerLng, zoom]);
 
   useEffect(() => {
     const m = mRef.current; if (!m || !pickMode) return;
@@ -187,10 +201,7 @@ export default function Map({
       if (mk.label) marker.bindPopup(`<b>${esc(mk.label)}</b>`);
       marker.addTo(m); mkRef.current.push(marker);
     });
-  }, [JSON.stringify(markers)]);
-
-  const gKey = overlayGroups.map(g => g.id).join(',');
-  const vKey = visibleGroupIds.join(',');
+  }, [markers]);
   
   useEffect(() => {
     const m = mRef.current; if (!m) return;
@@ -202,7 +213,8 @@ export default function Map({
     Object.keys(ex).forEach(id => { if (!cur.has(id)) { m.removeLayer(ex[id].layer); delete ex[id]; } });
 
     overlayGroups.forEach(group => {
-      if (ex[group.id]) return;
+      if (ex[group.id]?.source === group) return;
+      if (ex[group.id]) m.removeLayer(ex[group.id].layer);
       const lg = L.layerGroup(), features = [];
       (group.geojson?.features || []).forEach(f => {
         try {
@@ -210,7 +222,7 @@ export default function Map({
           if (layer) { lg.addLayer(layer); features.push({ layer, feature: f }); }
         } catch (err) { console.warn('overlay feature error', err); }
       });
-      ex[group.id] = { layer: lg, features };
+      ex[group.id] = { source: group, layer: lg, features };
     });
 
     Object.entries(ex).forEach(([id, { layer }]: [string, any]) => {
@@ -222,7 +234,7 @@ export default function Map({
       applyPatterns(m.getContainer(), ex);
       scaleTexts(m.getContainer(), m.getZoom());
     });
-  }, [gKey, vKey]);
+  }, [overlayGroups, visibleGroupIds]);
 
   return (
     <>
@@ -231,4 +243,3 @@ export default function Map({
     </>
   );
 }
-

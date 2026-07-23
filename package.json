@@ -2,6 +2,9 @@
   "workspaces": [
     "app", "functions", "shared"
   ],
+  "engines": {
+    "node": "22"
+  },
   "devDependencies": {
       "@firebase/rules-unit-testing": "^5.0.1",
       "@playwright/test": "^1.60.0",
@@ -13,7 +16,7 @@
       "jsdom": "^29.1.1",
       "vitest": "^4.1.8"
     },
-    "scripts": { 
-      "verify:config": "node scripts/verify-emulator-config.mjs" 
-    }
+  "scripts": {
+    "verify:config": "node scripts/verify-emulator-config.mjs"
+  }
 }

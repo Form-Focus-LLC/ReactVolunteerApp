@@ -1,4 +1,5 @@
 // components/user/UserView.jsx
+import { lazy, Suspense } from 'react';
 import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
@@ -14,9 +15,10 @@ import AuthModal from '../modals/AuthModal';
 import RsvpModal from '../modals/RsvpModal';
 import NewPostModal from '../modals/NewPostModal';
 import ReportContentModal from '../modals/ReportContentModal';
-import EventMapModal from '../modals/EventMapModal';
 import AboutMe from './AboutMe';
 import AccountMenu from '../shared/AccountMenu';
+
+const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 
 const navItems = [
   { id: 'home', icon: Home, label: 'Home' },
@@ -80,7 +82,11 @@ export default function UserView() {
 
       {showAuthModal && <AuthModal />}
       {showRsvpModal && <RsvpModal />}
-      {selectedEventMap && <EventMapModal />}
+      {selectedEventMap && (
+        <Suspense fallback={<div className="fixed inset-0 z-[3000] grid place-items-center bg-black/40 text-white" role="status">Loading map...</div>}>
+          <EventMapModal />
+        </Suspense>
+      )}
       {showNewPostModal && <NewPostModal />}
       {reportTarget && <ReportContentModal />}
     </div>

@@ -6,6 +6,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 - `.firebaserc` - Defines Firebase project aliases used by Firebase CLI commands.
 - `.gitignore` - Controls ignored local files, generated outputs, secrets, dependency folders, and Firebase rule tracking exceptions.
+- `.nvmrc` - Pins local Node.js tooling to the same Node 22 major used by deployed Functions.
 - `cors.json` - Defines Firebase Storage CORS origins, methods, headers, and max age.
 - `firebase.config.json` - Stores non-secret project configuration synced into Functions source for deployment.
 - `firebase.json` - Configures Firestore, Storage, Functions, emulators, Hosting, headers, rewrites, and predeploy hooks.
@@ -24,6 +25,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 ## `scripts/`
 
 - `scripts/sync-config-to-functions.mjs` - Generates `functions/src/generatedConfig.ts` from `firebase.config.json` before Functions builds.
+- `scripts/verify-emulator-config.mjs` - Verifies emulator ports and the Functions Node runtime from repository-root configuration files.
 
 ## `firebase_rules/`
 
@@ -86,7 +88,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/package-lock.json` - Locks the app dependency graph.
 - `app/playwright.config.ts` - Runs Playwright E2E tests against Vite and Firebase emulators.
 - `app/tsconfig.json` - Configures TypeScript for app source, tests, and config files.
-- `app/vite.config.ts` - Configures Vite React/Tailwind plugins and production minification without sourcemaps.
+- `app/vite.config.ts` - Configures Vite React/Tailwind plugins, initial-vendor chunking, and production minification without sourcemaps.
 - `app/vitest.config.ts` - Configures jsdom Vitest tests, React aliases, setup files, exclusions, and coverage.
 - `app/vitest.rules.config.ts` - Configures Node-based Vitest execution for Firebase rules tests.
 
@@ -97,7 +99,6 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/scripts/`
 
-- `app/scripts/verify-emulator-config.mjs` - Verifies app and Firebase emulator configuration consistency.
 - `app/scripts/verify-production-build.mjs` - Fails the build if emitted JS/CSS assets include sourcemaps or do not look minified.
 
 ## `app/src/`

@@ -1,9 +1,11 @@
 // components/user/pages/HomePage.jsx
+import { lazy, Suspense } from 'react';
 import { Droplets, Leaf, MapPin, Target, Users, Mail, HelpCircle, ChevronDown, Check } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
-import MapView from '../../Map';
 import OverlayPanel from '../../OverlayPanel';
 import Markdown from '../../shared/Markdown';
+
+const MapView = lazy(() => import('../../Map'));
 
 const faqs = [
   { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
@@ -52,8 +54,10 @@ export default function HomePage() {
           <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
             <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2 mb-3"><MapPin className="text-teal-600" size={24} />Service Area</h2>
             <div className="relative w-full h-[320px]">
-              <MapView center={[30.244, -97.712]} zoom={14} height="100%"
-                overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
+              <Suspense fallback={<div className="h-full rounded-xl bg-teal-50 grid place-items-center text-sm text-teal-700" role="status">Loading service-area map...</div>}>
+                <MapView center={[30.244, -97.712]} zoom={14} height="100%"
+                  overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
+              </Suspense>
               <OverlayPanel groups={publishedOverlayGroups} visibleIds={effectiveVisibleIds} onToggle={toggleOverlayGroup} />
             </div>
           </div>

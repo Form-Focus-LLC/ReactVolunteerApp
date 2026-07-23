@@ -6,11 +6,13 @@ import { logError } from '../utils/logError';
 
 export function useUserData(currentUser) {
   const [rsvps, setRsvps] = useState([]);
+  const userId = currentUser?.id;
+
   useEffect(() => {
-    if (!currentUser) { setRsvps([]); return; }
-    const unsub = onSnapshot(query(collection(db, 'rsvps'), where('userId', '==', currentUser.id)),
+    if (!userId) { setRsvps([]); return; }
+    const unsub = onSnapshot(query(collection(db, 'rsvps'), where('userId', '==', userId)),
       s => setRsvps(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'rsvps-listener'));
     return unsub;
-  }, [currentUser?.id]);
+  }, [userId]);
   return { rsvps };
 }

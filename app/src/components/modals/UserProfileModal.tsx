@@ -35,7 +35,7 @@ export default function UserProfileModal() {
     setAnonymizeMessage('');
     setDeleteStatus('idle');
     setDeleteError('');
-  }, [adminProfileUser?.uid, adminProfileUser?.volunteerId]);
+  }, [adminProfileUser]);
 
   if (!u) return null;
 

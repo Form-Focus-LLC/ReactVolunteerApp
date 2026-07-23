@@ -111,13 +111,13 @@ beforeEach(() => {
 });
 
 describe('HomePage landing content', () => {
-  it('renders the full public landing page with safe fallback content', () => {
+  it('renders the full public landing page with safe fallback content', async () => {
     render(<HomePage />);
 
     expect(screen.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeInTheDocument();
     expect(screen.getByText(/restore tillery fields/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /service area/i })).toBeInTheDocument();
-    expect(screen.getByTestId('map-view')).toHaveAttribute('data-visible-groups', '');
+    expect(await screen.findByTestId('map-view')).toHaveAttribute('data-visible-groups', '');
     expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /volunteer/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /newsletter/i })).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe('HomePage landing content', () => {
 
     expect(screen.getByRole('button', { name: /public creek boundary/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /draft staging area/i })).not.toBeInTheDocument();
-    expect(screen.getByTestId('map-view')).toHaveAttribute('data-visible-groups', 'public-boundary');
+    expect(await screen.findByTestId('map-view')).toHaveAttribute('data-visible-groups', 'public-boundary');
 
     await user.click(screen.getByRole('button', { name: /public creek boundary/i }));
 

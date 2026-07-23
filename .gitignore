@@ -15,3 +15,4 @@ lib/
 !functions/src/lib/**
 src/generatedConfig.ts
 .env.development.local
+firebase-debug*.log
