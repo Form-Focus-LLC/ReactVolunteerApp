@@ -8,12 +8,19 @@ export default function AdminDocuments() {
     allUserDocs, handleAdminUpload, adminUploadForm, setAdminUploadForm,
     adminUploadError, setAdminUploadError, adminUploadLoading,
     approveDoc, rejectDoc, setViewingDoc, togglePublishDoc, deleteDocRecord,
+    docModerationError,
   } = useApp();
 
   const pending = allUserDocs.filter(d => d.status === 'pending');
 
   return (
     <div className="space-y-6">
+      {docModerationError && (
+        <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl flex items-center gap-2">
+          <AlertTriangle size={18} className="shrink-0" />
+          <span className="text-sm">{docModerationError}</span>
+        </div>
+      )}
       {pending.length > 0 && (
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
           <div className="px-6 py-4 border-b bg-orange-50 flex items-center gap-3"><AlertTriangle className="text-orange-500" /><h2 className="text-xl font-bold text-orange-800">Pending Review ({pending.length})</h2></div>

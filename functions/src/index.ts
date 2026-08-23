@@ -9,6 +9,7 @@ export {
   setDocumentStatus,
   toggleDocumentPublished,
   deleteDocumentRecord,
+  deleteOwnDocument,
 } from './callables/documents';
 export {
   deleteVolunteer,
@@ -30,5 +31,6 @@ export {
   saveAdminUserProfile,
   adminAnonymizeForumPosts,
   adminDeleteUserData,
+  replyToProfileMessage,
   saveSiteContent,
 } from './callables/admin';

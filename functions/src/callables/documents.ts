@@ -137,8 +137,26 @@ export const setDocumentStatus = onCall(callableOptions, async (request) => {
   if (status !== 'approved' && status !== 'rejected') {
     throw new HttpsError('invalid-argument', 'Invalid document status.');
   }
-  await db.collection('documents').doc(id).update({ status });
-  return { ok: true };
+
+  const ref = db.collection('documents').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Document not found.');
+  const data = snap.data() ?? {};
+
+  if (status === 'rejected') {
+    // A rejection must never leave a document publicly visible. Force it
+    // unpublished in Firestore AND in Storage so a status:rejected +
+    // published:true combination can never slip through.
+    await Promise.all([
+      updatePublishedMetadata(data.storagePath, false),
+      updatePublishedMetadata(data.thumbnailPath, false),
+    ]);
+    await ref.update({ status: 'rejected', published: false });
+    return { ok: true, status: 'rejected', published: false };
+  }
+
+  await ref.update({ status: 'approved' });
+  return { ok: true, status: 'approved', published: data.published === true };
 });
 
 export const toggleDocumentPublished = onCall(callableOptions, async (request) => {
@@ -149,6 +167,18 @@ export const toggleDocumentPublished = onCall(callableOptions, async (request) =
   if (!snap.exists) throw new HttpsError('not-found', 'Document not found.');
   const data = snap.data() ?? {};
   const next = data.published !== true;
+
+  if (next) {
+    // Publishing is only ever allowed for approved, public documents. This
+    // guards against publishing rejected/pending or private uploads even if a
+    // stale client sends the request.
+    if (data.status !== 'approved') {
+      throw new HttpsError('failed-precondition', 'Only approved documents can be published.');
+    }
+    if (data.visibility !== 'public') {
+      throw new HttpsError('failed-precondition', 'Only public documents can be published.');
+    }
+  }
 
   await Promise.all([
     updatePublishedMetadata(data.storagePath, next),
@@ -171,4 +201,26 @@ export const deleteDocumentRecord = onCall(callableOptions, async (request) => {
   ]);
   await ref.delete();
   return { ok: true };
+});
+
+// Lets a signed-in member permanently remove one of their own documents,
+// regardless of its moderation status (pending, approved, or published).
+// Runs with trusted Admin credentials so the Storage objects are always
+// cleaned up alongside the Firestore record.
+export const deleteOwnDocument = onCall(callableOptions, async (request) => {
+  const { uid } = requireAuth(request);
+  const id = requireId(request.data?.id, 'document id');
+  const ref = db.collection('documents').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) return { ok: true, id };
+  const data = snap.data() ?? {};
+  if (data.userId !== uid) {
+    throw new HttpsError('permission-denied', 'You can only delete your own documents.');
+  }
+  await Promise.all([
+    deleteStorageFile(data.storagePath),
+    deleteStorageFile(data.thumbnailPath),
+  ]);
+  await ref.delete();
+  return { ok: true, id };
 });

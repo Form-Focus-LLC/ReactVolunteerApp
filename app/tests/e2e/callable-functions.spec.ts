@@ -709,3 +709,99 @@ test('admin forum and overlay moderation callables publish, reject, and delete r
   await callFunction(request, 'deleteOverlayUpload', { uploadId: deleteId }, admin.token);
   await expectDocExists(`overlayUploads/${deleteId}`, false);
 });
+
+test('document moderation keeps rejected documents unpublished and blocks invalid publishes', async ({ request }) => {
+  const user = await createSignedInUser({ name: 'Mod User', userName: 'mod-user' });
+  const admin = await createSignedInUser({ admin: true, name: 'Mod Admin', userName: 'mod-admin' });
+
+  const doc = await callFunction<{ id: string }>(request, 'createDocumentRecord', {
+    title: 'Field Report',
+    name: 'report.pdf',
+    contentType: 'application/pdf',
+    size: '10 KB',
+    visibility: 'public',
+    storageUrl: 'http://127.0.0.1/report.pdf',
+    storagePath: `documents/${user.uid}/report.pdf`,
+  }, user.token);
+
+  // A pending document cannot be published.
+  await expectCallableError(request, 'toggleDocumentPublished', { id: doc.id }, admin.token, /approved/i);
+
+  // Once approved and public it can be published.
+  await callFunction(request, 'setDocumentStatus', { id: doc.id, status: 'approved' }, admin.token);
+  const published = await callFunction<{ published: boolean }>(request, 'toggleDocumentPublished', { id: doc.id }, admin.token);
+  expect(published.published).toBe(true);
+  expect(await getDocData(`documents/${doc.id}`)).toMatchObject({ status: 'approved', published: true });
+
+  // Rejecting must always unpublish (status:rejected + published:true can never persist).
+  await callFunction(request, 'setDocumentStatus', { id: doc.id, status: 'rejected' }, admin.token);
+  expect(await getDocData(`documents/${doc.id}`)).toMatchObject({ status: 'rejected', published: false });
+
+  // A rejected document can never be re-published.
+  await expectCallableError(request, 'toggleDocumentPublished', { id: doc.id }, admin.token, /approved/i);
+
+  // An approved but private document cannot be published either.
+  const privateDoc = await callFunction<{ id: string }>(request, 'createDocumentRecord', {
+    title: 'Private Report',
+    name: 'private.pdf',
+    contentType: 'application/pdf',
+    size: '10 KB',
+    visibility: 'private',
+    storageUrl: 'http://127.0.0.1/private.pdf',
+    storagePath: `documents/${user.uid}/private.pdf`,
+  }, user.token);
+  await callFunction(request, 'setDocumentStatus', { id: privateDoc.id, status: 'approved' }, admin.token);
+  await expectCallableError(request, 'toggleDocumentPublished', { id: privateDoc.id }, admin.token, /public/i);
+});
+
+test('members can delete their own documents but not documents owned by others', async ({ request }) => {
+  const owner = await createSignedInUser({ name: 'Owner User', userName: 'owner-user' });
+  const stranger = await createSignedInUser({ name: 'Stranger User', userName: 'stranger-user' });
+  const admin = await createSignedInUser({ admin: true, name: 'Delete Admin', userName: 'delete-admin' });
+
+  const doc = await callFunction<{ id: string }>(request, 'createDocumentRecord', {
+    title: 'Owned Packet',
+    name: 'owned.pdf',
+    contentType: 'application/pdf',
+    size: '10 KB',
+    visibility: 'public',
+    storageUrl: 'http://127.0.0.1/owned.pdf',
+    storagePath: `documents/${owner.uid}/owned.pdf`,
+  }, owner.token);
+
+  // Deletion works even after approval/publishing, not just while pending.
+  await callFunction(request, 'setDocumentStatus', { id: doc.id, status: 'approved' }, admin.token);
+  await callFunction(request, 'toggleDocumentPublished', { id: doc.id }, admin.token);
+
+  await expectCallableError(request, 'deleteOwnDocument', { id: doc.id }, undefined, /signed in/i);
+  await expectCallableError(request, 'deleteOwnDocument', { id: doc.id }, stranger.token, /your own/i);
+  await expectDocExists(`documents/${doc.id}`, true);
+
+  await callFunction(request, 'deleteOwnDocument', { id: doc.id }, owner.token);
+  await expectDocExists(`documents/${doc.id}`, false);
+
+  // Deleting an already-missing document is a graceful no-op.
+  await callFunction(request, 'deleteOwnDocument', { id: 'missing-doc' }, owner.token);
+});
+
+test('admins can reply to member contact messages and the reply is stored on the thread', async ({ request }) => {
+  const member = await createSignedInUser({ name: 'Msg Member', userName: 'msg-member' });
+  const admin = await createSignedInUser({ admin: true, name: 'Reply Admin', userName: 'reply-admin' });
+
+  await callFunction(request, 'submitProfileMessage', { topic: 'general', message: 'Any updates on the cleanup?' }, member.token);
+  const messages = await collectionData('profileMessages');
+  expect(messages).toHaveLength(1);
+  const messageId = messages[0].id;
+
+  await expectCallableError(request, 'replyToProfileMessage', { id: messageId, reply: 'Hi there' }, member.token, /Admin access/i);
+  await expectCallableError(request, 'replyToProfileMessage', { id: messageId, reply: '   ' }, admin.token, /reply message/i);
+  await expectCallableError(request, 'replyToProfileMessage', { id: 'missing-message', reply: 'Hello' }, admin.token, /not found/i);
+
+  await callFunction(request, 'replyToProfileMessage', { id: messageId, reply: 'Thanks for reaching out!' }, admin.token);
+  expect(await getDocData(`profileMessages/${messageId}`)).toMatchObject({
+    adminReply: 'Thanks for reaching out!',
+    adminReplyBy: admin.uid,
+    adminReplyByName: 'Reply Admin',
+    status: 'replied',
+  });
+});

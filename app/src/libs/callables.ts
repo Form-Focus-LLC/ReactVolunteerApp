@@ -19,6 +19,7 @@ export const createAdminDocumentRecordFn = httpsCallable(functions, 'createAdmin
 export const setDocumentStatusFn = httpsCallable(functions, 'setDocumentStatus');
 export const toggleDocumentPublishedFn = httpsCallable(functions, 'toggleDocumentPublished');
 export const deleteDocumentRecordFn = httpsCallable(functions, 'deleteDocumentRecord');
+export const deleteOwnDocumentFn = httpsCallable(functions, 'deleteOwnDocument');
 export const deleteVolunteerFn = httpsCallable(functions, 'deleteVolunteer');
 export const updateVolunteerFn = httpsCallable(functions, 'updateVolunteer');
 export const removeMailingListEntryFn = httpsCallable(functions, 'removeMailingListEntry');
@@ -38,6 +39,7 @@ export const toggleUserModerationFn = httpsCallable(functions, 'toggleUserModera
 export const saveAdminUserProfileFn = httpsCallable(functions, 'saveAdminUserProfile');
 export const adminAnonymizeForumPostsFn = httpsCallable(functions, 'adminAnonymizeForumPosts');
 export const adminDeleteUserDataFn = httpsCallable(functions, 'adminDeleteUserData');
+export const replyToProfileMessageFn = httpsCallable(functions, 'replyToProfileMessage');
 export const saveSiteContentFn = httpsCallable(functions, 'saveSiteContent');
 // FunctionsError.message carries the server-side HttpsError message.
 export function callableErrorMessage(err: unknown, fallback: string): string {

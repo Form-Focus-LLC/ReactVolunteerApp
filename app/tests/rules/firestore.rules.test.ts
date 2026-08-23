@@ -170,7 +170,10 @@ describe('read access', () => {
     await assertSucceeds(admin().doc('overlayUploads/u1').get());
     await assertFails(user().doc('volunteers/v1').get());
     await assertFails(user().doc('mailingList/m1').get());
-    await assertFails(user().doc('profileMessages/msg1').get());
+    // The sender can read their own contact thread; unrelated users cannot.
+    await assertSucceeds(user().doc('profileMessages/msg1').get());
+    await assertFails(other().doc('profileMessages/msg1').get());
+    await assertFails(anon().doc('profileMessages/msg1').get());
     await assertFails(user().doc('forumReports/r1').get());
     await assertFails(other().doc('forumReports/r1').get());
     await assertFails(anon().doc('forumReports/r1').get());
@@ -178,5 +181,56 @@ describe('read access', () => {
     await assertFails(admin().doc('userNames/jane-walker').get());
     await assertFails(user().doc('errorLogs/e1').get());
     await assertFails(user().doc('overlayUploads/u1').get());
+  });
+});
+
+describe('forum and overlay moderation reads', () => {
+  beforeAll(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc('forumPosts/approved-1').set({ title: 'Approved', status: 'approved', createdAt: new Date('2026-08-01') });
+      await ctx.firestore().doc('forumPosts/pending-1').set({ title: 'Pending', status: 'pending', createdAt: new Date('2026-08-02') });
+      await ctx.firestore().doc('overlays/published-1').set({ name: 'Published', published: true, createdAt: new Date('2026-08-01') });
+      await ctx.firestore().doc('overlays/draft-1').set({ name: 'Draft', published: false, createdAt: new Date('2026-08-02') });
+    });
+  });
+
+  it('exposes approved posts to everyone but hides pending posts from non-admins', async () => {
+    await assertSucceeds(anon().doc('forumPosts/approved-1').get());
+    await assertSucceeds(user().doc('forumPosts/approved-1').get());
+    await assertSucceeds(admin().doc('forumPosts/approved-1').get());
+
+    await assertFails(anon().doc('forumPosts/pending-1').get());
+    await assertFails(user().doc('forumPosts/pending-1').get());
+    await assertSucceeds(admin().doc('forumPosts/pending-1').get());
+  });
+
+  it('requires non-admins to constrain forum queries to approved posts', async () => {
+    await assertSucceeds(user().collection('forumPosts').where('status', '==', 'approved').get());
+    await assertSucceeds(anon().collection('forumPosts').where('status', '==', 'approved').get());
+    // Unconstrained (or pending) queries could surface hidden posts, so they fail.
+    await assertFails(user().collection('forumPosts').get());
+    await assertFails(anon().collection('forumPosts').get());
+    await assertFails(user().collection('forumPosts').where('status', '==', 'pending').get());
+    // Admins may read the whole collection for moderation.
+    await assertSucceeds(admin().collection('forumPosts').get());
+  });
+
+  it('exposes published overlays to everyone but hides drafts from non-admins', async () => {
+    await assertSucceeds(anon().doc('overlays/published-1').get());
+    await assertSucceeds(user().doc('overlays/published-1').get());
+    await assertSucceeds(admin().doc('overlays/published-1').get());
+
+    await assertFails(anon().doc('overlays/draft-1').get());
+    await assertFails(user().doc('overlays/draft-1').get());
+    await assertSucceeds(admin().doc('overlays/draft-1').get());
+  });
+
+  it('requires non-admins to constrain overlay queries to published overlays', async () => {
+    await assertSucceeds(user().collection('overlays').where('published', '==', true).get());
+    await assertSucceeds(anon().collection('overlays').where('published', '==', true).get());
+    await assertFails(user().collection('overlays').get());
+    await assertFails(anon().collection('overlays').get());
+    await assertFails(user().collection('overlays').where('published', '==', false).get());
+    await assertSucceeds(admin().collection('overlays').get());
   });
 });

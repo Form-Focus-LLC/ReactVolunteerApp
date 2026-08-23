@@ -33,12 +33,12 @@ import {
   submitRsvpFn, cancelRsvpFn, submitForumPostFn, submitReplyFn, castVoteFn, flagContentFn,
   callableErrorMessage,
   createDocumentRecordFn, createAdminDocumentRecordFn, setDocumentStatusFn,
-  toggleDocumentPublishedFn, deleteDocumentRecordFn, deleteVolunteerFn, updateVolunteerFn,
+  toggleDocumentPublishedFn, deleteDocumentRecordFn, deleteOwnDocumentFn, deleteVolunteerFn, updateVolunteerFn,
   removeMailingListEntryFn, saveEventFn, deleteEventFn, approveForumPostFn,
   deleteForumPostFn, deleteForumReplyFn, unflagForumReplyFn, importOverlayFn,
   deleteOverlayFn, toggleOverlayPublishedFn, approveOverlayUploadFn, rejectOverlayUploadFn,
   deleteOverlayUploadFn, toggleUserModerationFn, saveAdminUserProfileFn,
-  adminAnonymizeForumPostsFn, adminDeleteUserDataFn,
+  adminAnonymizeForumPostsFn, adminDeleteUserDataFn, replyToProfileMessageFn,
 } from '../libs/callables';
 
 const AppContext = createContext<any>(null);
@@ -52,8 +52,8 @@ export const useApp = () => useContext(AppContext);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const { currentUser, setCurrentUser, isAdmin, authLoading, userVotes, setUserVotes } = useAuth();
-  const { events, forumPosts, publicDocs, overlayGroups } = usePublicData();
-  const { rsvps } = useUserData(currentUser);
+  const { events, forumPosts, publicDocs, overlayGroups } = usePublicData(isAdmin);
+  const { rsvps, myMessages } = useUserData(currentUser);
   const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, profileMessages, forumReports, overlayUploads } = useAdminData(isAdmin);
   // const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList } = useAdminData(isAdmin);
   const siteContent = useSiteContent();
@@ -123,6 +123,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [eventError, setEventError] = useState('');
   const [adminUploadError, setAdminUploadError] = useState('');
   const [adminUploadLoading, setAdminUploadLoading] = useState(false);
+  const [docModerationError, setDocModerationError] = useState('');
+  const [docDeleteError, setDocDeleteError] = useState('');
+  const [docDeleteMessage, setDocDeleteMessage] = useState('');
   const backendTaskIdRef = useRef(0);
   const [backendTasks, setBackendTasks] = useState<Array<{ id: number; message: string }>>([]);
 
@@ -642,13 +645,21 @@ const submitReport = async (e) => {
   };
 
   const approveDoc = async (id) => {
+    setDocModerationError('');
     try { await runBackendTask('Approving document...', () => setDocumentStatusFn({ id, status: 'approved' })); }
-    catch (err) { logError(err, 'approveDoc', { id }); }
+    catch (err) {
+      setDocModerationError(callableErrorMessage(err, 'Could not approve the document. Please try again.'));
+      logError(err, 'approveDoc', { id });
+    }
   };
 
   const rejectDoc = async (id) => {
+    setDocModerationError('');
     try { await runBackendTask('Rejecting document...', () => setDocumentStatusFn({ id, status: 'rejected' })); }
-    catch (err) { logError(err, 'rejectDoc', { id }); }
+    catch (err) {
+      setDocModerationError(callableErrorMessage(err, 'Could not reject the document. Please try again.'));
+      logError(err, 'rejectDoc', { id });
+    }
   };
 
   const approvePost = async (id) => {
@@ -683,18 +694,38 @@ const submitReport = async (e) => {
   };
 
   const togglePublishDoc = async (d) => {
+    setDocModerationError('');
     try {
       await runBackendTask(d.published ? 'Unpublishing document...' : 'Publishing document...', () => toggleDocumentPublishedFn({ id: d.id }));
     } catch (err) {
+      setDocModerationError(callableErrorMessage(err, 'Could not update the document. Please try again.'));
       logError(err, 'togglePublishDoc', { id: d.id });
     }
   };
 
   const deleteDocRecord = async (d) => {
+    setDocModerationError('');
     try {
       await runBackendTask('Deleting document...', () => deleteDocumentRecordFn({ id: d.id }));
     } catch (err) {
+      setDocModerationError(callableErrorMessage(err, 'Could not delete the document. Please try again.'));
       logError(err, 'deleteDocRecord', { id: d?.id });
+    }
+  };
+
+  // Lets a signed-in member delete one of their own documents and get an
+  // automated confirmation (or a graceful, retryable failure message).
+  const deleteOwnDocument = async (d) => {
+    if (!currentUser || !d?.id) return;
+    setDocDeleteError('');
+    setDocDeleteMessage('');
+    try {
+      await runBackendTask('Deleting your document...', () => deleteOwnDocumentFn({ id: d.id }));
+      setDocDeleteMessage(`"${d.title || d.name || 'Document'}" was deleted.`);
+      setTimeout(() => setDocDeleteMessage(''), 5000);
+    } catch (err) {
+      setDocDeleteError(callableErrorMessage(err, 'Could not delete the document. Please try again.'));
+      logError(err, 'deleteOwnDocument', { id: d.id });
     }
   };
 
@@ -905,10 +936,23 @@ const submitReport = async (e) => {
     }
   };
 
+  // Admin -> member reply. Validates on the client for a fast error, then the
+  // callable re-validates and stores the reply on the member's message thread.
+  const replyToProfileMessage = async (id, reply) => {
+    if (!isAdmin) throw new Error('Admin access is required.');
+    if (!id) throw new Error('Missing message.');
+    const clean = enforceLimit(sanitizeMultiline(reply), LIMITS.comment);
+    if (!clean) throw new Error('Please enter a reply message.');
+    const check = detectMalicious(clean);
+    if (check.blocked) throw new Error(`Reply blocked: ${check.reason}`);
+    await runBackendTask('Sending reply...', () => replyToProfileMessageFn({ id, reply: clean }));
+  };
+
   const value = {
     adminSendPasswordReset,
     adminDeleteUserData,
     adminAnonymizeForumPosts,
+    replyToProfileMessage,
     saveAdminUserProfile,
     runBackendTask,
     backendBusy: backendTasks.length > 0,
@@ -924,6 +968,7 @@ const submitReport = async (e) => {
     publicDocs,
     overlayGroups,
     rsvps,
+    myMessages,
     allUsers,
     adminRsvps,
     errorLogs,
@@ -1044,6 +1089,13 @@ const submitReport = async (e) => {
     setAdminUploadError,
     adminUploadLoading,
     setAdminUploadLoading,
+    docModerationError,
+    setDocModerationError,
+    docDeleteError,
+    setDocDeleteError,
+    docDeleteMessage,
+    setDocDeleteMessage,
+    deleteOwnDocument,
     userDocs,
     isRsvped,
     effectiveVisibleIds,

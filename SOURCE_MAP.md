@@ -10,7 +10,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `cors.json` - Defines Firebase Storage CORS origins, methods, headers, and max age.
 - `firebase.config.json` - Stores non-secret project configuration synced into Functions source for deployment.
 - `firebase.json` - Configures Firestore, Storage, Functions, emulators, Hosting, headers, rewrites, and predeploy hooks.
-- `firestore.indexes.json` - Declares Firestore composite indexes for ordered and filtered queries.
+- `firestore.indexes.json` - Declares Firestore composite indexes for ordered and filtered queries, including approved-forum, published-overlay, and owner contact-message listings.
 - `package.json` - Defines root npm workspaces and shared dev tooling for Firebase, Vitest, and Playwright.
 - `package-lock.json` - Locks the root workspace dependency graph.
 - `skills-lock.json` - Tracks installed Firebase-related Codex/agent skill metadata.
@@ -29,7 +29,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `firebase_rules/`
 
-- `firebase_rules/firestore.rules` - Restricts direct Firestore writes, closes username reservations/report records to clients, and leaves sensitive mutations to callable Functions while preserving allowed reads.
+- `firebase_rules/firestore.rules` - Restricts direct Firestore writes, closes username reservations/report records to clients, hides unapproved forum posts and unpublished overlays from non-admins, limits contact messages to their sender or admins, and leaves sensitive mutations to callable Functions while preserving allowed reads.
 - `firebase_rules/storage.rules` - Enforces Firebase Storage access for documents, background images, and site-content profile images.
 
 ## `shared/`
@@ -62,10 +62,10 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `functions/src/callables/`
 
-- `functions/src/callables/admin.ts` - Implements admin-only callable mutations for volunteers, events, forum moderation, overlays, account actions, user-data cleanup, and site content while keeping registered-user identity fields self-service.
+- `functions/src/callables/admin.ts` - Implements admin-only callable mutations for volunteers, events, forum moderation, overlays, account actions, user-data cleanup, contact-message replies, and site content while keeping registered-user identity fields self-service.
 - `functions/src/callables/auth.ts` - Implements account creation, username reservation/uniqueness, profile updates, email sync, and self-service account deletion callables.
 - `functions/src/callables/clientError.ts` - Implements rate-limited remote client error logging.
-- `functions/src/callables/documents.ts` - Implements document record creation, publishing, moderation, and deletion callables.
+- `functions/src/callables/documents.ts` - Implements document record creation, publishing (approved public only), moderation (rejection always unpublishes in Firestore and Storage), admin deletion, and owner self-service deletion callables.
 - `functions/src/callables/events.ts` - Implements authenticated RSVP creation and cancellation callables.
 - `functions/src/callables/forum.ts` - Implements forum post, reply, vote, and report callables with private report records and per-user reported-state tracking.
 - `functions/src/callables/public.ts` - Implements public volunteer signup, mailing-list subscription, and signed-in profile message callables.
@@ -125,9 +125,9 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/hooks/useAdminData.ts` - Subscribes admins to users, RSVPs, error logs, volunteers, documents, mailing list entries, profile messages, forum reports, and overlay uploads.
 - `app/src/hooks/useAuth.ts` - Tracks Firebase Auth state and loads the current user's Firestore profile, reported-content map, and admin status.
 - `app/src/hooks/useLocalStorageState.ts` - Persists React state to `localStorage` with guarded parsing and write failures.
-- `app/src/hooks/usePublicData.ts` - Subscribes public visitors to events, forum posts, published documents, and overlays.
+- `app/src/hooks/usePublicData.ts` - Subscribes to events, published documents, and (for non-admins) status/published-filtered forum posts and overlays, while admins receive the full moderation-ready collections.
 - `app/src/hooks/useSiteContent.ts` - Subscribes to editable public site content such as mission, goals, and about-me copy.
-- `app/src/hooks/useUserData.ts` - Subscribes a signed-in user to their RSVPs, posts, replies, comments, and uploaded documents.
+- `app/src/hooks/useUserData.ts` - Subscribes a signed-in user to their RSVPs and their own contact-message thread (including admin replies).
 
 ## `app/src/libs/`
 
@@ -166,13 +166,14 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 ## `app/src/components/admin/`
 
 - `app/src/components/admin/AdminContent.tsx` - Lets admins edit public mission/goals/about content and upload site profile imagery with backend progress feedback.
-- `app/src/components/admin/AdminDashboard.tsx` - Shows admin summary counts, recent profile messages, and dashboard entry points.
-- `app/src/components/admin/AdminDocuments.tsx` - Lets admins upload, publish/unpublish, preview, reject, approve, and delete documents.
+- `app/src/components/admin/AdminDashboard.tsx` - Shows admin summary counts, recent profile messages with inline admin reply controls, and dashboard entry points.
+- `app/src/components/admin/AdminDocuments.tsx` - Lets admins upload, publish/unpublish, preview, reject, approve, and delete documents, and surfaces moderation failures.
 - `app/src/components/admin/AdminEvents.tsx` - Lists events and opens event create/edit/delete flows.
 - `app/src/components/admin/AdminForum.tsx` - Lets admins moderate forum posts, replies, report reasons, flags, votes, and user context.
 - `app/src/components/admin/AdminMailing.tsx` - Shows mailing-list information for admin outreach.
 - `app/src/components/admin/AdminOverlays.tsx` - Lets admins import, preview, approve, reject, toggle, and delete GeoJSON overlay groups.
-- `app/src/components/admin/AdminView.tsx` - Provides the admin shell, tabs, account menu, dashboard routing, and shared admin modals.
+- `app/src/components/admin/AdminUsers.tsx` - Lists all registered users in a searchable directory and opens a user's profile for account/profile management.
+- `app/src/components/admin/AdminView.tsx` - Provides the admin shell, tabs (including the Users directory), account menu, dashboard routing, and shared admin modals.
 - `app/src/components/admin/AdminVolunteers.tsx` - Lets admins review, edit, remove, and inspect volunteers.
 - `app/src/components/admin/OverlayPreviewModal.tsx` - Previews sanitized overlay upload geometry and metadata before admin approval.
 
@@ -215,7 +216,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/components/user/pages/HomePage.tsx` - Renders the home page with mission content, map overlays, FAQ, and signup calls to action.
 - `app/src/components/user/pages/PlantsPage.tsx` - Shows invasive plant guidance and guarded external reference links.
 - `app/src/components/user/pages/PrivacyPage.tsx` - Displays the privacy policy page, including profile-message contact disclosure.
-- `app/src/components/user/pages/ProfilePage.tsx` - Shows and edits the signed-in user's profile, RSVPs, documents, comments, account settings, and profile message form.
+- `app/src/components/user/pages/ProfilePage.tsx` - Shows and edits the signed-in user's profile, RSVPs, documents (with self-service deletion and confirmation), comments, account settings, and a contact-message thread that displays admin replies.
 
 ## `app/tests/`
 
@@ -242,6 +243,9 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/tests/unit/`
 
+- `app/tests/unit/adminDocuments.test.tsx` - Unit tests that AdminDocuments surfaces document moderation failures to admins.
+- `app/tests/unit/adminMessaging.test.tsx` - Unit tests the admin dashboard reply controls for member contact messages, including success and failure paths.
+- `app/tests/unit/adminUsers.test.tsx` - Unit tests the admin registered-user directory search and profile navigation.
 - `app/tests/unit/forumAnonymization.test.ts` - Unit tests forum anonymization update-shape behavior.
 - `app/tests/unit/geojson.test.ts` - Unit tests GeoJSON sanitization and property pruning.
 - `app/tests/unit/htmlEscape.test.ts` - Unit tests HTML escaping and attribute breakout defense.

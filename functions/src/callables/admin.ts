@@ -296,6 +296,34 @@ export const adminDeleteUserData = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
+// Sends an admin reply back to a member who used the "Message the Team" form.
+// The reply is stored on the original profileMessages document, which the
+// sender is allowed to read, closing the two-way contact loop.
+export const replyToProfileMessage = onCall(callableOptions, async (request) => {
+  const { uid } = requireAdmin(request);
+  const id = requireId(request.data?.id, 'message id');
+  const reply = enforceLimit(sanitizeMultiline(request.data?.reply), LIMITS.comment);
+  if (!reply) throw new HttpsError('invalid-argument', 'Please enter a reply message.');
+  assertCleanText('Reply', reply);
+
+  const ref = db.collection('profileMessages').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Message not found.');
+
+  const adminProfile = (await db.collection('users').doc(uid).get()).data() ?? {};
+  const adminName = enforceLimit(sanitizeText(adminProfile.name || 'Team'), LIMITS.name) || 'Team';
+
+  await ref.update({
+    adminReply: reply,
+    adminReplyBy: uid,
+    adminReplyByName: adminName,
+    adminReplyAt: FieldValue.serverTimestamp(),
+    status: 'replied',
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { ok: true, status: 'replied' };
+});
+
 export const saveSiteContent = onCall(callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const clean = sanitizeSiteContentForm(request.data ?? {});

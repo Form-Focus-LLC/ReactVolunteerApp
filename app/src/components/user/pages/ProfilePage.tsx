@@ -1,8 +1,13 @@
 // components/user/pages/ProfilePage.jsx
-import { User, Shield, LogOut, ThumbsUp, ThumbsDown, Upload, Loader, FileText, MessageSquare, Send } from 'lucide-react';
+import { User, Shield, LogOut, ThumbsUp, ThumbsDown, Upload, Loader, FileText, MessageSquare, Send, Trash2, CornerDownRight } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
 import AccountSettings from '../AccountSettings';
+
+function messageDateLabel(value) {
+  const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : '';
+}
 
 const messageTopics = [
   { value: 'general', label: 'General question' },
@@ -20,7 +25,16 @@ export default function ProfilePage() {
     uploadForm, setUploadForm, uploadError, setUploadError, uploadLoading, handleDocumentUpload,
     profileMessageForm, setProfileMessageForm, profileMessageError, setProfileMessageError,
     profileMessageSubmitted, setProfileMessageSubmitted, profileMessageLoading, handleProfileMessageSubmit,
+    myMessages, deleteOwnDocument, docDeleteError, docDeleteMessage,
   } = useApp();
+
+  const messages = myMessages || [];
+
+  const confirmDeleteDoc = (d) => {
+    if (window.confirm(`Delete "${d.title || d.name || 'this document'}"? This permanently removes it for you and, if listed, from the public Documents page.`)) {
+      deleteOwnDocument(d);
+    }
+  };
 
   if (!currentUser) return null;
   const myComments = getAllUserComments(currentUser.id);
@@ -83,6 +97,38 @@ export default function ProfilePage() {
             {profileMessageLoading ? <><Loader size={16} className="animate-spin" />Sending...</> : <><Send size={16} />Send Message</>}
           </button>
         </form>
+
+        {messages.length > 0 && (
+          <div className="mt-6 border-t pt-4">
+            <h4 className="text-sm font-semibold text-gray-700 mb-3">Your Messages</h4>
+            <ul className="space-y-3">
+              {messages.map(m => (
+                <li key={m.id} className="border border-gray-100 rounded-xl p-4">
+                  <div className="flex items-center gap-2 text-xs text-gray-500 mb-1">
+                    <span className="bg-teal-100 text-teal-700 px-2 py-0.5 rounded">{m.topicLabel || m.topic || 'Message'}</span>
+                    {messageDateLabel(m.createdAt) && <span>{messageDateLabel(m.createdAt)}</span>}
+                    {m.adminReply
+                      ? <span className="ml-auto bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">Replied</span>
+                      : <span className="ml-auto bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">Awaiting reply</span>}
+                  </div>
+                  <p className="text-sm text-gray-700">{m.message}</p>
+                  {m.adminReply && (
+                    <div className="mt-3 flex gap-2 bg-emerald-50/60 border border-emerald-100 rounded-lg p-3">
+                      <CornerDownRight size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-xs font-semibold text-emerald-700">
+                          Reply from {m.adminReplyByName || 'the team'}
+                          {messageDateLabel(m.adminReplyAt) && <span className="font-normal text-emerald-600"> • {messageDateLabel(m.adminReplyAt)}</span>}
+                        </p>
+                        <p className="text-sm text-gray-700 mt-1">{m.adminReply}</p>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
@@ -134,6 +180,8 @@ export default function ProfilePage() {
 
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <h3 className="text-xl font-bold text-gray-800 mb-4">My Documents</h3>
+        {docDeleteMessage && <p role="status" className="text-emerald-600 text-sm bg-emerald-50 px-4 py-2 rounded-lg mb-3">{docDeleteMessage}</p>}
+        {docDeleteError && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg mb-3">{docDeleteError}</p>}
         {userDocs.length > 0
           ? <div className="grid sm:grid-cols-2 gap-3">{userDocs.map(d => (
               <div key={d.id} className="flex gap-3 p-3 border border-emerald-100 bg-emerald-50/30 rounded-xl">
@@ -149,6 +197,15 @@ export default function ProfilePage() {
                     {d.published && <span className="text-xs text-teal-600">• listed</span>}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => confirmDeleteDoc(d)}
+                  aria-label={`Delete ${d.title || d.name || 'document'}`}
+                  title="Delete document"
+                  className="self-start text-red-500 hover:bg-red-50 p-2 rounded-lg shrink-0"
+                >
+                  <Trash2 size={16} />
+                </button>
               </div>
             ))}</div>
           : <div className="text-center py-8 border-2 border-dashed rounded-xl text-gray-400">No uploads yet</div>}

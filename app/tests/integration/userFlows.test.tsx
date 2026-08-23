@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   setDocumentStatusFn: vi.fn(),
   toggleDocumentPublishedFn: vi.fn(),
   deleteDocumentRecordFn: vi.fn(),
+  deleteOwnDocumentFn: vi.fn(),
   deleteVolunteerFn: vi.fn(),
   updateVolunteerFn: vi.fn(),
   removeMailingListEntryFn: vi.fn(),
@@ -55,10 +56,11 @@ const mocks = vi.hoisted(() => ({
   saveAdminUserProfileFn: vi.fn(),
   adminAnonymizeForumPostsFn: vi.fn(),
   adminDeleteUserDataFn: vi.fn(),
+  replyToProfileMessageFn: vi.fn(),
   state: {
     auth: { currentUser: null, isAdmin: false, userVotes: {} },
     publicData: { events: [], forumPosts: [], publicDocs: [], overlayGroups: [] },
-    userData: { rsvps: [] },
+    userData: { rsvps: [], myMessages: [] },
     adminData: {
       allUsers: [],
       adminRsvps: [],
@@ -131,6 +133,7 @@ vi.mock('../../src/libs/callables', () => ({
   setDocumentStatusFn: mocks.setDocumentStatusFn,
   toggleDocumentPublishedFn: mocks.toggleDocumentPublishedFn,
   deleteDocumentRecordFn: mocks.deleteDocumentRecordFn,
+  deleteOwnDocumentFn: mocks.deleteOwnDocumentFn,
   deleteVolunteerFn: mocks.deleteVolunteerFn,
   updateVolunteerFn: mocks.updateVolunteerFn,
   removeMailingListEntryFn: mocks.removeMailingListEntryFn,
@@ -150,6 +153,7 @@ vi.mock('../../src/libs/callables', () => ({
   saveAdminUserProfileFn: mocks.saveAdminUserProfileFn,
   adminAnonymizeForumPostsFn: mocks.adminAnonymizeForumPostsFn,
   adminDeleteUserDataFn: mocks.adminDeleteUserDataFn,
+  replyToProfileMessageFn: mocks.replyToProfileMessageFn,
   callableErrorMessage: (err, fallback) => (
     typeof err?.code === 'string' && err.code.startsWith('functions/')
       ? err?.message || fallback
@@ -163,7 +167,7 @@ vi.mock('lucide-react', async () => {
   const React = await import('react');
   const Icon = React.forwardRef((props, ref) => React.createElement('svg', { ...props, ref }));
   const icons = [
-    'AlertTriangle', 'ArrowLeft', 'Calendar', 'Check', 'ChevronDown', 'Download',
+    'AlertTriangle', 'ArrowLeft', 'Calendar', 'Check', 'ChevronDown', 'CornerDownRight', 'Download',
     'Droplets', 'FileText', 'Flag', 'HelpCircle', 'Home', 'Leaf', 'Loader', 'LogOut',
     'KeyRound', 'Mail', 'MapPin', 'MessageSquare', 'PanelLeft', 'PanelLeftClose', 'Plus', 'Send',
     'Shield', 'Target', 'ThumbsDown', 'ThumbsUp', 'Trash2', 'Upload', 'User', 'Users', 'X',
@@ -294,6 +298,7 @@ beforeEach(() => {
   mocks.setDocumentStatusFn.mockResolvedValue({ data: { ok: true } });
   mocks.toggleDocumentPublishedFn.mockResolvedValue({ data: { published: true } });
   mocks.deleteDocumentRecordFn.mockResolvedValue({ data: { ok: true } });
+  mocks.deleteOwnDocumentFn.mockResolvedValue({ data: { ok: true, id: 'doc-1' } });
   mocks.deleteVolunteerFn.mockResolvedValue({ data: { ok: true } });
   mocks.updateVolunteerFn.mockResolvedValue({ data: { ok: true } });
   mocks.removeMailingListEntryFn.mockResolvedValue({ data: { ok: true } });
@@ -313,9 +318,10 @@ beforeEach(() => {
   mocks.saveAdminUserProfileFn.mockResolvedValue({ data: {} });
   mocks.adminAnonymizeForumPostsFn.mockResolvedValue({ data: { changed: 0 } });
   mocks.adminDeleteUserDataFn.mockResolvedValue({ data: { ok: true } });
+  mocks.replyToProfileMessageFn.mockResolvedValue({ data: { ok: true } });
   mocks.state.auth = { currentUser: null, isAdmin: false, userVotes: {} };
   mocks.state.publicData = { events: [], forumPosts: [], publicDocs: [], overlayGroups: [] };
-  mocks.state.userData = { rsvps: [] };
+  mocks.state.userData = { rsvps: [], myMessages: [] };
   mocks.state.adminData = {
     allUsers: [],
     adminRsvps: [],
@@ -663,5 +669,71 @@ describe('document and profile flows', () => {
 
     expect(await screen.findByText(/upload failed/i)).toBeInTheDocument();
     expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleDocumentUpload', expect.objectContaining({ fileName: 'cleanup.pdf' }));
+  });
+
+  it('lets a member delete their own document and shows a confirmation signal', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    mocks.state.adminData.allUserDocs = [{
+      id: 'doc-1', userId: 'user-1', title: 'My Packet', name: 'packet.pdf', type: 'PDF',
+      status: 'approved', visibility: 'public', published: true,
+    }];
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderWithProvider(<ProfilePage />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /delete my packet/i }));
+
+    await waitFor(() => expect(mocks.deleteOwnDocumentFn).toHaveBeenCalledWith({ id: 'doc-1' }));
+    expect(await screen.findByText(/was deleted/i)).toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
+
+  it('does not delete a document when the confirmation is dismissed', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    mocks.state.adminData.allUserDocs = [{
+      id: 'doc-1', userId: 'user-1', title: 'My Packet', name: 'packet.pdf', type: 'PDF',
+      status: 'approved', visibility: 'public', published: true,
+    }];
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderWithProvider(<ProfilePage />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /delete my packet/i }));
+
+    expect(mocks.deleteOwnDocumentFn).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it('shows a graceful failure when a member document deletion fails', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    mocks.state.adminData.allUserDocs = [{
+      id: 'doc-1', userId: 'user-1', title: 'My Packet', name: 'packet.pdf', type: 'PDF',
+      status: 'approved', visibility: 'public', published: true,
+    }];
+    mocks.deleteOwnDocumentFn.mockRejectedValueOnce(new Error('network down'));
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderWithProvider(<ProfilePage />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /delete my packet/i }));
+
+    expect(await screen.findByText(/could not delete the document/i)).toBeInTheDocument();
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'deleteOwnDocument', { id: 'doc-1' });
+    confirmSpy.mockRestore();
+  });
+
+  it('shows an admin reply in the member message thread', () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    mocks.state.userData.myMessages = [{
+      id: 'm1', topic: 'general', topicLabel: 'General question', message: 'Any updates?',
+      adminReply: 'Thanks for reaching out!', adminReplyByName: 'Harbor Admin', createdAt: null, adminReplyAt: null,
+    }];
+    renderWithProvider(<ProfilePage />);
+
+    expect(screen.getByText('Your Messages')).toBeInTheDocument();
+    expect(screen.getByText('Any updates?')).toBeInTheDocument();
+    expect(screen.getByText(/reply from harbor admin/i)).toBeInTheDocument();
+    expect(screen.getByText('Thanks for reaching out!')).toBeInTheDocument();
+    expect(screen.getByText('Replied')).toBeInTheDocument();
   });
 });

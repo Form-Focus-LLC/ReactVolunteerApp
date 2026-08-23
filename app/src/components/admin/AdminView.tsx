@@ -1,8 +1,9 @@
 // components/admin/AdminView.jsx
-import { Droplets, Shield, Home, Users, Calendar, Layers, FileText, MessageSquare, Mail, Edit2 } from 'lucide-react';
+import { Droplets, Shield, Home, Users, UserCog, Calendar, Layers, FileText, MessageSquare, Mail, Edit2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import TabBadge from '../shared/TabBadge';
 import AdminDashboard from './AdminDashboard';
+import AdminUsers from './AdminUsers';
 import AdminVolunteers from './AdminVolunteers';
 import AdminEvents from './AdminEvents';
 import AdminOverlays from './AdminOverlays';
@@ -18,6 +19,7 @@ import AccountMenu from '../shared/AccountMenu';
 const adminTabs = [
   { id: 'dashboard', icon: Home, label: 'Dashboard' },
   { id: 'content', icon: Edit2, label: 'Site Content' },
+  { id: 'users', icon: UserCog, label: 'Users' },
   { id: 'volunteers', icon: Users, label: 'Volunteers' },
   { id: 'events', icon: Calendar, label: 'Events' },
   { id: 'overlays', icon: Layers, label: 'Overlays' },
@@ -59,6 +61,7 @@ export default function AdminView() {
         </div>
         {adminTab === 'dashboard' && <AdminDashboard />}
         {adminTab === 'content' && <AdminContent />}
+        {adminTab === 'users' && <AdminUsers />}
         {adminTab === 'volunteers' && <AdminVolunteers />}
         {adminTab === 'events' && <AdminEvents />}
         {adminTab === 'overlays' && <AdminOverlays />}
