@@ -42,6 +42,17 @@ const mocks = vi.hoisted(() => ({
   removeMailingListEntryFn: vi.fn(),
   saveEventFn: vi.fn(),
   deleteEventFn: vi.fn(),
+  deleteEventImageFn: vi.fn(),
+  submitEventCommentFn: vi.fn(),
+  editEventCommentFn: vi.fn(),
+  deleteEventCommentFn: vi.fn(),
+  flagEventCommentFn: vi.fn(),
+  getEventCommentsFn: vi.fn(() => Promise.resolve({ data: { comments: [], hasMore: false } })),
+  savePollFn: vi.fn(),
+  setPollStatusFn: vi.fn(),
+  deletePollFn: vi.fn(),
+  castPollVoteFn: vi.fn(),
+  getPollResultsFn: vi.fn(() => Promise.resolve({ data: { canViewResults: true, totalVotes: 0, optionVotes: {}, hasVoted: false, votedOptionId: null } })),
   approveForumPostFn: vi.fn(),
   deleteForumPostFn: vi.fn(),
   deleteForumReplyFn: vi.fn(),
@@ -139,6 +150,17 @@ vi.mock('../../src/libs/callables', () => ({
   removeMailingListEntryFn: mocks.removeMailingListEntryFn,
   saveEventFn: mocks.saveEventFn,
   deleteEventFn: mocks.deleteEventFn,
+  deleteEventImageFn: mocks.deleteEventImageFn,
+  submitEventCommentFn: mocks.submitEventCommentFn,
+  editEventCommentFn: mocks.editEventCommentFn,
+  deleteEventCommentFn: mocks.deleteEventCommentFn,
+  flagEventCommentFn: mocks.flagEventCommentFn,
+  getEventCommentsFn: mocks.getEventCommentsFn,
+  savePollFn: mocks.savePollFn,
+  setPollStatusFn: mocks.setPollStatusFn,
+  deletePollFn: mocks.deletePollFn,
+  castPollVoteFn: mocks.castPollVoteFn,
+  getPollResultsFn: mocks.getPollResultsFn,
   approveForumPostFn: mocks.approveForumPostFn,
   deleteForumPostFn: mocks.deleteForumPostFn,
   deleteForumReplyFn: mocks.deleteForumReplyFn,
@@ -163,7 +185,8 @@ vi.mock('../../src/libs/callables', () => ({
 vi.mock('../../src/utils/logError', () => ({ logError: mocks.logError }));
 vi.mock('../../src/utils/thumbnail', () => ({ makeThumbnail: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../../src/components/Map', () => ({ default: () => <div data-testid="map-view" /> }));
-vi.mock('lucide-react', async () => {
+vi.mock('lucide-react', async (importOriginal) => {
+  const actual = await importOriginal();
   const React = await import('react');
   const Icon = React.forwardRef((props, ref) => React.createElement('svg', { ...props, ref }));
   const icons = [
@@ -171,9 +194,14 @@ vi.mock('lucide-react', async () => {
     'Droplets', 'FileText', 'Flag', 'HelpCircle', 'Home', 'Leaf', 'Loader', 'LogOut',
     'KeyRound', 'Mail', 'MapPin', 'MessageSquare', 'PanelLeft', 'PanelLeftClose', 'Plus', 'Send',
     'Shield', 'Target', 'ThumbsDown', 'ThumbsUp', 'Trash2', 'Upload', 'User', 'Users', 'X',
-    'Loader2',
+    'Loader2', 'Vote', 'ChevronUp', 'ChevronLeft', 'ChevronRight', 'Star', 'UserCheck', 'EyeOff',
+    'CheckCircle', 'CheckCircle2', 'Clock', 'AlertCircle', 'BarChart3', 'Lock', 'Archive', 'Eye',
+    'FileSpreadsheet',
   ];
-  return Object.fromEntries([['__esModule', true], ...icons.map(name => [name, Icon])]);
+  return {
+    ...(actual as Record<string, any>),
+    ...Object.fromEntries(icons.map(name => [name, Icon])),
+  };
 });
 
 vi.mock('../../src/hooks/useAuth', async () => {

@@ -48,3 +48,14 @@ export function callableErrorMessage(err: unknown, fallback: string): string {
   const msg = (err as { message?: unknown })?.message;
   return typeof msg === 'string' && msg ? msg : fallback;
 }
+export const deleteEventImageFn = httpsCallable(functions, 'deleteEventImage');
+export const submitEventCommentFn = httpsCallable(functions, 'submitEventComment');
+export const editEventCommentFn = httpsCallable(functions, 'editEventComment');
+export const deleteEventCommentFn = httpsCallable(functions, 'deleteEventComment');
+export const flagEventCommentFn = httpsCallable(functions, 'flagEventComment');
+export const getEventCommentsFn = httpsCallable(functions, 'getEventComments');
+export const savePollFn = httpsCallable(functions, 'savePoll');
+export const setPollStatusFn = httpsCallable(functions, 'setPollStatus');
+export const deletePollFn = httpsCallable(functions, 'deletePoll');
+export const castPollVoteFn = httpsCallable(functions, 'castPollVote');
+export const getPollResultsFn = httpsCallable(functions, 'getPollResults');

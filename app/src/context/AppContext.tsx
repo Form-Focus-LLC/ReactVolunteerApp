@@ -39,6 +39,7 @@ import {
   deleteOverlayFn, toggleOverlayPublishedFn, approveOverlayUploadFn, rejectOverlayUploadFn,
   deleteOverlayUploadFn, toggleUserModerationFn, saveAdminUserProfileFn,
   adminAnonymizeForumPostsFn, adminDeleteUserDataFn, replyToProfileMessageFn,
+  savePollFn, setPollStatusFn, deletePollFn, flagEventCommentFn,
 } from '../libs/callables';
 
 const AppContext = createContext<any>(null);
@@ -51,8 +52,10 @@ async function generateThumbnail(file: File): Promise<Blob | null> {
 export const useApp = () => useContext(AppContext);
 
 export function AppProvider({ children }: { children: ReactNode }) {
+
+
   const { currentUser, setCurrentUser, isAdmin, authLoading, userVotes, setUserVotes } = useAuth();
-  const { events, forumPosts, publicDocs, overlayGroups } = usePublicData(isAdmin);
+  const { events, forumPosts, publicDocs, overlayGroups, polls = [] } = usePublicData(isAdmin);
   const { rsvps, myMessages } = useUserData(currentUser);
   const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, profileMessages, forumReports, overlayUploads } = useAdminData(isAdmin);
   // const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList } = useAdminData(isAdmin);
@@ -69,6 +72,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState<any>({});
   const [editingEventId, setEditingEventId] = useState(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [editingPoll, setEditingPoll] = useState<any>(null);
   const [replyText, setReplyText] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [viewingDoc, setViewingDoc] = useState(null);
@@ -89,6 +95,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lat: null,
     lng: null,
     description: '',
+    images: [],
   });
   const [newPostForm, setNewPostForm] = useState({ title: '', content: '' });
   const [reportTarget, setReportTarget] = useState<any>(null);
@@ -106,6 +113,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [showEventModal, setShowEventModal] = useState(false);
   const [showNewPostModal, setShowNewPostModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  useEffect(() => {
+    const syncRoutes = () => {
+      const path = typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') || '/' : '/';
+      if (path === '/admin/events') {
+        setView('admin');
+        setAdminTab('events');
+      } else if (path === '/admin/polls') {
+        setView('admin');
+        setAdminTab('polls');
+      } else if (path === '/admin/mailing-list' || path === '/admin/mailing') {
+        setView('admin');
+        setAdminTab('mailing');
+      } else if (path.startsWith('/admin')) {
+        setView('admin');
+      } else {
+        const evMatch = path.match(/^\/events\/([^/]+)$/);
+        if (evMatch) {
+          setView('user');
+          setPage('calendar');
+          setSelectedEventId(evMatch[1]);
+        } else if (path === '/events') {
+          setView('user');
+          setPage('calendar');
+        } else if (path.startsWith('/polls')) {
+          setView('user');
+          setPage('polls');
+        }
+      }
+    };
+    syncRoutes();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('popstate', syncRoutes);
+      return () => window.removeEventListener('popstate', syncRoutes);
+    }
+  }, []);
   const [authMode, setAuthMode] = useState('signin');
   const [submitted, setSubmitted] = useState(false);
   const [mailSubmitted, setMailSubmitted] = useState(false);
@@ -355,6 +397,13 @@ const hasReportedContent = (postId, replyId = null) => (
 
 const openReportDialog = (target) => {
   if (!currentUser) { setShowAuthModal(true); return; }
+  if (target?.commentId) {
+    if (currentUser?.reportedContent?.[target.commentId]) return;
+    setReportTarget({ type: 'comment', ...target });
+    setReportForm({ reason: 'spam', details: '' });
+    setReportError('');
+    return;
+  }
   if (!target?.postId || hasReportedContent(target.postId, target.replyId || null)) return;
   setReportTarget(target);
   setReportForm({ reason: 'spam', details: '' });
@@ -379,6 +428,21 @@ const submitReport = async (e) => {
   if (detailsCheck.blocked) { setReportError(`Report blocked: ${detailsCheck.reason}`); return; }
 
   try {
+    if (reportTarget.type === 'comment') {
+      await runBackendTask('Submitting report...', () => flagEventCommentFn({
+        commentId: reportTarget.commentId,
+        reason,
+        details,
+      }));
+      const reportedContent = {
+        ...(currentUser.reportedContent || {}),
+        [reportTarget.commentId]: true,
+      };
+      setCurrentUser({ ...currentUser, reportedContent });
+      closeReportDialog();
+      return;
+    }
+
     const res = await runBackendTask('Submitting report...', () => flagContentFn({
       postId: reportTarget.postId,
       replyId: reportTarget.replyId || null,
@@ -391,7 +455,7 @@ const submitReport = async (e) => {
     closeReportDialog();
   } catch (err) {
     setReportError(callableErrorMessage(err, 'Could not submit report. Please try again.'));
-    logError(err, 'submitReport', { postId: reportTarget.postId, replyId: reportTarget.replyId });
+    logError(err, 'submitReport', { reportTarget });
   }
 };
 
@@ -834,7 +898,7 @@ const submitReport = async (e) => {
   };
 
   const openNewEvent = () => {
-    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
+    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '', images: [] });
     setEditingEventId(null);
     setShowEventModal(true);
   };
@@ -848,9 +912,40 @@ const submitReport = async (e) => {
       lat: evt.lat ?? null,
       lng: evt.lng ?? null,
       description: evt.description || '',
+      images: evt.images || [],
     });
     setEditingEventId(evt.id);
     setShowEventModal(true);
+  };
+
+  const openNewPoll = () => {
+    setEditingPoll(null);
+    setShowPollModal(true);
+  };
+
+  const openEditPoll = (poll) => {
+    setEditingPoll(poll);
+    setShowPollModal(true);
+  };
+
+  const handleSavePoll = async (pollData) => {
+    if (!isAdmin) throw new Error('Admin access required.');
+    await runBackendTask(pollData.id ? 'Updating poll...' : 'Creating poll...', () => savePollFn(pollData));
+  };
+
+  const handleSetPollStatus = async (id, status) => {
+    if (!isAdmin) throw new Error('Admin access required.');
+    await runBackendTask('Updating poll status...', () => setPollStatusFn({ id, status }));
+  };
+
+  const handleDeletePoll = async (id) => {
+    if (!isAdmin) throw new Error('Admin access required.');
+    if (!window.confirm('Are you sure you want to delete this poll and all its votes?')) return;
+    try {
+      await runBackendTask('Deleting poll...', () => deletePollFn({ id }));
+    } catch (err) {
+      logError(err, 'handleDeletePoll', { id });
+    }
   };
 
   const toggleUserModeration = async (uid, current) => {
@@ -1150,6 +1245,18 @@ const submitReport = async (e) => {
     approveOverlayUpload,
     rejectOverlayUpload,
     deleteOverlayUpload,
+    polls,
+    showPollModal,
+    setShowPollModal,
+    editingPoll,
+    setEditingPoll,
+    openNewPoll,
+    openEditPoll,
+    handleSavePoll,
+    handleSetPollStatus,
+    handleDeletePoll,
+    selectedEventId,
+    setSelectedEventId,
   };
 
   return (

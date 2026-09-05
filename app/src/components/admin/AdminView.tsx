@@ -1,5 +1,5 @@
 // components/admin/AdminView.jsx
-import { Droplets, Shield, Home, Users, UserCog, Calendar, Layers, FileText, MessageSquare, Mail, Edit2 } from 'lucide-react';
+import { Droplets, Shield, Home, Users, UserCog, Calendar, Layers, FileText, MessageSquare, Mail, Edit2, Vote } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import TabBadge from '../shared/TabBadge';
 import AdminDashboard from './AdminDashboard';
@@ -11,9 +11,11 @@ import AdminDocuments from './AdminDocuments';
 import AdminForum from './AdminForum';
 import AdminMailing from './AdminMailing';
 import AdminContent from './AdminContent';
+import AdminPolls from './AdminPolls';
 import EventFormModal from '../modals/EventFormModal';
 import ImportOverlayModal from '../modals/ImportOverlayModal';
 import UserProfileModal from '../modals/UserProfileModal';
+import PollFormModal from '../modals/PollFormModal';
 import AccountMenu from '../shared/AccountMenu';
 
 const adminTabs = [
@@ -22,6 +24,7 @@ const adminTabs = [
   { id: 'users', icon: UserCog, label: 'Users' },
   { id: 'volunteers', icon: Users, label: 'Volunteers' },
   { id: 'events', icon: Calendar, label: 'Events' },
+  { id: 'polls', icon: Vote, label: 'Polls' },
   { id: 'overlays', icon: Layers, label: 'Overlays' },
   { id: 'documents', icon: FileText, label: 'Documents' },
   { id: 'forum', icon: MessageSquare, label: 'Forum' },
@@ -32,7 +35,7 @@ export default function AdminView() {
   const {
     adminTab, setAdminTab, setAdminViewThread, setAdminViewUser, adminBadges,
     volunteers, allUserDocs, forumPosts, overlayGroups,
-    showEventModal, showImportModal, adminProfileUser,
+    showEventModal, showImportModal, adminProfileUser, showPollModal,
   } = useApp();
 
   return (
@@ -64,6 +67,7 @@ export default function AdminView() {
         {adminTab === 'users' && <AdminUsers />}
         {adminTab === 'volunteers' && <AdminVolunteers />}
         {adminTab === 'events' && <AdminEvents />}
+        {adminTab === 'polls' && <AdminPolls />}
         {adminTab === 'overlays' && <AdminOverlays />}
         {adminTab === 'documents' && <AdminDocuments />}
         {adminTab === 'forum' && <AdminForum />}
@@ -72,6 +76,7 @@ export default function AdminView() {
       {showEventModal && <EventFormModal />}
       {showImportModal && <ImportOverlayModal />}
       {adminProfileUser && <UserProfileModal />}
+      {showPollModal && <PollFormModal />}
     </div>
   );
 }

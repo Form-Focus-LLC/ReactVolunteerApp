@@ -17,6 +17,7 @@ export {
   removeMailingListEntry,
   saveEvent,
   deleteEvent,
+  deleteEventImage,
   approveForumPost,
   deleteForumPost,
   deleteForumReply,
@@ -34,3 +35,17 @@ export {
   replyToProfileMessage,
   saveSiteContent,
 } from './callables/admin';
+export {
+  submitEventComment,
+  editEventComment,
+  deleteEventComment,
+  flagEventComment,
+  getEventComments,
+} from './callables/eventComments';
+export {
+  savePoll,
+  setPollStatus,
+  deletePoll,
+  castPollVote,
+  getPollResults,
+} from './callables/polls';

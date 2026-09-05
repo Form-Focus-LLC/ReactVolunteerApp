@@ -29,6 +29,21 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /eventComments/{id} {
+      allow read: if isAdmin() || resource.data.status == 'approved';
+      allow write: if false;
+    }
+
+    match /polls/{id} {
+      allow read: if isAdmin() || resource.data.status == 'published' || resource.data.status == 'closed';
+      allow write: if false;
+    }
+
+    match /pollVotes/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
     match /volunteers/{id} {
       allow read: if isAdmin();
       allow write: if false;

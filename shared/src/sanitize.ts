@@ -16,6 +16,12 @@ export const LIMITS = {
   password: 128,
   markdown: 8000,
   bio: 4000,
+  pollTitle: 200,
+  pollDescription: 2000,
+  pollNotes: 2000,
+  pollOption: 150,
+  eventImageCaption: 300,
+  eventComment: 1000,
 } as const;
 
 export type MaliciousDetection = {
@@ -42,6 +48,22 @@ export type PostFormInput = {
   content?: unknown;
 };
 
+export type EventImageInput = {
+  id?: unknown;
+  path?: unknown;
+  caption?: unknown;
+  thumbnailPath?: unknown;
+  isCover?: unknown;
+};
+
+export type EventImage = {
+  id: string;
+  path: string;
+  caption: string;
+  thumbnailPath?: string;
+  isCover?: boolean;
+};
+
 export type EventFormInput = {
   title?: unknown;
   date?: unknown;
@@ -50,6 +72,42 @@ export type EventFormInput = {
   description?: unknown;
   lat?: unknown;
   lng?: unknown;
+  images?: unknown;
+};
+
+export type PollTargetAudience = "users" | "non-users" | "both" | "anyone";
+export type PollResultVisibility = "always" | "after_voting" | "after_closing" | "public" | "users_only";
+export type PollStatus = "draft" | "published" | "closed" | "archived";
+
+export type PollOptionInput = {
+  id?: unknown;
+  text?: unknown;
+};
+
+export type PollOption = {
+  id: string;
+  text: string;
+};
+
+export type PollFormInput = {
+  title?: unknown;
+  description?: unknown;
+  notes?: unknown;
+  options?: unknown;
+  targetAudience?: unknown;
+  resultVisibility?: unknown;
+  isParticipation?: unknown;
+  allowVoteChange?: unknown;
+  isAnonymous?: unknown;
+  eventId?: unknown;
+  opensAt?: unknown;
+  closesAt?: unknown;
+  status?: unknown;
+};
+
+export type EventCommentInput = {
+  text?: unknown;
+  isAnonymous?: unknown;
 };
 
 export type SiteContentFormInput = {
@@ -247,6 +305,22 @@ export function sanitizePostForm(data: PostFormInput): { title: string; content:
   };
 }
 
+export function sanitizeEventImage(raw: unknown): EventImage | null {
+  const item = asRecord(raw);
+  const path = typeof item.path === "string" ? item.path.trim() : "";
+  if (!path || !path.startsWith("events/") || path.includes("..") || path.length > 500) {
+    return null;
+  }
+  const id = typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 100) : Date.now().toString();
+  const caption = enforceLimit(sanitizeMultiline(item.caption || ""), LIMITS.eventImageCaption);
+  const thumbnailPath = typeof item.thumbnailPath === "string" && item.thumbnailPath.startsWith("events/") && !item.thumbnailPath.includes("..")
+    ? item.thumbnailPath.trim().slice(0, 500)
+    : undefined;
+  const isCover = item.isCover === true;
+
+  return { id, path, caption, thumbnailPath, isCover };
+}
+
 export function sanitizeEventForm(data: EventFormInput): {
   title: string;
   date: unknown;
@@ -255,7 +329,13 @@ export function sanitizeEventForm(data: EventFormInput): {
   description: string;
   lat: number | null;
   lng: number | null;
+  images: EventImage[];
 } {
+  const rawImages = Array.isArray(data.images) ? data.images : [];
+  const images = rawImages
+    .map(sanitizeEventImage)
+    .filter((img): img is EventImage => img !== null);
+
   return {
     title: enforceLimit(sanitizeText(data.title), LIMITS.eventTitle),
     date: data.date,
@@ -264,6 +344,7 @@ export function sanitizeEventForm(data: EventFormInput): {
     description: enforceLimit(sanitizeMultiline(data.description), LIMITS.eventDescription),
     lat: typeof data.lat === 'number' && data.lat >= -90 && data.lat <= 90 ? data.lat : null,
     lng: typeof data.lng === 'number' && data.lng >= -180 && data.lng <= 180 ? data.lng : null,
+    images,
   };
 }
 
@@ -292,4 +373,113 @@ export function sanitizeSiteContentForm(raw: SiteContentFormInput | unknown): {
       imagePath: imagePath.slice(0, 500),
     },
   };
+}
+
+
+export function sanitizePollForm(data: PollFormInput) {
+  const title = enforceLimit(sanitizeText(data.title), LIMITS.pollTitle);
+  const description = enforceLimit(sanitizeMultiline(data.description || ""), LIMITS.pollDescription);
+  const notes = enforceLimit(sanitizeMultiline(data.notes || ""), LIMITS.pollNotes);
+
+  const rawOptions = Array.isArray(data.options) ? data.options : [];
+  const options: PollOption[] = [];
+  for (let i = 0; i < rawOptions.length && options.length < 15; i++) {
+    const raw = rawOptions[i];
+    let optText = "";
+    let optId = `opt_${i + 1}`;
+    if (typeof raw === "string") {
+      optText = enforceLimit(sanitizeText(raw), LIMITS.pollOption);
+    } else if (raw && typeof raw === "object") {
+      const rec = asRecord(raw);
+      optText = enforceLimit(sanitizeText(rec.text), LIMITS.pollOption);
+      if (typeof rec.id === "string" && rec.id.trim()) {
+        optId = sanitizeText(rec.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 50) || optId;
+      }
+    }
+    if (optText) {
+      options.push({ id: optId, text: optText });
+    }
+  }
+
+  const validAudiences: PollTargetAudience[] = ["users", "non-users", "both", "anyone"];
+  const audience = typeof data.targetAudience === "string" && validAudiences.includes(data.targetAudience as any)
+    ? (data.targetAudience as PollTargetAudience)
+    : "both";
+
+  const validVisibilities: PollResultVisibility[] = ["always", "after_voting", "after_closing", "public", "users_only"];
+  const resultVisibility = typeof data.resultVisibility === "string" && validVisibilities.includes(data.resultVisibility as any)
+    ? (data.resultVisibility as PollResultVisibility)
+    : "after_voting";
+
+  const validStatuses: PollStatus[] = ["draft", "published", "closed", "archived"];
+  const status = typeof data.status === "string" && validStatuses.includes(data.status as any)
+    ? (data.status as PollStatus)
+    : "draft";
+
+  const eventId = typeof data.eventId === "string" && data.eventId.trim() ? data.eventId.trim().slice(0, 100) : null;
+  const opensAt = typeof data.opensAt === "string" && data.opensAt.trim() ? data.opensAt.trim() : null;
+  const closesAt = typeof data.closesAt === "string" && data.closesAt.trim() ? data.closesAt.trim() : null;
+
+  return {
+    title,
+    description,
+    notes,
+    options,
+    targetAudience: audience,
+    resultVisibility,
+    isParticipation: data.isParticipation === true,
+    allowVoteChange: data.allowVoteChange === true,
+    isAnonymous: data.isAnonymous !== false,
+    eventId,
+    opensAt,
+    closesAt,
+    status,
+  };
+}
+
+export function sanitizeEventComment(data: EventCommentInput) {
+  const clean = enforceLimit(sanitizeMultiline(data.text), LIMITS.eventComment);
+  return {
+    text: clean,
+    isAnonymous: data.isAnonymous === true,
+  };
+}
+
+export function sanitizeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  let str = String(value);
+
+  // Defend against CSV formula injection: =, +, -, @, \t, \r
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = "'" + str;
+  }
+
+  if (str.includes('"') || str.includes(",") || str.includes("\n") || str.includes("\r") || str.startsWith("'")) {
+    str = '"' + str.replace(/"/g, '""') + '"';
+  }
+  return str;
+}
+
+export function generateMailingListCsv(
+  subscribers: Array<{ email?: unknown; addedAt?: unknown; status?: unknown }>
+): string {
+  const headers = ["Email", "Subscription Date", "Subscription Status"];
+  const rows = subscribers.map((sub) => {
+    let dateStr = "";
+    if (sub.addedAt) {
+      if (typeof sub.addedAt === "object" && sub.addedAt !== null && "toDate" in sub.addedAt && typeof (sub.addedAt as any).toDate === "function") {
+        dateStr = (sub.addedAt as any).toDate().toISOString().split("T")[0];
+      } else if (typeof sub.addedAt === "string") {
+        dateStr = sub.addedAt.slice(0, 10);
+      } else if (typeof sub.addedAt === "number") {
+        dateStr = new Date(sub.addedAt).toISOString().split("T")[0];
+      }
+    }
+    const email = sanitizeCsvCell(sub.email || "");
+    const date = sanitizeCsvCell(dateStr || "Unknown");
+    const status = sanitizeCsvCell(sub.status || "Subscribed");
+    return `${email},${date},${status}`;
+  });
+
+  return [headers.join(","), ...rows].join("\r\n");
 }

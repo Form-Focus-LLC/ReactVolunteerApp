@@ -86,16 +86,72 @@ export const saveEvent = onCall(callableOptions, async (request) => {
 
   const eventId = typeof request.data?.id === 'string' && request.data.id ? request.data.id : null;
   if (eventId) {
-    await db.collection('events').doc(eventId).update(clean);
+    const existing = await db.collection('events').doc(eventId).get();
+    if (existing.exists) {
+      const oldImages: any[] = Array.isArray(existing.data()?.images) ? existing.data()?.images : [];
+      const newPaths = new Set(clean.images.map((img: any) => img.path));
+      for (const oldImg of oldImages) {
+        if (oldImg?.path && !newPaths.has(oldImg.path)) {
+          await deleteStorageFile(oldImg.path);
+          if (oldImg.thumbnailPath) await deleteStorageFile(oldImg.thumbnailPath);
+        }
+      }
+      await db.collection('events').doc(eventId).update(clean);
+      return { id: eventId };
+    }
+    await db.collection('events').doc(eventId).set({ ...clean, createdAt: FieldValue.serverTimestamp() });
     return { id: eventId };
   }
   const ref = await db.collection('events').add({ ...clean, createdAt: FieldValue.serverTimestamp() });
   return { id: ref.id };
 });
 
+export const deleteEventImage = onCall(callableOptions, async (request) => {
+  requireAdmin(request);
+  const eventId = requireId(request.data?.eventId, 'event id');
+  const path = cleanStoragePath(request.data?.path);
+  if (!path || !path.startsWith('events/')) {
+    throw new HttpsError('invalid-argument', 'Invalid event image path.');
+  }
+
+  await deleteStorageFile(path);
+  if (request.data?.thumbnailPath) {
+    const thumbPath = cleanStoragePath(request.data.thumbnailPath);
+    if (thumbPath && thumbPath.startsWith('events/')) {
+      await deleteStorageFile(thumbPath);
+    }
+  }
+
+  const eventRef = db.collection('events').doc(eventId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(eventRef);
+    if (!snap.exists) return;
+    const images: any[] = Array.isArray(snap.data()?.images) ? snap.data()?.images : [];
+    const imageId = request.data?.imageId;
+    const filtered = images.filter((img: any) => {
+      if (imageId && img?.id === imageId) return false;
+      if (img?.path === path) return false;
+      return true;
+    });
+    tx.update(eventRef, { images: filtered });
+  });
+
+  return { ok: true };
+});
+
 export const deleteEvent = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('events').doc(requireId(request.data?.id, 'event id')).delete();
+  const eventId = requireId(request.data?.id, 'event id');
+  const eventRef = db.collection('events').doc(eventId);
+  const snap = await eventRef.get();
+  if (snap.exists) {
+    const images: any[] = Array.isArray(snap.data()?.images) ? snap.data()?.images : [];
+    for (const img of images) {
+      if (img?.path) await deleteStorageFile(img.path);
+      if (img?.thumbnailPath) await deleteStorageFile(img.thumbnailPath);
+    }
+  }
+  await eventRef.delete();
   return { ok: true };
 });
 

@@ -1,9 +1,10 @@
 // components/user/UserView.jsx
 import { lazy, Suspense } from 'react';
-import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf } from 'lucide-react';
+import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, Vote } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
 import CalendarPage from './pages/CalendarPage';
+import PollsPage from './pages/PollsPage';
 import ForumPage from './pages/ForumPage';
 import DocumentsPage from './pages/DocumentsPage';
 import PlantsPage from './pages/PlantsPage';
@@ -23,6 +24,7 @@ const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 const navItems = [
   { id: 'home', icon: Home, label: 'Home' },
   { id: 'calendar', icon: Calendar, label: 'Events' },
+  { id: 'polls', icon: Vote, label: 'Polls' },
   { id: 'forum', icon: MessageSquare, label: 'Forum' },
   { id: 'documents', icon: FileText, label: 'Documents' },
   { id: 'plants', icon: Leaf, label: 'Plant ID' },
@@ -62,6 +64,7 @@ export default function UserView() {
         <div>
           {page === 'home' && <HomePage />}
           {page === 'calendar' && <CalendarPage />}
+          {page === 'polls' && <PollsPage />}
           {page === 'forum' && <ForumPage />}
           {page === 'documents' && <DocumentsPage />}
           {page === 'plants' && <PlantsPage />}
