@@ -126,14 +126,14 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   const safeTitle = `First cleanup ${suffix}`;
   await newPostDialog.getByPlaceholder('Title').fill(safeTitle);
   await newPostDialog.getByPlaceholder("What's on your mind?").fill('Meet at the creek at 9 AM.');
-  await newPostDialog.getByRole('button', { name: /submit/i }).click();
+  await newPostDialog.getByRole('button', { name: /^create post$/i }).click();
   await expect(page.getByText(safeTitle)).toBeVisible();
 
   await page.getByRole('button', { name: /new post/i }).click();
   const unsafeDialog = page.getByRole('dialog', { name: /new post/i });
   await unsafeDialog.getByPlaceholder('Title').fill('Unsafe post');
   await unsafeDialog.getByPlaceholder("What's on your mind?").fill('<script>alert(1)</script>');
-  await unsafeDialog.getByRole('button', { name: /submit/i }).click();
+  await unsafeDialog.getByRole('button', { name: /^create post$/i }).click();
   await expect(page.getByText(/post blocked/i)).toBeVisible();
 });
 
