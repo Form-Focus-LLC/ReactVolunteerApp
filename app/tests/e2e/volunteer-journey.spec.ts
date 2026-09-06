@@ -6,15 +6,21 @@ import path from 'node:path';
 
 const projectId = 'demo-watershed';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const requestedFirestorePort = Number(process.env.E2E_FIRESTORE_PORT);
+const firestorePort = Number.isInteger(requestedFirestorePort)
+  && requestedFirestorePort > 0
+  && requestedFirestorePort <= 65_535
+  ? requestedFirestorePort
+  : 8080;
 let testEnv;
 
 test.beforeAll(async () => {
-  process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
+  process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${firestorePort}`;
   testEnv = await initializeTestEnvironment({
     projectId,
     firestore: {
       host: '127.0.0.1',
-      port: 8080,
+      port: firestorePort,
       rules: readFileSync(path.join(repoRoot, 'firebase_rules/firestore.rules'), 'utf8'),
     },
   });

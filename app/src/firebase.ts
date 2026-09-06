@@ -18,6 +18,17 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const useEmulators = import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
+const emulatorHost = import.meta.env.VITE_FIREBASE_EMULATOR_HOST || '127.0.0.1';
+
+function emulatorPort(value: string | undefined, fallback: number): number {
+  const port = Number(value);
+  return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : fallback;
+}
+
+const authEmulatorPort = emulatorPort(import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_PORT, 9099);
+const firestoreEmulatorPort = emulatorPort(import.meta.env.VITE_FIREBASE_FIRESTORE_EMULATOR_PORT, 8080);
+const functionsEmulatorPort = emulatorPort(import.meta.env.VITE_FIREBASE_FUNCTIONS_EMULATOR_PORT, 5001);
+const storageEmulatorPort = emulatorPort(import.meta.env.VITE_FIREBASE_STORAGE_EMULATOR_PORT, 9199);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
@@ -25,10 +36,10 @@ export const storage = getStorage(app);
 export const functions = getFunctions(app);
 
 if (useEmulators && !globalThis.__WATERSHED_FIREBASE_EMULATORS_CONNECTED__) {
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
-  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
-  connectStorageEmulator(storage, '127.0.0.1', 9199);
+  connectAuthEmulator(auth, `http://${emulatorHost}:${authEmulatorPort}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, emulatorHost, firestoreEmulatorPort);
+  connectFunctionsEmulator(functions, emulatorHost, functionsEmulatorPort);
+  connectStorageEmulator(storage, emulatorHost, storageEmulatorPort);
   globalThis.__WATERSHED_FIREBASE_EMULATORS_CONNECTED__ = true;
 }
 

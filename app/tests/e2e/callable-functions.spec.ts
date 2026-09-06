@@ -19,15 +19,28 @@ import {
 
 const projectId = 'demo-watershed';
 const region = 'us-central1';
-const authEmulatorUrl = 'http://127.0.0.1:9099';
-const callableBaseUrl = `http://127.0.0.1:5001/${projectId}/${region}`;
-const firestoreClearUrl = `http://127.0.0.1:8080/emulator/v1/projects/${projectId}/databases/(default)/documents`;
-const authClearUrl = `http://127.0.0.1:9099/emulator/v1/projects/${projectId}/accounts`;
+const emulatorHost = '127.0.0.1';
+
+function emulatorPort(name: string, fallback: number): number {
+  const port = Number(process.env[name]);
+  return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : fallback;
+}
+
+const appPort = emulatorPort('E2E_APP_PORT', 5173);
+const authPort = emulatorPort('E2E_AUTH_PORT', 9099);
+const firestorePort = emulatorPort('E2E_FIRESTORE_PORT', 8080);
+const storagePort = emulatorPort('E2E_STORAGE_PORT', 9199);
+const functionsPort = emulatorPort('E2E_FUNCTIONS_PORT', 5001);
+const appOrigin = `http://${emulatorHost}:${appPort}`;
+const authEmulatorUrl = `http://${emulatorHost}:${authPort}`;
+const callableBaseUrl = `http://${emulatorHost}:${functionsPort}/${projectId}/${region}`;
+const firestoreClearUrl = `http://${emulatorHost}:${firestorePort}/emulator/v1/projects/${projectId}/databases/(default)/documents`;
+const authClearUrl = `${authEmulatorUrl}/emulator/v1/projects/${projectId}/accounts`;
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
-process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
-process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
-process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:9199';
+process.env.FIRESTORE_EMULATOR_HOST = `${emulatorHost}:${firestorePort}`;
+process.env.FIREBASE_AUTH_EMULATOR_HOST = `${emulatorHost}:${authPort}`;
+process.env.FIREBASE_STORAGE_EMULATOR_HOST = `${emulatorHost}:${storagePort}`;
 process.env.GCLOUD_PROJECT = projectId;
 process.env.GOOGLE_CLOUD_PROJECT = projectId;
 
@@ -83,7 +96,7 @@ async function callFunction<T>(
   const response = await request.post(`${callableBaseUrl}/${name}`, {
     data: { data },
     headers: {
-      Origin: 'http://127.0.0.1:5173',
+      Origin: appOrigin,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   });
@@ -104,7 +117,7 @@ async function expectCallableError(
   const response = await request.post(`${callableBaseUrl}/${name}`, {
     data: { data },
     headers: {
-      Origin: 'http://127.0.0.1:5173',
+      Origin: appOrigin,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   });
@@ -242,7 +255,7 @@ test.beforeAll(async () => {
     projectId,
     firestore: {
       host: '127.0.0.1',
-      port: 8080,
+      port: firestorePort,
       rules: readFileSync(path.join(repoRoot, 'firebase_rules/firestore.rules'), 'utf8'),
     },
   });
@@ -283,7 +296,7 @@ test('public signup, mailing list, and client-error callables write server-owned
     context: 'e2e-client-error<script>',
     message: 'Something broke',
     stack: 'stack line',
-    url: 'http://127.0.0.1:5173/',
+    url: `${appOrigin}/`,
     userAgent: 'Playwright',
     extra: { flow: 'public' },
   });
