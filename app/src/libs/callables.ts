@@ -14,6 +14,7 @@ export const flagContentFn = httpsCallable(functions, 'flagContent');
 export const updateAccountProfileFn = httpsCallable(functions, 'updateAccountProfile');
 export const syncUserEmailFn = httpsCallable(functions, 'syncUserEmail');
 export const logClientErrorFn = httpsCallable(functions, 'logClientError');
+export const listPublicDocumentsFn = httpsCallable(functions, 'listPublicDocuments');
 export const createDocumentRecordFn = httpsCallable(functions, 'createDocumentRecord');
 export const createAdminDocumentRecordFn = httpsCallable(functions, 'createAdminDocumentRecord');
 export const setDocumentStatusFn = httpsCallable(functions, 'setDocumentStatus');

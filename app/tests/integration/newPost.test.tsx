@@ -40,6 +40,7 @@ vi.mock('../../src/libs/callables', () => ({
   submitReplyFn: vi.fn(),
   castVoteFn: vi.fn(() => Promise.resolve({ data: { votes: {} } })),
   flagContentFn: vi.fn(),
+  listPublicDocumentsFn: vi.fn(() => Promise.resolve({ data: { documents: [] } })),
   createDocumentRecordFn: vi.fn(),
   createAdminDocumentRecordFn: vi.fn(),
   setDocumentStatusFn: vi.fn(),

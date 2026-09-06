@@ -3,12 +3,13 @@ import { useState, useEffect } from 'react';
 import { collection, query, orderBy, where, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { logError } from '../utils/logError';
+import { listPublicDocumentsFn } from '../libs/callables';
 
 // Firestore rules only expose approved forum posts and published overlays to
 // visitors and members. Because security rules are not filters, non-admin
 // queries MUST include the matching constraints or the whole query is denied.
-// Admins are allowed to read every document, so they use unconstrained queries
-// to power the moderation views.
+// Public document cards use a callable projection because the underlying
+// records also contain uploader PII for the admin moderation view.
 export function usePublicData(isAdmin = false) {
   const [events, setEvents] = useState([]);
   const [forumPosts, setForumPosts] = useState([]);
@@ -16,6 +17,7 @@ export function usePublicData(isAdmin = false) {
   const [overlayGroups, setOverlayGroups] = useState([]);
 
   useEffect(() => {
+    let active = true;
     const forumQuery = isAdmin
       ? query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc'))
       : query(collection(db, 'forumPosts'), where('status', '==', 'approved'), orderBy('createdAt', 'desc'));
@@ -27,8 +29,17 @@ export function usePublicData(isAdmin = false) {
       s => setEvents(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'events-listener'));
     const unsubForum = onSnapshot(forumQuery,
       s => setForumPosts(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'forum-listener'));
-    const unsubPublicDocs = onSnapshot(query(collection(db, 'documents'), where('published', '==', true)),
-      s => setPublicDocs(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'publicDocs-listener'));
+    listPublicDocumentsFn({})
+      .then((response) => {
+        if (!active) return;
+        const data = response.data as { documents?: unknown };
+        setPublicDocs(Array.isArray(data?.documents) ? data.documents : []);
+      })
+      .catch((e) => {
+        if (!active) return;
+        setPublicDocs([]);
+        logError(e, 'publicDocs-callable');
+      });
     const unsubOverlays = onSnapshot(overlaysQuery,
       s => setOverlayGroups(s.docs.map(d => {
         const data = d.data();
@@ -39,7 +50,7 @@ export function usePublicData(isAdmin = false) {
         }
         return { id: d.id, ...data, geojson };
       })), e => logError(e, 'overlays-listener'));
-    return () => { unsubEvents(); unsubForum(); unsubPublicDocs(); unsubOverlays(); };
+    return () => { active = false; unsubEvents(); unsubForum(); unsubOverlays(); };
   }, [isAdmin]);
 
   return { events, forumPosts, publicDocs, overlayGroups };

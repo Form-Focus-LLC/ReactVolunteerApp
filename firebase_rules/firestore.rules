@@ -1,12 +1,16 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Canonical project-wide ruleset. Every web, Android, and iOS client
+    // connected to this Firebase project is governed by the same deployed
+    // rules; client repositories must not maintain divergent policies.
+
     // =============================================================
     // Assumed data model and trust boundaries
     // =============================================================
     // users/{uid}: private profile/PII; owner or admin read.
     // events/{id}: public event fields and trusted Storage paths only.
-    // documents/{id}: owner/admin, or public only when published == true.
+    // documents/{id}: owner/admin only; public data is a callable projection.
     // forumPosts/{id}: public only when status == "approved".
     // overlays/{id}: public only when published == true.
     // eventComments/eventCommentReports: admin direct read; callable-only
@@ -74,8 +78,9 @@ service cloud.firestore {
     }
 
     match /documents/{id} {
-      allow read: if resource.data.published == true
-        || isAdmin()
+      // Document records contain uploader identity/PII. Public listings use
+      // listPublicDocuments so Firestore never exposes the mixed private data.
+      allow read: if isAdmin()
         || (signedIn() && resource.data.userId == request.auth.uid);
       allow write: if false;
     }

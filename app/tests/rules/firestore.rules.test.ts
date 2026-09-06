@@ -126,14 +126,21 @@ describe('read access', () => {
       await ctx.firestore().doc('events/e1').set({ title: 'Cleanup' });
       await ctx.firestore().doc('forumPosts/p1').set({ title: 'Hello', status: 'approved' });
       await ctx.firestore().doc('overlays/o1').set({ name: 'Trail', published: true });
-      await ctx.firestore().doc('documents/public1').set({ userId: 'user1', published: true });
+      await ctx.firestore().doc('documents/public1').set({
+        userId: 'user1', userEmail: 'jane@example.com', published: true,
+      });
     });
 
     await assertSucceeds(anon().doc('siteContent/main').get());
     await assertSucceeds(anon().doc('events/e1').get());
     await assertSucceeds(anon().doc('forumPosts/p1').get());
     await assertSucceeds(anon().doc('overlays/o1').get());
-    await assertSucceeds(anon().doc('documents/public1').get());
+    // Published document records still contain uploader PII and therefore use
+    // the listPublicDocuments callable instead of direct Firestore reads.
+    await assertFails(anon().doc('documents/public1').get());
+    await assertFails(other().doc('documents/public1').get());
+    await assertSucceeds(user().doc('documents/public1').get());
+    await assertSucceeds(admin().doc('documents/public1').get());
   });
 
   it('limits private user data reads to owners or admins', async () => {

@@ -4,6 +4,7 @@ export { submitRsvp, cancelRsvp } from './callables/events';
 export { submitForumPost, submitReply, castVote, flagContent } from './callables/forum';
 export { logClientError } from './callables/clientError';
 export {
+  listPublicDocuments,
   createDocumentRecord,
   createAdminDocumentRecord,
   setDocumentStatus,

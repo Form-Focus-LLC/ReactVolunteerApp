@@ -5,6 +5,8 @@ import { requireAdmin, requireAuth } from '../lib/guards';
 import { db, adminStorage } from '../lib/firebaseAdmin';
 import { detectMalicious, enforceLimit, LIMITS, sanitizeMultiline, sanitizeText } from '../shared';
 
+const PUBLIC_DOCUMENT_LIMIT = 100;
+
 function requireId(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) {
     throw new HttpsError('invalid-argument', `Missing ${label}.`);
@@ -25,12 +27,57 @@ function assertOwnedDocumentPath(path: string, uid: string): void {
   }
 }
 
+function publicDocumentProjection(
+  id: string,
+  data: FirebaseFirestore.DocumentData,
+): Record<string, unknown> | null {
+  const ownerId = typeof data.userId === 'string' ? data.userId : '';
+  const storagePath = cleanStoragePath(data.storagePath);
+  const thumbnailPath = cleanStoragePath(data.thumbnailPath);
+  if (
+    data.published !== true
+    || data.status !== 'approved'
+    || data.visibility !== 'public'
+    || !ownerId
+    || !storagePath.startsWith(`documents/${ownerId}/`)
+    || (thumbnailPath && !thumbnailPath.startsWith(`documents/${ownerId}/`))
+  ) {
+    return null;
+  }
+
+  const type = ['PDF', 'PNG', 'JPG'].includes(data.type) ? data.type : 'PDF';
+  return {
+    id,
+    title: enforceLimit(sanitizeText(data.title), LIMITS.name),
+    notes: enforceLimit(sanitizeMultiline(data.notes), LIMITS.comment),
+    name: sanitizeText(data.name).slice(0, 100),
+    type,
+    size: sanitizeText(data.size).slice(0, 40),
+    storagePath,
+    thumbnailPath,
+  };
+}
+
 function documentType(contentType: unknown): 'PDF' | 'PNG' | 'JPG' {
   const type = String(contentType || '').toLowerCase();
   if (type.includes('pdf')) return 'PDF';
   if (type.includes('png')) return 'PNG';
   return 'JPG';
 }
+
+// Public document records contain uploader identity and therefore cannot be
+// read directly from Firestore. Return only the fields needed by the public UI
+// and re-check publication state and trusted Storage paths server-side.
+export const listPublicDocuments = onCall(callableOptions, async () => {
+  const snap = await db.collection('documents')
+    .where('published', '==', true)
+    .limit(PUBLIC_DOCUMENT_LIMIT)
+    .get();
+  const documents = snap.docs
+    .map(doc => publicDocumentProjection(doc.id, doc.data()))
+    .filter((doc): doc is Record<string, unknown> => doc !== null);
+  return { documents };
+});
 
 async function updatePublishedMetadata(path: unknown, published: boolean): Promise<void> {
   const cleanPath = cleanStoragePath(path);

@@ -542,6 +542,22 @@ test('document callables create user/admin records and enforce admin lifecycle a
   const updatedUserDoc = await getDocData(`documents/${userDoc.id}`);
   expect(updatedUserDoc).toMatchObject({ status: 'approved', published: true });
 
+  const publicList = await callFunction<{ documents: Array<Record<string, any>> }>(
+    request,
+    'listPublicDocuments',
+  );
+  expect(publicList.documents).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: userDoc.id, title: 'User Packet' }),
+    expect.objectContaining({ id: adminDoc.id, title: 'Admin Packet' }),
+  ]));
+  for (const publicDoc of publicList.documents) {
+    expect(publicDoc).not.toHaveProperty('userId');
+    expect(publicDoc).not.toHaveProperty('userEmail');
+    expect(publicDoc).not.toHaveProperty('userName');
+    expect(publicDoc).not.toHaveProperty('storageUrl');
+    expect(publicDoc).not.toHaveProperty('thumbnailUrl');
+  }
+
   await callFunction(request, 'deleteDocumentRecord', { id: adminDoc.id }, admin.token);
   await expectDocExists(`documents/${adminDoc.id}`, false);
 });

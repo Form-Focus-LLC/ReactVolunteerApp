@@ -70,6 +70,27 @@ describe('document storage rules', () => {
     await assertSucceeds(anonStorage().ref('documents/user1/public.pdf').getMetadata());
   });
 
+  it('does not expose malformed objects merely because their published metadata is true', async () => {
+    const oversized = new Uint8Array(10 * 1024 * 1024 + 1);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('documents/user1/not-a-document.txt').put(text, {
+        contentType: 'text/plain',
+        customMetadata: { published: 'true' },
+      });
+      await ctx.storage().ref('documents/user1/oversized.pdf').put(oversized, {
+        contentType: 'application/pdf',
+        customMetadata: { published: 'true' },
+      });
+    });
+
+    await assertFails(anonStorage().ref('documents/user1/not-a-document.txt').getMetadata());
+    await assertFails(anonStorage().ref('documents/user1/oversized.pdf').getMetadata());
+    // Owners and admins retain access so malformed legacy objects can be
+    // inspected and cleaned up safely.
+    await assertSucceeds(userStorage().ref('documents/user1/not-a-document.txt').getMetadata());
+    await assertSucceeds(adminStorage().ref('documents/user1/oversized.pdf').getMetadata());
+  });
+
   it('allows admins to publish documents through metadata updates', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await ctx.storage().ref('documents/user1/to-publish.pdf').put(pdf, {
@@ -123,6 +144,19 @@ describe('site content profile image storage rules', () => {
       contentType: 'image/gif',
     }));
   });
+
+  it('does not publicly expose oversized or malformed profile-image objects', async () => {
+    const oversized = new Uint8Array(5 * 1024 * 1024 + 1);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('siteContent/profile_oversized.jpg').put(oversized, { contentType: 'image/jpeg' });
+      await ctx.storage().ref('siteContent/profile_wrong_type.jpg').put(text, { contentType: 'text/plain' });
+      await ctx.storage().ref('siteContent/banner_valid.jpg').put(jpeg, { contentType: 'image/jpeg' });
+    });
+
+    await assertFails(anonStorage().ref('siteContent/profile_oversized.jpg').getMetadata());
+    await assertFails(anonStorage().ref('siteContent/profile_wrong_type.jpg').getMetadata());
+    await assertFails(anonStorage().ref('siteContent/banner_valid.jpg').getMetadata());
+  });
 });
 
 describe('event image storage rules', () => {
@@ -149,12 +183,26 @@ describe('event image storage rules', () => {
     }));
   });
 
-  it('lets anyone read published event images', async () => {
+  it('lets anyone read valid event images', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await ctx.storage().ref('events/event1/readable12345.jpg').put(jpeg, { contentType: 'image/jpeg' });
     });
     await assertSucceeds(anonStorage().ref('events/event1/readable12345.jpg').getMetadata());
     await assertSucceeds(userStorage().ref('events/event1/readable12345.jpg').getMetadata());
+  });
+
+  it('does not publicly expose malformed objects placed under the event prefix', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('events/event1/not-image12345.gif').put(text, { contentType: 'image/gif' });
+      await ctx.storage().ref('events/bad event/readable12345.jpg').put(jpeg, { contentType: 'image/jpeg' });
+      await ctx.storage().ref('events/event1/bad name.jpg').put(jpeg, { contentType: 'image/jpeg' });
+      await ctx.storage().ref('events/event1/oversized123.jpg').put(big, { contentType: 'image/jpeg' });
+    });
+
+    await assertFails(anonStorage().ref('events/event1/not-image12345.gif').getMetadata());
+    await assertFails(anonStorage().ref('events/bad event/readable12345.jpg').getMetadata());
+    await assertFails(anonStorage().ref('events/event1/bad name.jpg').getMetadata());
+    await assertFails(anonStorage().ref('events/event1/oversized123.jpg').getMetadata());
   });
 
   it('rejects non-admin uploads, wrong types, oversized files, and bad names', async () => {
@@ -184,5 +232,28 @@ describe('event image storage rules', () => {
     });
     await assertFails(userStorage().ref('events/event1/deleteme12345.jpg').delete());
     await assertSucceeds(adminStorage().ref('events/event1/deleteme12345.jpg').delete());
+  });
+});
+
+describe('background storage rules', () => {
+  it('keeps valid backgrounds public and mutations admin-only', async () => {
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const path = 'backgrounds/trail-map.png';
+
+    await assertSucceeds(adminStorage().ref(path).put(png, { contentType: 'image/png' }));
+    await assertSucceeds(anonStorage().ref(path).getMetadata());
+    await assertFails(userStorage().ref('backgrounds/user-map.png').put(png, { contentType: 'image/png' }));
+    await assertFails(adminStorage().ref('backgrounds/readme.txt').put(text, { contentType: 'text/plain' }));
+    // Regression: delete requests have no request.resource and must not be
+    // evaluated by the create/update size and MIME checks.
+    await assertFails(userStorage().ref(path).delete());
+    await assertSucceeds(adminStorage().ref(path).delete());
+  });
+
+  it('does not publicly expose malformed background objects', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('backgrounds/readme.txt').put(text, { contentType: 'text/plain' });
+    });
+    await assertFails(anonStorage().ref('backgrounds/readme.txt').getMetadata());
   });
 });

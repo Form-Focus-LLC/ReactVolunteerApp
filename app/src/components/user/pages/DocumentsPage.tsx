@@ -1,6 +1,7 @@
 // components/user/pages/DocumentsPage.jsx
 import { FileText } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
+import StorageImage from '../../shared/StorageImage';
 
 export default function DocumentsPage() {
   const { publicDocs, setViewingDoc } = useApp();
@@ -13,8 +14,8 @@ export default function DocumentsPage() {
         : <div className="grid sm:grid-cols-2 gap-4">{publicDocs.map(d => (
           <button key={d.id} onClick={() => setViewingDoc(d)}
                className="text-left flex gap-3 p-4 border border-gray-100 rounded-xl hover:border-teal-200">
-              {d.thumbnailUrl
-                ? <img src={d.thumbnailUrl} alt="" className="w-20 h-20 object-cover rounded-lg flex-shrink-0" />
+              {d.thumbnailPath
+                ? <StorageImage path={d.thumbnailPath} alt="" className="w-20 h-20 object-cover rounded-lg flex-shrink-0" />
                 : <div className="w-20 h-20 rounded-lg bg-red-50 flex items-center justify-center text-red-500 flex-shrink-0"><FileText size={28} /></div>}
               <div className="min-w-0">
                 <div className="flex items-center gap-2 mb-1">

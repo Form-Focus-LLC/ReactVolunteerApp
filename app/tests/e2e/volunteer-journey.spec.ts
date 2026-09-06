@@ -49,6 +49,7 @@ test.beforeEach(async () => {
       createdAt: new Date(),
     });
     await db.doc('documents/doc-1').set({
+      userId: 'public-owner',
       title: 'Cleanup Packet',
       name: 'cleanup-packet.pdf',
       type: 'PDF',
@@ -56,6 +57,9 @@ test.beforeEach(async () => {
       notes: 'Public planning notes.',
       published: true,
       status: 'approved',
+      visibility: 'public',
+      storagePath: 'documents/public-owner/missing-cleanup-packet.pdf',
+      thumbnailPath: '',
       uploadDate: new Date(),
     });
   });
@@ -88,7 +92,7 @@ test('visitor can use public navigation, forms, and graceful document/auth guard
 
   await page.getByRole('button', { name: /documents/i }).click();
   await page.getByRole('button', { name: /cleanup packet/i }).click();
-  await expect(page.getByText(/missing its storage reference/i)).toBeVisible();
+  await expect(page.getByText(/could not load this document/i)).toBeVisible();
   await page.getByRole('button', { name: /close/i }).click();
 
   await page.getByRole('button', { name: /events/i }).click();

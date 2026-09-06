@@ -1,6 +1,8 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // Canonical project-wide ruleset. Every client connected to this Firebase
+    // project is governed by the same deployed Storage policy.
     function signedIn() { return request.auth != null; }
     function isAdmin() {
       return signedIn()
@@ -12,19 +14,26 @@ service firebase.storage {
       return request.resource.contentType.matches('application/pdf|image/jpeg|image/png');
     }
     function isAllowedDocumentSize() {
-      return request.resource.size < 10 * 1024 * 1024;
+      return request.resource.size <= 10 * 1024 * 1024;
+    }
+    function isSafeStoredDocument() {
+      return resource != null
+        && resource.size <= 10 * 1024 * 1024
+        && resource.contentType.matches('application/pdf|image/jpeg|image/png');
     }
     function isAllowedProfileImageType() {
       return request.resource.contentType.matches('image/jpeg|image/png');
     }
     function isAllowedProfileImageSize() {
-      return request.resource.size < 5 * 1024 * 1024;
+      return request.resource.size <= 5 * 1024 * 1024;
     }
     function isProfileImage(fileName) {
       return fileName.matches('profile_[A-Za-z0-9_.-]+');
     }
     function isStoredProfileImage(fileName) {
       return isProfileImage(fileName)
+        && resource != null
+        && resource.size <= 5 * 1024 * 1024
         && resource.contentType.matches('image/jpeg|image/png');
     }
 
@@ -34,7 +43,9 @@ service firebase.storage {
       //  (a) the file is explicitly marked published, OR
       //  (b) the requester owns it, OR
       //  (c) the requester is an admin.
-      allow read: if resource.metadata.published == 'true'
+      allow read: if (resource != null
+                      && resource.metadata.published == 'true'
+                      && isSafeStoredDocument())
                   || isOwner(userId)
                   || isAdmin();
 
@@ -68,21 +79,48 @@ service firebase.storage {
     function isEventImageName(fileName) {
       return fileName.matches('[a-z0-9]{6,40}(_thumb)?[.](jpg|jpeg|png|webp)');
     }
+    function isEventId(eventId) {
+      return eventId.matches('[A-Za-z0-9_-]{1,128}');
+    }
+    function isSafeStoredEventImage(eventId, fileName) {
+      return isEventId(eventId)
+        && isEventImageName(fileName)
+        && resource != null
+        && resource.size <= 5 * 1024 * 1024
+        && resource.contentType.matches('image/jpeg|image/png|image/webp');
+    }
 
     match /events/{eventId}/{fileName} {
-      allow read: if true;
+      // Public event media must still satisfy the same path, type, and size
+      // contract as a client upload. This prevents an Admin SDK mistake from
+      // accidentally publishing an arbitrary object under /events.
+      allow read: if isSafeStoredEventImage(eventId, fileName);
       allow create, update: if isAdmin()
+                            && isEventId(eventId)
                             && isEventImageName(fileName)
                             && isAllowedEventImageSize()
                             && isAllowedEventImageType();
-      allow delete: if isAdmin();
+      allow delete: if isAdmin()
+                    && isEventId(eventId)
+                    && isEventImageName(fileName);
+    }
+
+    function isAllowedBackground() {
+      return request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/jpeg|image/png|image/webp');
+    }
+    function isSafeStoredBackground() {
+      return resource != null
+        && resource.size <= 10 * 1024 * 1024
+        && resource.contentType.matches('image/jpeg|image/png|image/webp');
     }
 
     match /backgrounds/{fileName} {
-      allow read: if true;
-      allow write: if isAdmin()
-                   && request.resource.size < 10 * 1024 * 1024
-                   && request.resource.contentType.matches('image/jpeg|image/png|image/webp');
+      allow read: if isSafeStoredBackground();
+      allow create, update: if isAdmin() && isAllowedBackground();
+      // Deletes have no request.resource, so they must not share the upload
+      // validator used for create/update operations.
+      allow delete: if isAdmin();
     }
 
     match /siteContent/{fileName} {
@@ -92,6 +130,10 @@ service firebase.storage {
                             && isAllowedProfileImageSize()
                             && isAllowedProfileImageType();
       allow delete: if isAdmin() && isProfileImage(fileName);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }

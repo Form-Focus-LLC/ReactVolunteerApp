@@ -1,9 +1,9 @@
 {
   "name": "functions",
   "scripts": {
-    "lint": "tsc --noEmit",
-    "typecheck": "tsc --noEmit",
-    "build": "node ../scripts/sync-config-to-functions.mjs && tsc",
+    "lint": "node ../node_modules/typescript/bin/tsc --noEmit",
+    "typecheck": "node ../node_modules/typescript/bin/tsc --noEmit",
+    "build": "node ../scripts/sync-config-to-functions.mjs && node ../node_modules/typescript/bin/tsc",
     "serve": "npm run build && firebase emulators:start --only functions",
     "deploy": "firebase deploy --only functions"
   },
@@ -16,7 +16,7 @@
     "firebase-functions": "^7.2.5"
   },
   "devDependencies": {
-    "typescript": "^5.6.0"
+    "typescript": "^6.0.3"
   },
   "private": true
 }
