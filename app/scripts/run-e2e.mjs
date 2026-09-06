@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -10,8 +11,8 @@ const functionsDir = path.join(repoRoot, 'functions');
 const firebaseCli = path.join(repoRoot, 'node_modules/firebase-tools/lib/bin/firebase.js');
 const firebaseJson = path.join(repoRoot, 'firebase.json');
 const runtimeFirebaseJson = path.join(
-  repoRoot,
-  `.firebase.e2e.${process.pid}.${Date.now()}.json`,
+  tmpdir(),
+  `react-volunteer-firebase-e2e.${process.pid}.${Date.now()}.json`,
 );
 const firebaseConfigHome = path.join(appDir, '.firebase-config');
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -64,6 +65,17 @@ async function reservePorts(names) {
 async function writeRuntimeFirebaseConfig(ports) {
   const config = JSON.parse(await readFile(firebaseJson, 'utf8'));
   const host = '127.0.0.1';
+  const rebaseProjectPath = (projectPath) => path.relative(
+    path.dirname(runtimeFirebaseJson),
+    path.resolve(repoRoot, projectPath),
+  );
+  config.firestore.rules = rebaseProjectPath(config.firestore.rules);
+  config.firestore.indexes = rebaseProjectPath(config.firestore.indexes);
+  config.storage.rules = rebaseProjectPath(config.storage.rules);
+  config.functions = config.functions.map((entry) => ({
+    ...entry,
+    source: rebaseProjectPath(entry.source),
+  }));
   config.emulators = {
     ...config.emulators,
     auth: { ...config.emulators?.auth, host, port: ports.auth.port },
