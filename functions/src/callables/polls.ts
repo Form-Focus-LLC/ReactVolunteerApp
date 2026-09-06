@@ -1,254 +1,551 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { createHash } from 'node:crypto';
 import { callableOptions } from '../lib/options';
-import { requireAdmin, clientIp } from '../lib/guards';
+import { clientIp, requireAdmin, requireAppCheck, requireAuth } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import {
-  sanitizePollForm,
-  detectMalicious,
+  LIMITS,
+  POLL_STATUSES,
+  audienceAllowsVoter,
+  canSeeResults,
+  enforceLimit,
+  isValidEventId,
+  pollAudienceOrDefault,
+  pollResultAudienceOrDefault,
+  pollResultVisibilityOrDefault,
+  pollStatusOrDraft,
+  pollVoteDocId,
+  pollWindowState,
+  sanitizeText,
+  validatePoll,
 } from '../shared';
 
-function requireId(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new HttpsError('invalid-argument', `Missing ${label}.`);
+const POLLS = 'polls';
+const VOTES = 'pollVotes';
+const PARTICIPANT_PATTERN = /^[A-Za-z0-9_-]{16,100}$/;
+
+function requirePollId(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 128) {
+    throw new HttpsError('invalid-argument', 'Missing poll id.');
   }
   return value.trim();
 }
 
-function resolveVoterUid(request: any, visitorId?: string): { uid: string; isAuthenticated: boolean } {
-  if (request.auth?.uid) {
-    return { uid: request.auth.uid, isAuthenticated: true };
-  }
-  const cleanVisitor = typeof visitorId === 'string' && visitorId.trim()
-    ? visitorId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
-    : '';
-  const ip = clientIp(request).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 64);
-  const uid = cleanVisitor ? `anon_${cleanVisitor}` : `ip_${ip}`;
-  return { uid, isAuthenticated: false };
+function millis(value: unknown): number | null {
+  if (value instanceof Timestamp) return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return null;
 }
 
+function toTimestamp(value: number | null): Timestamp | null {
+  return value === null ? null : Timestamp.fromMillis(value);
+}
+
+// One vote per poll per person. Members are keyed by their Firebase uid;
+// guests by a salted hash of the browser participant id so the raw value is
+// never stored and cannot be replayed across polls.
+function voterKeyFor(pollId: string, uid: string | null, participantId: unknown): { key: string; type: 'member' | 'guest' } {
+  if (uid) return { key: `u:${uid}`, type: 'member' };
+  if (typeof participantId !== 'string' || !PARTICIPANT_PATTERN.test(participantId)) {
+    throw new HttpsError('invalid-argument', 'Missing guest participant id.');
+  }
+  const salt = process.env.POLL_VOTE_SALT || 'watershedcrew-poll-salt';
+  const hash = createHash('sha256').update(`${salt}:${pollId}:${participantId}`).digest('hex').slice(0, 32);
+  return { key: `g:${hash}`, type: 'guest' };
+}
+
+type PollDoc = FirebaseFirestore.DocumentData;
+
+function tallyMap(poll: PollDoc): Record<string, number> {
+  const raw = (poll.tallies ?? {}) as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  for (const option of poll.options ?? []) {
+    const id = String((option as { id?: unknown }).id || '');
+    if (id) out[id] = Number(raw[id] || 0);
+  }
+  return out;
+}
+
+function shapePoll(
+  id: string,
+  poll: PollDoc,
+  viewer: { uid: string | null; isAdmin: boolean },
+  myVote: { optionId: string; updatedAt: number | null } | null,
+  now = Date.now(),
+) {
+  const state = pollWindowState(
+    { status: poll.status, opensAt: millis(poll.opensAt), closesAt: millis(poll.closesAt) },
+    now,
+  );
+  const showResults = canSeeResults(
+    {
+      resultVisibility: poll.resultVisibility,
+      resultAudience: poll.resultAudience,
+      status: poll.status,
+      opensAt: millis(poll.opensAt),
+      closesAt: millis(poll.closesAt),
+    },
+    { isAdmin: viewer.isAdmin, signedIn: !!viewer.uid, hasVoted: !!myVote },
+    now,
+  );
+
+  const tallies = tallyMap(poll);
+  const totalVotes = Number(poll.totalVotes || 0);
+
+  return {
+    id,
+    question: String(poll.question || ''),
+    description: String(poll.description || ''),
+    // Organizer notes are never included in member/visitor payloads.
+    notes: viewer.isAdmin ? String(poll.notes || '') : '',
+    options: (poll.options ?? []).map((option: PollDoc, index: number) => ({
+      id: String(option.id || ''),
+      label: String(option.label || ''),
+      order: Number(option.order ?? index),
+    })),
+    status: pollStatusOrDraft(poll.status),
+    state,
+    audience: pollAudienceOrDefault(poll.audience),
+    resultVisibility: pollResultVisibilityOrDefault(poll.resultVisibility),
+    resultAudience: pollResultAudienceOrDefault(poll.resultAudience),
+    allowVoteChange: poll.allowVoteChange === true,
+    showParticipation: poll.showParticipation !== false,
+    privateVotes: poll.privateVotes !== false,
+    opensAt: millis(poll.opensAt),
+    closesAt: millis(poll.closesAt),
+    eventId: String(poll.eventId || ''),
+    createdAt: millis(poll.createdAt),
+    updatedAt: millis(poll.updatedAt),
+    myVote: myVote ? myVote.optionId : null,
+    myVoteAt: myVote ? myVote.updatedAt : null,
+    hasVoted: !!myVote,
+    canSeeResults: showResults,
+    // Totals only ever leave the server when the visibility rules allow it.
+    // Participation counts are separate: they are public when the poll opts in.
+    results: showResults ? tallies : null,
+    totalVotes: showResults || poll.showParticipation !== false || viewer.isAdmin ? totalVotes : null,
+    participantCount: poll.showParticipation !== false || viewer.isAdmin ? totalVotes : null,
+  };
+}
+
+async function loadMyVote(pollId: string, voterKey: string | null) {
+  if (!voterKey) return null;
+  const snap = await db.collection(VOTES).doc(pollVoteDocId(pollId, voterKey)).get();
+  if (!snap.exists) return null;
+  return {
+    optionId: String(snap.data()?.optionId || ''),
+    updatedAt: millis(snap.data()?.updatedAt) ?? millis(snap.data()?.createdAt),
+  };
+}
+
+function optionalVoterKey(pollId: string, uid: string | null, participantId: unknown) {
+  try {
+    return voterKeyFor(pollId, uid, participantId).key;
+  } catch {
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ admin */
+
 export const savePoll = onCall(callableOptions, async (request) => {
-  requireAdmin(request);
-  const clean = sanitizePollForm(request.data ?? {});
-  if (!clean.title) {
-    throw new HttpsError('invalid-argument', 'Please enter a poll question/title.');
+  const { uid } = requireAdmin(request);
+  await enforceRateLimit({ key: `pollSave:${uid}`, max: 120, windowSeconds: 3600 });
+
+  const validation = validatePoll(request.data ?? {});
+  if (!validation.ok) throw new HttpsError('invalid-argument', validation.reason);
+  const poll = validation.poll;
+
+  if (poll.eventId && !isValidEventId(poll.eventId)) {
+    throw new HttpsError('invalid-argument', 'Invalid linked event.');
   }
-  if (clean.options.length < 2 || clean.options.length > 15) {
-    throw new HttpsError('invalid-argument', 'Polls must have between 2 and 15 options.');
+  if (poll.eventId) {
+    const eventSnap = await db.collection('events').doc(poll.eventId).get();
+    if (!eventSnap.exists) throw new HttpsError('not-found', 'Linked event not found.');
   }
 
-  for (const [label, val] of [
-    ['Title', clean.title],
-    ['Description', clean.description],
-    ['Notes', clean.notes],
-    ...clean.options.map((opt: { id: string; text: string }, i: number) => [`Option ${i + 1}`, opt.text] as [string, string]),
-  ]) {
-    const check = detectMalicious(val);
-    if (check.blocked) {
-      throw new HttpsError('invalid-argument', `${label} blocked: ${check.reason}`);
-    }
-  }
-
-  const pollId = typeof request.data?.id === 'string' && request.data.id ? request.data.id : null;
-  if (pollId) {
-    await db.collection('polls').doc(pollId).set({
-      ...clean,
-      updatedAt: FieldValue.serverTimestamp(),
-    }, { merge: true });
-    return { id: pollId };
-  }
-
-  const initialOptionVotes: Record<string, number> = {};
-  for (const opt of clean.options) {
-    initialOptionVotes[opt.id] = 0;
-  }
-
-  const ref = await db.collection('polls').add({
-    ...clean,
-    totalVotes: 0,
-    optionVotes: initialOptionVotes,
-    createdAt: FieldValue.serverTimestamp(),
+  const pollId = typeof request.data?.id === 'string' && request.data.id ? request.data.id.trim() : '';
+  const payload = {
+    question: poll.question,
+    description: poll.description,
+    notes: poll.notes,
+    options: poll.options,
+    audience: poll.audience,
+    resultVisibility: poll.resultVisibility,
+    resultAudience: poll.resultAudience,
+    allowVoteChange: poll.allowVoteChange,
+    showParticipation: poll.showParticipation,
+    privateVotes: poll.privateVotes,
+    opensAt: toTimestamp(poll.opensAt),
+    closesAt: toTimestamp(poll.closesAt),
+    eventId: poll.eventId,
     updatedAt: FieldValue.serverTimestamp(),
-  });
-  return { id: ref.id };
+    updatedBy: uid,
+  };
+
+  if (!pollId) {
+    const tallies: Record<string, number> = {};
+    for (const option of poll.options) tallies[option.id] = 0;
+    const ref = await db.collection(POLLS).add({
+      ...payload,
+      status: pollStatusOrDraft(request.data?.status),
+      tallies,
+      totalVotes: 0,
+      createdAt: FieldValue.serverTimestamp(),
+      createdBy: uid,
+    });
+    return { id: ref.id };
+  }
+
+  const ref = db.collection(POLLS).doc(pollId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Poll not found.');
+  const existing = snap.data() ?? {};
+  const existingOptions = (existing.options ?? []).map((option: PollDoc) => ({
+    id: String(option.id || ''),
+    label: String(option.label || ''),
+  }));
+  const nextOptions = poll.options.map(option => ({ id: option.id, label: option.label }));
+  const optionsChanged = existingOptions.length !== nextOptions.length
+    || existingOptions.some((option: { id: string; label: string }, index: number) => (
+      option.id !== nextOptions[index]?.id || option.label !== nextOptions[index]?.label
+    ));
+
+  if (optionsChanged && Number(existing.totalVotes || 0) > 0) {
+    throw new HttpsError(
+      'failed-precondition',
+      'This poll already has votes. Close it and create a new poll to change the answer options.',
+    );
+  }
+
+  const tallies: Record<string, number> = {};
+  const previous = tallyMap(existing);
+  for (const option of poll.options) tallies[option.id] = Number(previous[option.id] || 0);
+
+  await ref.update({ ...payload, tallies });
+  return { id: pollId };
 });
 
 export const setPollStatus = onCall(callableOptions, async (request) => {
-  requireAdmin(request);
-  const id = requireId(request.data?.id, 'poll id');
-  const validStatuses = ['draft', 'published', 'closed', 'archived'];
-  const status = typeof request.data?.status === 'string' ? request.data.status.trim().toLowerCase() : '';
-  if (!validStatuses.includes(status)) {
-    throw new HttpsError('invalid-argument', 'Invalid poll status.');
+  const { uid } = requireAdmin(request);
+  const pollId = requirePollId(request.data?.pollId ?? request.data?.id);
+  const status = String(request.data?.status || '');
+  if (!(POLL_STATUSES as readonly string[]).includes(status)) {
+    throw new HttpsError('invalid-argument', 'Unknown poll status.');
   }
 
-  await db.collection('polls').doc(id).update({
+  const ref = db.collection(POLLS).doc(pollId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Poll not found.');
+  if (status === 'published' && (snap.data()?.options ?? []).length < 2) {
+    throw new HttpsError('failed-precondition', 'Add at least two options before publishing.');
+  }
+
+  const stamps: Record<string, unknown> = {
     status,
     updatedAt: FieldValue.serverTimestamp(),
-  });
+    updatedBy: uid,
+  };
+  if (status === 'published') stamps.publishedAt = FieldValue.serverTimestamp();
+  if (status === 'closed') stamps.closedAt = FieldValue.serverTimestamp();
+  if (status === 'archived') stamps.archivedAt = FieldValue.serverTimestamp();
+
+  await ref.update(stamps);
   return { ok: true, status };
 });
 
 export const deletePoll = onCall(callableOptions, async (request) => {
-  requireAdmin(request);
-  const id = requireId(request.data?.id, 'poll id');
+  const { uid } = requireAdmin(request);
+  await enforceRateLimit({ key: `pollDelete:${uid}`, max: 30, windowSeconds: 3600 });
+  const pollId = requirePollId(request.data?.pollId ?? request.data?.id);
+  let removedVotes = 0;
 
-  const votes = await db.collection('pollVotes').where('pollId', '==', id).get();
-  const batch = db.batch();
-  for (const doc of votes.docs) {
-    batch.delete(doc.ref);
+  // Firestore batches are capped at 500 writes. Delete in bounded pages so a
+  // popular poll can always be removed without crossing that limit.
+  while (true) {
+    const votes = await db.collection(VOTES).where('pollId', '==', pollId).limit(400).get();
+    if (votes.empty) break;
+    const batch = db.batch();
+    votes.forEach(vote => batch.delete(vote.ref));
+    await batch.commit();
+    removedVotes += votes.size;
   }
-  batch.delete(db.collection('polls').doc(id));
-  await batch.commit();
 
-  return { ok: true };
+  await db.collection(POLLS).doc(pollId).delete();
+  return { ok: true, removedVotes };
 });
 
-export const castPollVote = onCall(callableOptions, async (request) => {
-  const { pollId, optionId, visitorId } = request.data ?? {};
-  if (typeof pollId !== 'string' || !pollId) throw new HttpsError('invalid-argument', 'Missing poll id.');
-  if (typeof optionId !== 'string' || !optionId) throw new HttpsError('invalid-argument', 'Missing option id.');
+export const listAdminPolls = onCall(callableOptions, async (request) => {
+  requireAdmin(request);
+  const snap = await db.collection(POLLS).orderBy('createdAt', 'desc').limit(200).get();
+  return {
+    polls: snap.docs.map(doc => ({
+      ...shapePoll(doc.id, doc.data(), { uid: request.auth?.uid ?? null, isAdmin: true }, null),
+      tallies: tallyMap(doc.data()),
+      totalVotes: Number(doc.data().totalVotes || 0),
+    })),
+  };
+});
 
-  const { uid, isAuthenticated } = resolveVoterUid(request, visitorId);
-  await enforceRateLimit({ key: `pollVote:${uid}`, max: 30, windowSeconds: 3600 });
-
-  const pollRef = db.collection('polls').doc(pollId);
-  const voteDocId = `${pollId}_${uid}`;
-  const voteRef = db.collection('pollVotes').doc(voteDocId);
-
-  const result = await db.runTransaction(async (tx) => {
-    const pollSnap = await tx.get(pollRef);
-    if (!pollSnap.exists) {
-      throw new HttpsError('not-found', 'Poll not found.');
-    }
-
-    const poll = pollSnap.data()!;
-    // 1. Server-side open/close validation
-    if (poll.status !== 'published') {
-      throw new HttpsError('failed-precondition', 'This poll is not currently open for voting.');
-    }
-    const now = Date.now();
-    if (poll.opensAt) {
-      const openTime = new Date(poll.opensAt).getTime();
-      if (!isNaN(openTime) && now < openTime) {
-        throw new HttpsError('failed-precondition', 'This poll has not opened yet.');
-      }
-    }
-    if (poll.closesAt) {
-      const closeTime = new Date(poll.closesAt).getTime();
-      if (!isNaN(closeTime) && now > closeTime) {
-        throw new HttpsError('failed-precondition', 'This poll has closed.');
-      }
-    }
-
-    // 2. Audience validation
-    const audience = poll.targetAudience || 'both';
-    if (audience === 'users' && !isAuthenticated) {
-      throw new HttpsError('unauthenticated', 'You must be signed in to vote in this poll.');
-    }
-    if (audience === 'non-users' && isAuthenticated) {
-      throw new HttpsError('permission-denied', 'This poll is for non-registered visitors only.');
-    }
-
-    // 3. Option validation
-    const validOptions = Array.isArray(poll.options) ? poll.options : [];
-    const matchedOption = validOptions.find((opt: any) => opt?.id === optionId);
-    if (!matchedOption) {
-      throw new HttpsError('invalid-argument', 'Invalid poll option.');
-    }
-
-    // 4. Duplicate vote / vote modification check
-    const voteSnap = await tx.get(voteRef);
-    if (voteSnap.exists) {
-      if (poll.allowVoteChange !== true) {
-        throw new HttpsError('already-exists', 'You have already voted in this poll.');
-      }
-      const prevOptionId = voteSnap.data()?.optionId;
-      if (prevOptionId === optionId) {
-        return { ok: true, votedOptionId: optionId, changed: false };
-      }
-      // Update vote record
-      tx.update(voteRef, {
-        optionId,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-      // Adjust counter manipulations transactionally
-      const updates: Record<string, any> = {
-        updatedAt: FieldValue.serverTimestamp(),
-      };
-      if (prevOptionId) {
-        updates[`optionVotes.${prevOptionId}`] = FieldValue.increment(-1);
-      }
-      updates[`optionVotes.${optionId}`] = FieldValue.increment(1);
-      tx.update(pollRef, updates);
-      return { ok: true, votedOptionId: optionId, changed: true };
-    }
-
-    // First time vote
-    tx.set(voteRef, {
+export const listPollVotes = onCall(callableOptions, async (request) => {
+  requireAdmin(request);
+  const pollId = requirePollId(request.data?.pollId);
+  const snap = await db.collection(VOTES)
+    .where('pollId', '==', pollId)
+    .orderBy('createdAt', 'desc')
+    .limit(500)
+    .get();
+  return {
+    votes: snap.docs.map(doc => ({
+      id: doc.id,
       pollId,
-      userId: uid,
-      optionId,
-      isAnonymous: poll.isAnonymous !== false,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    tx.update(pollRef, {
-      totalVotes: FieldValue.increment(1),
-      [`optionVotes.${optionId}`]: FieldValue.increment(1),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
-    return { ok: true, votedOptionId: optionId, changed: false };
-  });
-
-  return result;
+      userId: String(doc.data().userId || ''),
+      optionId: String(doc.data().optionId || ''),
+      voterType: String(doc.data().voterType || 'member'),
+      createdAt: millis(doc.data().createdAt),
+      updatedAt: millis(doc.data().updatedAt),
+    })),
+  };
 });
 
-export const getPollResults = onCall(callableOptions, async (request) => {
-  const { pollId, visitorId } = request.data ?? {};
-  if (typeof pollId !== 'string' || !pollId) throw new HttpsError('invalid-argument', 'Missing poll id.');
+/* ----------------------------------------------------------------- public */
 
-  const { uid, isAuthenticated } = resolveVoterUid(request, visitorId);
-  const isAdmin = request.auth?.token?.admin === true;
+export const listPolls = onCall(callableOptions, async (request) => {
+  const uid = request.auth?.uid ?? null;
+  const isAdmin = request.auth?.token.admin === true;
+  await enforceRateLimit({ key: `pollList:${uid || clientIp(request)}`, max: 600, windowSeconds: 3600 });
 
-  const pollSnap = await db.collection('polls').doc(pollId).get();
-  if (!pollSnap.exists) {
+  const participantId = request.data?.participantId;
+  const snap = await db.collection(POLLS)
+    .where('status', 'in', ['published', 'closed'])
+    .orderBy('createdAt', 'desc')
+    .limit(50)
+    .get();
+
+  const now = Date.now();
+  const polls = await Promise.all(snap.docs.map(async (doc) => {
+    const voterKey = optionalVoterKey(doc.id, uid, participantId);
+    const myVote = await loadMyVote(doc.id, voterKey);
+    return shapePoll(doc.id, doc.data(), { uid, isAdmin }, myVote, now);
+  }));
+
+  return { polls };
+});
+
+export const getPoll = onCall(callableOptions, async (request) => {
+  const uid = request.auth?.uid ?? null;
+  const isAdmin = request.auth?.token.admin === true;
+  const pollId = requirePollId(request.data?.pollId ?? request.data?.id);
+  await enforceRateLimit({ key: `pollGet:${uid || clientIp(request)}`, max: 600, windowSeconds: 3600 });
+
+  const snap = await db.collection(POLLS).doc(pollId).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Poll not found.');
+  const poll = snap.data() ?? {};
+  const status = pollStatusOrDraft(poll.status);
+  if (!isAdmin && status !== 'published' && status !== 'closed') {
     throw new HttpsError('not-found', 'Poll not found.');
   }
 
-  const poll = pollSnap.data()!;
-  const voteDocId = `${pollId}_${uid}`;
-  const voteSnap = await db.collection('pollVotes').doc(voteDocId).get();
-  const hasVoted = voteSnap.exists;
-  const votedOptionId = hasVoted ? (voteSnap.data()?.optionId ?? null) : null;
+  const voterKey = optionalVoterKey(pollId, uid, request.data?.participantId);
+  const myVote = await loadMyVote(pollId, voterKey);
+  return { poll: shapePoll(pollId, poll, { uid, isAdmin }, myVote) };
+});
 
-  // Determine result visibility
-  const visibility = poll.resultVisibility || 'after_voting';
-  const now = Date.now();
-  const isClosed = poll.status === 'closed' || (poll.closesAt && new Date(poll.closesAt).getTime() < now);
+// Totals never come from the client. This callable is the only read path for
+// tallies, and it re-checks the visibility rules on every call.
+export const getPollResults = onCall(callableOptions, async (request) => {
+  const uid = request.auth?.uid ?? null;
+  const isAdmin = request.auth?.token.admin === true;
+  const pollId = requirePollId(request.data?.pollId);
+  await enforceRateLimit({ key: `pollResults:${uid || clientIp(request)}`, max: 600, windowSeconds: 3600 });
 
-  let canViewResults = false;
-  if (isAdmin) {
-    canViewResults = true;
-  } else if (visibility === 'always' || visibility === 'public') {
-    canViewResults = true;
-  } else if (visibility === 'after_voting') {
-    canViewResults = hasVoted || isClosed;
-  } else if (visibility === 'after_closing') {
-    canViewResults = isClosed;
-  } else if (visibility === 'users_only') {
-    canViewResults = isAuthenticated && (hasVoted || isClosed);
+  const snap = await db.collection(POLLS).doc(pollId).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Poll not found.');
+  const poll = snap.data() ?? {};
+  const status = pollStatusOrDraft(poll.status);
+  if (!isAdmin && status !== 'published' && status !== 'closed') {
+    throw new HttpsError('not-found', 'Poll not found.');
   }
 
+  const voterKey = optionalVoterKey(pollId, uid, request.data?.participantId);
+  const myVote = await loadMyVote(pollId, voterKey);
+  const shaped = shapePoll(pollId, poll, { uid, isAdmin }, myVote);
+  if (!shaped.canSeeResults) {
+    throw new HttpsError('permission-denied', 'Results are not available yet.');
+  }
   return {
-    pollId,
-    canViewResults,
-    hasVoted,
-    votedOptionId,
-    totalVotes: canViewResults ? (poll.totalVotes || 0) : null,
-    optionVotes: canViewResults ? (poll.optionVotes || {}) : null,
+    results: shaped.results,
+    totalVotes: Number(poll.totalVotes || 0),
+    myVote: shaped.myVote,
+    state: shaped.state,
   };
+});
+
+// Public-response roster for polls whose organizer explicitly disables vote
+// privacy. It returns only display-safe names and never exposes UIDs, voter
+// keys, email addresses, or guest identifiers.
+export const listPublicPollVotes = onCall(callableOptions, async (request) => {
+  requireAppCheck(request);
+  const uid = request.auth?.uid ?? null;
+  const isAdmin = request.auth?.token.admin === true;
+  const pollId = requirePollId(request.data?.pollId);
+  await enforceRateLimit({ key: `pollPublicVotes:${uid || clientIp(request)}`, max: 300, windowSeconds: 3600 });
+
+  const pollSnap = await db.collection(POLLS).doc(pollId).get();
+  if (!pollSnap.exists) throw new HttpsError('not-found', 'Poll not found.');
+  const poll = pollSnap.data() ?? {};
+  const status = pollStatusOrDraft(poll.status);
+  if (!isAdmin && status !== 'published' && status !== 'closed') {
+    throw new HttpsError('not-found', 'Poll not found.');
+  }
+  if (poll.privateVotes !== false) {
+    throw new HttpsError('permission-denied', 'Individual responses are private for this poll.');
+  }
+
+  const voterKey = optionalVoterKey(pollId, uid, request.data?.participantId);
+  const myVote = await loadMyVote(pollId, voterKey);
+  const shaped = shapePoll(pollId, poll, { uid, isAdmin }, myVote);
+  if (!shaped.canSeeResults) {
+    throw new HttpsError('permission-denied', 'Responses are not available yet.');
+  }
+
+  const votes = await db.collection(VOTES)
+    .where('pollId', '==', pollId)
+    .where('privateVote', '==', false)
+    .orderBy('createdAt', 'desc')
+    .limit(200)
+    .get();
+  const memberIds = [...new Set(votes.docs
+    .filter(vote => vote.data().voterType === 'member')
+    .map(vote => String(vote.data().userId || ''))
+    .filter(Boolean))];
+  const memberDocs = memberIds.length
+    ? await db.getAll(...memberIds.map(memberId => db.collection('users').doc(memberId)))
+    : [];
+  const labels = new Map(memberDocs.map(member => {
+    const data = member.data() ?? {};
+    const name = enforceLimit(sanitizeText(data.name), LIMITS.name);
+    const userName = enforceLimit(sanitizeText(data.userName), LIMITS.userName);
+    return [member.id, name || (userName ? `@${userName}` : 'Member')];
+  }));
+
+  return {
+    votes: votes.docs.map(vote => {
+      const data = vote.data();
+      const member = data.voterType === 'member';
+      return {
+        // Never return the vote document id: member vote ids contain the UID.
+        id: createHash('sha256').update(`${pollId}:${vote.id}`).digest('hex').slice(0, 20),
+        voterLabel: member ? (labels.get(String(data.userId || '')) || 'Member') : 'Guest neighbor',
+        optionId: String(data.optionId || ''),
+        createdAt: millis(data.createdAt),
+        updatedAt: millis(data.updatedAt),
+      };
+    }),
+    truncated: votes.size === 200,
+  };
+});
+
+export const castPollVote = onCall(callableOptions, async (request) => {
+  requireAppCheck(request);
+  const uid = request.auth?.uid ?? null;
+  const isAdmin = request.auth?.token.admin === true;
+  const pollId = requirePollId(request.data?.pollId);
+  const optionId = String(request.data?.optionId || '').trim();
+  if (!optionId) throw new HttpsError('invalid-argument', 'Please choose an option.');
+
+  const pollRef = db.collection(POLLS).doc(pollId);
+  const pollSnap = await pollRef.get();
+  if (!pollSnap.exists) throw new HttpsError('not-found', 'Poll not found.');
+  const poll = pollSnap.data() ?? {};
+
+  const audience = pollAudienceOrDefault(poll.audience);
+  if (!audienceAllowsVoter(audience, !!uid)) {
+    throw new HttpsError(
+      'permission-denied',
+      audience === 'members' ? 'Please sign in to vote in this poll.' : 'This poll is open to guests only.',
+    );
+  }
+  if (audience === 'members' && !uid) requireAuth(request);
+
+  const state = pollWindowState(
+    { status: poll.status, opensAt: millis(poll.opensAt), closesAt: millis(poll.closesAt) },
+  );
+  if (state !== 'open') {
+    const message = state === 'upcoming' ? 'This poll has not opened yet.' : 'This poll is closed.';
+    throw new HttpsError('failed-precondition', message);
+  }
+
+  const options = (poll.options ?? []) as PollDoc[];
+  if (!options.some(option => String(option.id || '') === optionId)) {
+    throw new HttpsError('invalid-argument', 'That option does not belong to this poll.');
+  }
+
+  const { key: voterKey, type: voterType } = voterKeyFor(pollId, uid, request.data?.participantId);
+  await enforceRateLimit({ key: `pollVote:${voterKey}`, max: 30, windowSeconds: 3600 });
+  await enforceRateLimit({ key: `pollVotePollIp:${pollId}:${clientIp(request)}`, max: 10, windowSeconds: 3600 });
+  await enforceRateLimit({ key: `pollVoteIp:${clientIp(request)}`, max: 60, windowSeconds: 3600 });
+
+  const voteRef = db.collection(VOTES).doc(pollVoteDocId(pollId, voterKey));
+  const allowVoteChange = poll.allowVoteChange === true;
+
+  await db.runTransaction(async (tx) => {
+    const [freshPoll, voteSnap] = await Promise.all([tx.get(pollRef), tx.get(voteRef)]);
+    if (!freshPoll.exists) throw new HttpsError('not-found', 'Poll not found.');
+    const current = freshPoll.data() ?? {};
+    const freshState = pollWindowState(
+      { status: current.status, opensAt: millis(current.opensAt), closesAt: millis(current.closesAt) },
+    );
+    if (freshState !== 'open') throw new HttpsError('failed-precondition', 'This poll is not accepting votes.');
+
+    const tallies = tallyMap(current);
+    if (!Object.prototype.hasOwnProperty.call(tallies, optionId)) {
+      throw new HttpsError('invalid-argument', 'That option does not belong to this poll.');
+    }
+
+    if (voteSnap.exists) {
+      const previousOption = String(voteSnap.data()?.optionId || '');
+      if (!allowVoteChange) throw new HttpsError('already-exists', 'You already voted in this poll.');
+      if (previousOption === optionId) return;
+      const updates: Record<string, unknown> = {
+        [`tallies.${optionId}`]: FieldValue.increment(1),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      if (Object.prototype.hasOwnProperty.call(tallies, previousOption)) {
+        updates[`tallies.${previousOption}`] = FieldValue.increment(-1);
+      }
+      tx.update(pollRef, updates);
+      tx.update(voteRef, {
+        optionId,
+        updatedAt: FieldValue.serverTimestamp(),
+        changeCount: FieldValue.increment(1),
+      });
+      return;
+    }
+
+    tx.update(pollRef, {
+      [`tallies.${optionId}`]: FieldValue.increment(1),
+      totalVotes: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(voteRef, {
+      pollId,
+      userId: uid || voterKey,
+      voterKey,
+      voterType,
+      optionId,
+      anonymousVoter: !uid,
+      privateVote: poll.privateVotes !== false,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      changeCount: 0,
+    });
+  });
+
+  const updated = await pollRef.get();
+  const myVote = await loadMyVote(pollId, voterKey);
+  return { ok: true, poll: shapePoll(pollId, updated.data() ?? {}, { uid, isAdmin }, myVote) };
 });

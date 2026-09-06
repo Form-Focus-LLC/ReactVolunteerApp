@@ -2,7 +2,14 @@ import '@testing-library/jest-dom';
 import { vi, afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  // The app is history-routed now; reset the URL so each test starts at "/".
+  if (typeof window !== 'undefined' && window.history) {
+    window.history.replaceState({}, '', '/');
+  }
+});
 
 // jsdom doesn't implement these; Leaflet/maps touch them.
 global.ResizeObserver = class { observe(){} unobserve(){} disconnect(){} };

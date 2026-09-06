@@ -1,4 +1,10 @@
 export * from '@watershed/shared/src/sanitize';
+// Feature-specific shared contracts (kept in the shared workspace so the
+// browser, the callable Functions, and the security rules agree).
+export * from '@watershed/shared/src/eventMedia';
+export * from '@watershed/shared/src/eventComments';
+export * from '@watershed/shared/src/polls';
+export * from '@watershed/shared/src/csvSafe';
 
 // // ─── Input Sanitization & Security Utility ───────────────────────────────────
 // // Protects against: XSS, HTML injection, script injection, prompt injection,

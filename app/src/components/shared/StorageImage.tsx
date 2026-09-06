@@ -1,96 +1,74 @@
-import React, { useState, useEffect } from 'react';
-import { ref, getDownloadURL } from 'firebase/storage';
-import { storage } from '../../firebase';
-import { Image as ImageIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ImageOff, Loader2 } from 'lucide-react';
+import { resolveStoragePath } from '../../services/storageUrls';
+import { recordHandledError } from '../../utils/crashReporting';
 
-const urlCache = new Map<string, string>();
-
-interface StorageImageProps {
-  path?: string;
-  alt?: string;
+type StorageImageProps = {
+  path: string;
+  alt: string;
   className?: string;
-  onClick?: () => void;
-  fallback?: React.ReactNode;
-}
+  wrapperClassName?: string;
+  loadingLabel?: string;
+};
 
+// Renders an image from a trusted Storage *path*. Download URLs are resolved
+// on demand (and cached) so nothing but the scoped path is ever persisted.
 export default function StorageImage({
   path,
-  alt = '',
+  alt,
   className = '',
-  onClick,
-  fallback,
+  wrapperClassName = '',
+  loadingLabel = 'Loading image',
 }: StorageImageProps) {
-  const [url, setUrl] = useState<string | null>(path && urlCache.has(path) ? urlCache.get(path)! : null);
-  const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(!url && !!path);
+  const [url, setUrl] = useState('');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
   useEffect(() => {
-    if (!path) {
-      setUrl(null);
-      setLoading(false);
-      return;
-    }
-
-    if (urlCache.has(path)) {
-      setUrl(urlCache.get(path)!);
-      setLoading(false);
-      return;
-    }
-
-    // In case path is already a data/http URL
-    if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:') || path.startsWith('blob:')) {
-      urlCache.set(path, path);
-      setUrl(path);
-      setLoading(false);
-      return;
-    }
-
     let active = true;
-    setLoading(true);
-    setError(false);
-
-    getDownloadURL(ref(storage, path))
-      .then((downloadUrl) => {
-        if (active) {
-          urlCache.set(path, downloadUrl);
-          setUrl(downloadUrl);
-          setLoading(false);
-        }
+    if (!path) {
+      setStatus('error');
+      return () => { active = false; };
+    }
+    setStatus('loading');
+    resolveStoragePath(path)
+      .then((resolved) => {
+        if (!active) return;
+        setUrl(resolved);
+        setStatus('ready');
       })
-      .catch(() => {
-        if (active) {
-          setError(true);
-          setLoading(false);
-        }
+      .catch((err) => {
+        if (!active) return;
+        setStatus('error');
+        recordHandledError(err, 'storageImage-resolve', { path });
       });
-
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [path]);
 
-  if (!path || error) {
-    if (fallback) return <>{fallback}</>;
+  if (status === 'loading') {
     return (
-      <div className={`flex items-center justify-center bg-gray-100 text-gray-400 ${className}`} aria-label={alt || 'Image not available'}>
-        <ImageIcon size={24} />
+      <div
+        className={`flex items-center justify-center bg-gray-100 text-gray-400 ${wrapperClassName || className}`}
+        role="status"
+        aria-live="polite"
+      >
+        <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+        <span className="sr-only">{loadingLabel}</span>
       </div>
     );
   }
 
-  if (loading) {
+  if (status === 'error') {
     return (
-      <div className={`animate-pulse bg-gray-200 ${className}`} role="status" aria-label="Loading image..." />
+      <div
+        className={`flex flex-col items-center justify-center gap-1 bg-gray-100 text-gray-400 text-xs ${wrapperClassName || className}`}
+        role="img"
+        aria-label={`${alt} (image unavailable)`}
+      >
+        <ImageOff size={18} aria-hidden="true" />
+        <span>Image unavailable</span>
+      </div>
     );
   }
 
-  return (
-    <img
-      src={url || ''}
-      alt={alt}
-      className={className}
-      onClick={onClick}
-      loading="lazy"
-    />
-  );
+  return <img src={url} alt={alt} loading="lazy" className={className} />;
 }

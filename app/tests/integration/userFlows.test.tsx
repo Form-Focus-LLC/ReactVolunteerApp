@@ -42,17 +42,6 @@ const mocks = vi.hoisted(() => ({
   removeMailingListEntryFn: vi.fn(),
   saveEventFn: vi.fn(),
   deleteEventFn: vi.fn(),
-  deleteEventImageFn: vi.fn(),
-  submitEventCommentFn: vi.fn(),
-  editEventCommentFn: vi.fn(),
-  deleteEventCommentFn: vi.fn(),
-  flagEventCommentFn: vi.fn(),
-  getEventCommentsFn: vi.fn(() => Promise.resolve({ data: { comments: [], hasMore: false } })),
-  savePollFn: vi.fn(),
-  setPollStatusFn: vi.fn(),
-  deletePollFn: vi.fn(),
-  castPollVoteFn: vi.fn(),
-  getPollResultsFn: vi.fn(() => Promise.resolve({ data: { canViewResults: true, totalVotes: 0, optionVotes: {}, hasVoted: false, votedOptionId: null } })),
   approveForumPostFn: vi.fn(),
   deleteForumPostFn: vi.fn(),
   deleteForumReplyFn: vi.fn(),
@@ -125,10 +114,17 @@ vi.mock('firebase/storage', () => ({
   ref: vi.fn((_, path) => ({ path })),
   updateMetadata: vi.fn(() => Promise.resolve()),
   uploadBytes: mocks.uploadBytes,
+  uploadBytesResumable: vi.fn(() => ({
+    on: (_event, _next, _error, complete) => { if (complete) complete(); },
+  })),
 }));
 
 vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {} }));
-vi.mock('../../src/libs/callables', () => ({
+vi.mock('../../src/libs/callables', () => {
+  // Unlisted callables resolve to inert stubs so feature work does not require
+  // updating this list for every new callable.
+  const stubs = new Map();
+  const defined = {
   createAccountFn: mocks.createAccountFn,
   submitVolunteerSignupFn: mocks.submitVolunteerSignupFn,
   subscribeMailingListFn: mocks.subscribeMailingListFn,
@@ -150,17 +146,6 @@ vi.mock('../../src/libs/callables', () => ({
   removeMailingListEntryFn: mocks.removeMailingListEntryFn,
   saveEventFn: mocks.saveEventFn,
   deleteEventFn: mocks.deleteEventFn,
-  deleteEventImageFn: mocks.deleteEventImageFn,
-  submitEventCommentFn: mocks.submitEventCommentFn,
-  editEventCommentFn: mocks.editEventCommentFn,
-  deleteEventCommentFn: mocks.deleteEventCommentFn,
-  flagEventCommentFn: mocks.flagEventCommentFn,
-  getEventCommentsFn: mocks.getEventCommentsFn,
-  savePollFn: mocks.savePollFn,
-  setPollStatusFn: mocks.setPollStatusFn,
-  deletePollFn: mocks.deletePollFn,
-  castPollVoteFn: mocks.castPollVoteFn,
-  getPollResultsFn: mocks.getPollResultsFn,
   approveForumPostFn: mocks.approveForumPostFn,
   deleteForumPostFn: mocks.deleteForumPostFn,
   deleteForumReplyFn: mocks.deleteForumReplyFn,
@@ -176,32 +161,40 @@ vi.mock('../../src/libs/callables', () => ({
   adminAnonymizeForumPostsFn: mocks.adminAnonymizeForumPostsFn,
   adminDeleteUserDataFn: mocks.adminDeleteUserDataFn,
   replyToProfileMessageFn: mocks.replyToProfileMessageFn,
-  callableErrorMessage: (err, fallback) => (
-    typeof err?.code === 'string' && err.code.startsWith('functions/')
-      ? err?.message || fallback
-      : fallback
-  ),
-}));
+    callableErrorMessage: (err, fallback) => (
+      typeof err?.code === 'string' && err.code.startsWith('functions/')
+        ? err?.message || fallback
+        : fallback
+    ),
+  };
+  const reserved = new Set(['then', 'catch', 'finally', 'default', 'constructor']);
+  return new Proxy(defined, {
+    get(target, prop) {
+      if (Reflect.has(target, prop)) return target[prop];
+      if (typeof prop !== 'string' || reserved.has(prop)) return undefined;
+      if (!stubs.has(prop)) stubs.set(prop, vi.fn(() => Promise.resolve({ data: {} })));
+      return stubs.get(prop);
+    },
+    has: (target, prop) => (typeof prop === 'string' && !reserved.has(prop)) || Reflect.has(target, prop),
+  });
+});
 vi.mock('../../src/utils/logError', () => ({ logError: mocks.logError }));
 vi.mock('../../src/utils/thumbnail', () => ({ makeThumbnail: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../../src/components/Map', () => ({ default: () => <div data-testid="map-view" /> }));
-vi.mock('lucide-react', async (importOriginal) => {
-  const actual = await importOriginal();
+// Any icon name resolves to a stub so new UI can add icons without touching
+// every test mock.
+vi.mock('lucide-react', async () => {
   const React = await import('react');
   const Icon = React.forwardRef((props, ref) => React.createElement('svg', { ...props, ref }));
-  const icons = [
-    'AlertTriangle', 'ArrowLeft', 'Calendar', 'Check', 'ChevronDown', 'CornerDownRight', 'Download',
-    'Droplets', 'FileText', 'Flag', 'HelpCircle', 'Home', 'Leaf', 'Loader', 'LogOut',
-    'KeyRound', 'Mail', 'MapPin', 'MessageSquare', 'PanelLeft', 'PanelLeftClose', 'Plus', 'Send',
-    'Shield', 'Target', 'ThumbsDown', 'ThumbsUp', 'Trash2', 'Upload', 'User', 'Users', 'X',
-    'Loader2', 'Vote', 'ChevronUp', 'ChevronLeft', 'ChevronRight', 'Star', 'UserCheck', 'EyeOff',
-    'CheckCircle', 'CheckCircle2', 'Clock', 'AlertCircle', 'BarChart3', 'Lock', 'Archive', 'Eye',
-    'FileSpreadsheet',
-  ];
-  return {
-    ...(actual as Record<string, any>),
-    ...Object.fromEntries(icons.map(name => [name, Icon])),
-  };
+  const reserved = new Set(['then', 'catch', 'finally', 'default', 'constructor']);
+  return new Proxy({ __esModule: true }, {
+    get: (target, prop) => {
+      if (prop === '__esModule') return true;
+      if (typeof prop !== 'string' || reserved.has(prop)) return undefined;
+      return Icon;
+    },
+    has: (target, prop) => (typeof prop === 'string' && !reserved.has(prop)) || Reflect.has(target, prop),
+  });
 });
 
 vi.mock('../../src/hooks/useAuth', async () => {

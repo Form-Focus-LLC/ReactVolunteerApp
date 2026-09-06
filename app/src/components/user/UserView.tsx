@@ -1,10 +1,12 @@
 // components/user/UserView.jsx
 import { lazy, Suspense } from 'react';
-import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, Vote } from 'lucide-react';
+import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, BarChart3 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
-import CalendarPage from './pages/CalendarPage';
+import EventsPage from './pages/EventsPage';
+import EventDetailPage from './pages/EventDetailPage';
 import PollsPage from './pages/PollsPage';
+import PollDetailPage from './pages/PollDetailPage';
 import ForumPage from './pages/ForumPage';
 import DocumentsPage from './pages/DocumentsPage';
 import PlantsPage from './pages/PlantsPage';
@@ -23,8 +25,8 @@ const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 
 const navItems = [
   { id: 'home', icon: Home, label: 'Home' },
-  { id: 'calendar', icon: Calendar, label: 'Events' },
-  { id: 'polls', icon: Vote, label: 'Polls' },
+  { id: 'events', icon: Calendar, label: 'Events' },
+  { id: 'polls', icon: BarChart3, label: 'Polls' },
   { id: 'forum', icon: MessageSquare, label: 'Forum' },
   { id: 'documents', icon: FileText, label: 'Documents' },
   { id: 'plants', icon: Leaf, label: 'Plant ID' },
@@ -48,6 +50,7 @@ export default function UserView() {
           <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-2 min-w-0">
           {navItems.map(n => (
             <button key={n.id} onClick={() => { setPage(n.id); setSelectedPost(null); }}
+              aria-current={page === n.id || page === `${n.id.replace(/s$/, '')}Detail` ? 'page' : undefined}
               className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap ${page === n.id ? 'bg-teal-100 text-teal-700' : 'text-gray-600 hover:bg-gray-100'}`}>
               <n.icon size={18} />{n.label}
             </button>
@@ -63,8 +66,10 @@ export default function UserView() {
       <main className="p-6 sm:p-8 overflow-auto">
         <div>
           {page === 'home' && <HomePage />}
-          {page === 'calendar' && <CalendarPage />}
+          {page === 'events' && <EventsPage />}
+          {page === 'eventDetail' && <EventDetailPage />}
           {page === 'polls' && <PollsPage />}
+          {page === 'pollDetail' && <PollDetailPage />}
           {page === 'forum' && <ForumPage />}
           {page === 'documents' && <DocumentsPage />}
           {page === 'plants' && <PlantsPage />}

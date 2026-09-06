@@ -234,3 +234,42 @@ describe('forum and overlay moderation reads', () => {
     await assertSucceeds(admin().collection('overlays').get());
   });
 });
+
+describe('event comment, poll, and vote collections', () => {
+  it('keeps comments, polls, and votes server-owned', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc('eventComments/c1').set({
+        eventId: 'e1', body: 'Where do we park?', authorId: 'user1', anonymous: true, status: 'approved',
+        createdAt: new Date(),
+      });
+      await ctx.firestore().doc('eventCommentReports/c1_user2').set({
+        commentId: 'c1', reporterId: 'user2', reason: 'spam', createdAt: new Date(),
+      });
+      await ctx.firestore().doc('polls/p1').set({
+        question: 'Pick a workday', status: 'published', options: [{ id: 'sat', label: 'Saturday', order: 0 }],
+        tallies: { sat: 3 }, totalVotes: 3, createdAt: new Date(),
+      });
+      await ctx.firestore().doc('pollVotes/p1__u:user1').set({
+        pollId: 'p1', userId: 'user1', optionId: 'sat', createdAt: new Date(), updatedAt: new Date(),
+      });
+    });
+
+    // Reads: admins only. Members and visitors go through callables so
+    // anonymity and result-visibility rules cannot be bypassed.
+    await assertSucceeds(admin().doc('eventComments/c1').get());
+    await assertFails(user().doc('eventComments/c1').get());
+    await assertFails(anon().doc('eventComments/c1').get());
+    await assertFails(other().doc('eventCommentReports/c1_user2').get());
+    await assertSucceeds(admin().doc('polls/p1').get());
+    await assertFails(anon().doc('polls/p1').get());
+    await assertFails(user().doc('polls/p1').get());
+    await assertFails(user().doc('pollVotes/p1__u:user1').get());
+
+    // Writes: denied for everyone, including admins.
+    await assertFails(user().doc('eventComments/c2').set({ eventId: 'e1', body: 'hi' }));
+    await assertFails(admin().doc('eventComments/c1').update({ body: 'edited' }));
+    await assertFails(user().doc('polls/p1').update({ tallies: { sat: 999 } }));
+    await assertFails(admin().doc('polls/p2').set({ question: 'Direct write' }));
+    await assertFails(user().doc('pollVotes/p1__u:user1').set({ pollId: 'p1', optionId: 'sat' }));
+  });
+});

@@ -3,7 +3,8 @@ firebase_rules/*
 !firebase_rules/storage.rules
 /firestore_v0.rules
 /storage.rules
-/firestore.indexes.json
+# The composite index manifest is deployed configuration and must be tracked.
+!/firestore.indexes.json
 node_modules/
 
 # Admin tooling - never commit (contains service account key)
@@ -16,3 +17,6 @@ lib/
 src/generatedConfig.ts
 .env.development.local
 firebase-debug*.log
+
+# Local Firestore rules analysis generated during security reviews.
+.firestore-audit.local.md

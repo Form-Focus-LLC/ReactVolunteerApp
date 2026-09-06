@@ -28,13 +28,6 @@ service firebase.storage {
         && resource.contentType.matches('image/jpeg|image/png');
     }
 
-    function isAllowedEventImageType() {
-      return request.resource.contentType.matches('image/jpeg|image/png|image/webp');
-    }
-    function isAllowedEventImageSize() {
-      return request.resource.size < 5 * 1024 * 1024;
-    }
-
     match /documents/{userId}/{fileName} {
 
       // Read allowed if:
@@ -62,6 +55,29 @@ service firebase.storage {
                     || (isOwner(userId) && resource.metadata.published != 'true');
     }
 
+    // Event images: publicly readable (they are shown on the events list and
+    // event detail pages), admin-only for every mutation. Type and the 5 MB
+    // size cap are enforced here as well as client-side and in the callable
+    // that records the image, so a stolen path cannot be abused.
+    function isAllowedEventImageType() {
+      return request.resource.contentType.matches('image/jpeg|image/png|image/webp');
+    }
+    function isAllowedEventImageSize() {
+      return request.resource.size <= 5 * 1024 * 1024;
+    }
+    function isEventImageName(fileName) {
+      return fileName.matches('[a-z0-9]{6,40}(_thumb)?[.](jpg|jpeg|png|webp)');
+    }
+
+    match /events/{eventId}/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+                            && isEventImageName(fileName)
+                            && isAllowedEventImageSize()
+                            && isAllowedEventImageType();
+      allow delete: if isAdmin();
+    }
+
     match /backgrounds/{fileName} {
       allow read: if true;
       allow write: if isAdmin()
@@ -76,14 +92,6 @@ service firebase.storage {
                             && isAllowedProfileImageSize()
                             && isAllowedProfileImageType();
       allow delete: if isAdmin() && isProfileImage(fileName);
-    }
-
-    match /events/{eventId}/{fileName} {
-      allow read: if true;
-      allow create, update: if isAdmin()
-                            && isAllowedEventImageSize()
-                            && isAllowedEventImageType();
-      allow delete: if isAdmin();
     }
   }
 }

@@ -784,6 +784,206 @@ test('members can delete their own documents but not documents owned by others',
   await callFunction(request, 'deleteOwnDocument', { id: 'missing-doc' }, owner.token);
 });
 
+test('event comment callables preserve anonymity, ownership, reporting, and moderation', async ({ request }) => {
+  const author = await createSignedInUser({ name: 'Anonymous Author', userName: 'anonymous-author' });
+  const reporter = await createSignedInUser({ name: 'Comment Reporter', userName: 'comment-reporter' });
+  const admin = await createSignedInUser({ admin: true, name: 'Comment Admin', userName: 'comment-admin' });
+  await setDoc('events/comment-event', {
+    title: 'Comment Event',
+    date: '2026-09-20',
+    time: '9:00 AM',
+    location: 'Trailhead',
+    description: 'Discuss this event.',
+  });
+
+  await expectCallableError(request, 'submitEventComment', {
+    eventId: 'comment-event',
+    body: 'No authentication.',
+  }, undefined, /signed in/i);
+
+  const submitted = await callFunction<{ comment: Record<string, any> }>(request, 'submitEventComment', {
+    eventId: 'comment-event',
+    body: ' Where should we park? ',
+    anonymous: true,
+  }, author.token);
+  const commentId = String(submitted.comment.id);
+  expect(submitted.comment).toMatchObject({
+    body: 'Where should we park?',
+    authorLabel: 'Anonymous member',
+    anonymous: true,
+    isOwn: true,
+  });
+
+  const publicPage = await callFunction<{ comments: Array<Record<string, any>> }>(request, 'listEventComments', {
+    eventId: 'comment-event',
+    limit: 10,
+  });
+  expect(publicPage.comments).toHaveLength(1);
+  expect(publicPage.comments[0]).not.toHaveProperty('authorId');
+  expect(publicPage.comments[0]).not.toHaveProperty('authorName');
+
+  await expectCallableError(request, 'editEventComment', {
+    commentId,
+    body: 'Someone else changed this.',
+  }, reporter.token, /only edit your own/i);
+  const edited = await callFunction<{ comment: Record<string, any> }>(request, 'editEventComment', {
+    commentId,
+    body: 'Parking is by the east gate.',
+  }, author.token);
+  expect(edited.comment).toMatchObject({ edited: true, anonymous: true });
+
+  await callFunction(request, 'reportEventComment', {
+    commentId,
+    reason: 'privacy',
+    details: 'This may disclose a private location.',
+  }, reporter.token);
+  await expectCallableError(request, 'reportEventComment', {
+    commentId,
+    reason: 'privacy',
+    details: 'Duplicate report.',
+  }, reporter.token, /already reported/i);
+
+  const adminPage = await callFunction<{ comments: Array<Record<string, any>> }>(request, 'listEventComments', {
+    eventId: 'comment-event',
+  }, admin.token);
+  expect(adminPage.comments[0]).toMatchObject({
+    id: commentId,
+    authorId: author.uid,
+    authorName: 'Anonymous Author',
+    flagged: true,
+  });
+
+  await callFunction(request, 'moderateEventComment', { commentId, action: 'remove' }, admin.token);
+  expect(await getDocData(`eventComments/${commentId}`)).toMatchObject({
+    status: 'removed',
+    flagged: false,
+    moderatedBy: admin.uid,
+  });
+  expect(await collectionData('eventCommentReports')).toEqual([
+    expect.objectContaining({ status: 'resolved', resolution: 'remove', resolvedBy: admin.uid }),
+  ]);
+
+  const afterRemoval = await callFunction<{ comments: Array<Record<string, any>> }>(request, 'listEventComments', {
+    eventId: 'comment-event',
+  }, reporter.token);
+  expect(afterRemoval.comments).toHaveLength(0);
+});
+
+test('poll, event-image ticket, and mailing export callables enforce server-owned controls', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true, name: 'Feature Admin', userName: 'feature-admin' });
+  const voter = await createSignedInUser({ name: 'Neighborhood Voter', userName: 'neighborhood-voter' });
+  const secondVoter = await createSignedInUser({ name: 'Second Voter', userName: 'second-voter' });
+  await setDoc('events/feature-event', {
+    title: 'Feature Event',
+    date: '2026-10-01',
+    time: '10:00 AM',
+    location: 'Creek Park',
+    description: 'Linked feature event.',
+  });
+
+  await expectCallableError(request, 'createEventImageUploadTicket', {
+    eventId: 'feature-event',
+    contentType: 'image/jpeg',
+    size: 1024,
+  }, voter.token, /Admin access/i);
+  await expectCallableError(request, 'createEventImageUploadTicket', {
+    eventId: 'feature-event',
+    contentType: 'image/gif',
+    size: 1024,
+  }, admin.token, /JPEG, PNG, or WebP/i);
+  const ticket = await callFunction<{ imageId: string; storagePath: string; maxBytes: number }>(
+    request,
+    'createEventImageUploadTicket',
+    { eventId: 'feature-event', contentType: 'image/jpeg', size: 5 * 1024 * 1024 },
+    admin.token,
+  );
+  expect(ticket.storagePath).toBe(`events/feature-event/${ticket.imageId}.jpg`);
+  expect(ticket.maxBytes).toBe(5 * 1024 * 1024);
+
+  await expectCallableError(request, 'savePoll', {
+    question: 'Unauthorized poll',
+    options: ['One', 'Two'],
+  }, voter.token, /Admin access/i);
+  const created = await callFunction<{ id: string }>(request, 'savePoll', {
+    question: 'Which cleanup day works?',
+    description: 'Choose one day.',
+    notes: 'Organizer-only scheduling note.',
+    options: ['Saturday', 'Sunday'],
+    audience: 'members',
+    resultVisibility: 'afterVote',
+    resultAudience: 'members',
+    allowVoteChange: false,
+    showParticipation: true,
+    privateVotes: false,
+    eventId: 'feature-event',
+  }, admin.token);
+  await callFunction(request, 'setPollStatus', { pollId: created.id, status: 'published' }, admin.token);
+
+  const publicPoll = await callFunction<{ poll: Record<string, any> }>(request, 'getPoll', { pollId: created.id });
+  expect(publicPoll.poll).toMatchObject({
+    status: 'published',
+    state: 'open',
+    notes: '',
+    results: null,
+    canSeeResults: false,
+  });
+  await expectCallableError(request, 'castPollVote', {
+    pollId: created.id,
+    optionId: 'saturday',
+    participantId: 'guest-participant-12345',
+  }, undefined, /sign in/i);
+
+  const voted = await callFunction<{ poll: Record<string, any> }>(request, 'castPollVote', {
+    pollId: created.id,
+    optionId: 'saturday',
+  }, voter.token);
+  expect(voted.poll).toMatchObject({ hasVoted: true, myVote: 'saturday', totalVotes: 1 });
+  expect(voted.poll.results).toMatchObject({ saturday: 1, sunday: 0 });
+  await expectCallableError(request, 'castPollVote', {
+    pollId: created.id,
+    optionId: 'sunday',
+  }, voter.token, /already voted/i);
+
+  const publicVotes = await callFunction<{ votes: Array<Record<string, any>> }>(request, 'listPublicPollVotes', {
+    pollId: created.id,
+  }, voter.token);
+  expect(publicVotes.votes).toHaveLength(1);
+  expect(publicVotes.votes[0]).toMatchObject({ voterLabel: 'Neighborhood Voter', optionId: 'saturday' });
+  expect(publicVotes.votes[0]).not.toHaveProperty('userId');
+  expect(publicVotes.votes[0]).not.toHaveProperty('voterKey');
+  expect(String(publicVotes.votes[0].id)).not.toContain(voter.uid);
+
+  const adminVotes = await callFunction<{ votes: Array<Record<string, any>> }>(request, 'listPollVotes', {
+    pollId: created.id,
+  }, admin.token);
+  expect(adminVotes.votes).toEqual([
+    expect.objectContaining({ userId: voter.uid, optionId: 'saturday', voterType: 'member' }),
+  ]);
+
+  await callFunction(request, 'setPollStatus', { pollId: created.id, status: 'closed' }, admin.token);
+  await expectCallableError(request, 'castPollVote', {
+    pollId: created.id,
+    optionId: 'sunday',
+  }, secondVoter.token, /closed/i);
+
+  await setDoc('mailingList/formula-entry', {
+    email: '=HYPERLINK("https://malicious.invalid","click")',
+    status: '@unsubscribed',
+    addedAt: new Date('2026-09-01T12:00:00.000Z'),
+  });
+  await expectCallableError(request, 'exportMailingListCsv', {}, voter.token, /Admin access/i);
+  const exported = await callFunction<{ csv: string; filename: string; count: number }>(
+    request,
+    'exportMailingListCsv',
+    {},
+    admin.token,
+  );
+  expect(exported.count).toBe(1);
+  expect(exported.filename).toMatch(/^watershedcrew-mailing-list-\d{4}-\d{2}-\d{2}[.]csv$/);
+  expect(exported.csv).toContain(`"'=HYPERLINK(""https://malicious.invalid"",""click"")"`);
+  expect(exported.csv).toContain(`"'@unsubscribed"`);
+});
+
 test('admins can reply to member contact messages and the reply is stored on the thread', async ({ request }) => {
   const member = await createSignedInUser({ name: 'Msg Member', userName: 'msg-member' });
   const admin = await createSignedInUser({ admin: true, name: 'Reply Admin', userName: 'reply-admin' });

@@ -13,6 +13,7 @@ export function useAdminData(isAdmin) {
   const [profileMessages, setProfileMessages] = useState([]);
   const [forumReports, setForumReports] = useState([]);
   const [overlayUploads, setOverlayUploads] = useState([]);
+  const [eventCommentReports, setEventCommentReports] = useState([]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -21,6 +22,7 @@ export function useAdminData(isAdmin) {
       setProfileMessages([]);
       setForumReports([]);
       setOverlayUploads([]);
+      setEventCommentReports([]);
       return;
     }
     const u = [
@@ -45,11 +47,17 @@ export function useAdminData(isAdmin) {
       onSnapshot(query(collection(db, 'overlayUploads'), orderBy('uploadedAt', 'desc')),
         s => setOverlayUploads(s.docs.map(d => ({ id: d.id, ...d.data() }))),
         e => logError(e, 'overlayUploads-listener')),
+      onSnapshot(query(collection(db, 'eventCommentReports'), orderBy('createdAt', 'desc')),
+        s => setEventCommentReports(s.docs.map(d => ({ id: d.id, ...d.data() }))),
+        e => logError(e, 'eventCommentReports-listener')),
     ];
     return () => u.forEach(fn => fn());
   }, [isAdmin]);
 
-  return { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList, profileMessages, forumReports, overlayUploads };
+  return {
+    allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList,
+    profileMessages, forumReports, overlayUploads, eventCommentReports,
+  };
 }
 
 // // hooks/useAdminData.js

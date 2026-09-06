@@ -1,247 +1,342 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
-import { requireAuth, requireAdmin } from '../lib/guards';
+import { clientIp, requireAdmin, requireAuth } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import {
-  sanitizeEventComment,
-  detectMalicious,
-  sanitizeMultiline,
-  enforceLimit,
+  COMMENT_REPORT_REASONS,
   LIMITS,
+  clampCommentPageSize,
+  cleanCommentReportReason,
+  detectMalicious,
+  enforceLimit,
+  isValidEventId,
+  publicAuthorLabel,
+  sanitizeMultiline,
+  sanitizeText,
+  validateCommentBody,
 } from '../shared';
 
-function requireId(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new HttpsError('invalid-argument', `Missing ${label}.`);
+const COMMENTS = 'eventComments';
+const REPORTS = 'eventCommentReports';
+
+function requireEventId(value: unknown): string {
+  if (!isValidEventId(value)) throw new HttpsError('invalid-argument', 'Missing or invalid event id.');
+  return value;
+}
+
+function requireCommentId(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 128) {
+    throw new HttpsError('invalid-argument', 'Missing comment id.');
   }
   return value.trim();
 }
 
+function millis(value: unknown): number | null {
+  if (value instanceof Timestamp) return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return null;
+}
+
+export function eventCommentReportKey(commentId: string): string {
+  return `eventComment_${commentId}`.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 240);
+}
+
+type ViewerContext = { uid: string | null; isAdmin: boolean; reported: Record<string, boolean> };
+
+function shapeComment(
+  doc: FirebaseFirestore.QueryDocumentSnapshot | FirebaseFirestore.DocumentSnapshot,
+  viewer: ViewerContext,
+) {
+  const data = doc.data() ?? {};
+  const isOwn = !!viewer.uid && data.authorId === viewer.uid;
+  const anonymous = data.anonymous === true;
+  const base = {
+    id: doc.id,
+    eventId: String(data.eventId || ''),
+    body: String(data.body || ''),
+    authorLabel: anonymous
+      ? publicAuthorLabel({ anonymous: true })
+      : publicAuthorLabel({ authorName: data.authorName, authorUserName: data.authorUserName }),
+    anonymous,
+    isOwn,
+    canEdit: isOwn,
+    canDelete: isOwn || viewer.isAdmin,
+    status: String(data.status || 'approved'),
+    flagged: data.flagged === true,
+    edited: data.edited === true,
+    createdAt: millis(data.createdAt),
+    updatedAt: millis(data.updatedAt),
+    editedAt: millis(data.editedAt),
+    reportedByMe: !!viewer.reported[eventCommentReportKey(doc.id)],
+  };
+  if (!viewer.isAdmin) return base;
+  // Anonymity is a display choice, not a secret from the moderator.
+  return {
+    ...base,
+    authorId: String(data.authorId || ''),
+    authorName: String(data.authorName || ''),
+    authorUserName: String(data.authorUserName || ''),
+    reportCount: Number(data.reportCount || 0),
+  };
+}
+
+async function loadViewer(request: { auth?: { uid: string; token: Record<string, unknown> } | undefined }): Promise<ViewerContext> {
+  const uid = request.auth?.uid ?? null;
+  const isAdmin = request.auth?.token?.admin === true;
+  if (!uid) return { uid: null, isAdmin: false, reported: {} };
+  const userSnap = await db.collection('users').doc(uid).get();
+  const reported = (userSnap.data()?.reportedContent ?? {}) as Record<string, boolean>;
+  return { uid, isAdmin, reported };
+}
+
+// Batched read path. Comments are only ever served through this callable so
+// anonymous authors stay anonymous no matter what a client asks Firestore for.
+export const listEventComments = onCall(callableOptions, async (request) => {
+  const eventId = requireEventId(request.data?.eventId);
+  const viewer = await loadViewer(request);
+  await enforceRateLimit({
+    key: `eventCommentList:${viewer.uid || clientIp(request)}`,
+    max: 600,
+    windowSeconds: 3600,
+  });
+
+  const pageSize = clampCommentPageSize(request.data?.limit);
+  const cursor = millis(request.data?.cursor);
+
+  let query = db.collection(COMMENTS).where('eventId', '==', eventId);
+  if (!viewer.isAdmin) query = query.where('status', '==', 'approved');
+  query = query.orderBy('createdAt', 'desc').limit(pageSize + 1);
+  if (cursor !== null) query = query.startAfter(Timestamp.fromMillis(cursor));
+
+  const snap = await query.get();
+  const docs = snap.docs.slice(0, pageSize);
+  const comments = docs.map(doc => shapeComment(doc, viewer));
+
+  // A moderated member still sees their own pending comment on the first page.
+  if (!viewer.isAdmin && viewer.uid && cursor === null) {
+    const pending = await db.collection(COMMENTS)
+      .where('eventId', '==', eventId)
+      .where('authorId', '==', viewer.uid)
+      .where('status', '==', 'pending')
+      .orderBy('createdAt', 'desc')
+      .limit(pageSize)
+      .get();
+    for (const doc of pending.docs) {
+      if (!comments.some(comment => comment.id === doc.id)) comments.unshift(shapeComment(doc, viewer));
+    }
+  }
+
+  const last = docs[docs.length - 1];
+  return {
+    comments,
+    nextCursor: snap.docs.length > pageSize && last ? millis(last.data().createdAt) : null,
+    hasMore: snap.docs.length > pageSize,
+    pageSize,
+  };
+});
+
 export const submitEventComment = onCall(callableOptions, async (request) => {
   const { uid } = requireAuth(request);
-  await enforceRateLimit({ key: `eventComment:${uid}`, max: 30, windowSeconds: 3600 });
+  await enforceRateLimit({ key: `eventComment:${uid}`, max: 20, windowSeconds: 3600 });
 
-  const eventId = requireId(request.data?.eventId, 'event id');
+  const eventId = requireEventId(request.data?.eventId);
   const eventSnap = await db.collection('events').doc(eventId).get();
-  if (!eventSnap.exists) {
-    throw new HttpsError('not-found', 'Event not found.');
-  }
+  if (!eventSnap.exists) throw new HttpsError('not-found', 'Event not found.');
 
-  const clean = sanitizeEventComment(request.data ?? {});
-  if (!clean.text) {
-    throw new HttpsError('invalid-argument', 'Comment cannot be empty.');
-  }
-  const check = detectMalicious(clean.text);
-  if (check.blocked) {
-    throw new HttpsError('invalid-argument', `Comment blocked: ${check.reason}`);
-  }
+  const validation = validateCommentBody(request.data?.body);
+  if (!validation.ok) throw new HttpsError('invalid-argument', validation.reason);
 
   const userData = (await db.collection('users').doc(uid).get()).data() ?? {};
   const moderated = userData.moderated === true;
-  const status = moderated ? 'pending' : 'approved';
+  const anonymous = request.data?.anonymous === true;
 
-  const ref = await db.collection('eventComments').add({
+  const ref = await db.collection(COMMENTS).add({
     eventId,
-    userId: uid,
-    author: userData.name || '',
-    authorUserName: userData.userName || '',
-    isAnonymous: clean.isAnonymous,
-    text: clean.text,
-    createdAt: FieldValue.serverTimestamp(),
-    updatedAt: null,
-    isEdited: false,
+    body: validation.body,
+    authorId: uid,
+    authorName: enforceLimit(sanitizeText(userData.name || ''), LIMITS.name),
+    authorUserName: enforceLimit(sanitizeText(userData.userName || ''), LIMITS.userName),
+    anonymous,
+    status: moderated ? 'pending' : 'approved',
     flagged: false,
-    status,
-  });
-
-  return { id: ref.id, status };
-});
-
-export const editEventComment = onCall(callableOptions, async (request) => {
-  const { uid, token } = requireAuth(request);
-  await enforceRateLimit({ key: `editComment:${uid}`, max: 30, windowSeconds: 3600 });
-
-  const commentId = requireId(request.data?.commentId, 'comment id');
-  const clean = sanitizeEventComment(request.data ?? {});
-  if (!clean.text) {
-    throw new HttpsError('invalid-argument', 'Comment cannot be empty.');
-  }
-  const check = detectMalicious(clean.text);
-  if (check.blocked) {
-    throw new HttpsError('invalid-argument', `Comment blocked: ${check.reason}`);
-  }
-
-  const ref = db.collection('eventComments').doc(commentId);
-  const snap = await ref.get();
-  if (!snap.exists) {
-    throw new HttpsError('not-found', 'Comment not found.');
-  }
-
-  const data = snap.data() ?? {};
-  const isAdmin = token.admin === true;
-  if (data.userId !== uid && !isAdmin) {
-    throw new HttpsError('permission-denied', 'You can only edit your own comments.');
-  }
-
-  await ref.update({
-    text: clean.text,
-    isAnonymous: typeof request.data?.isAnonymous === 'boolean' ? request.data.isAnonymous : data.isAnonymous,
-    isEdited: true,
+    reportCount: 0,
+    edited: false,
+    createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
 
-  return { ok: true };
+  const snap = await ref.get();
+  const viewer: ViewerContext = { uid, isAdmin: request.auth?.token.admin === true, reported: {} };
+  return { comment: shapeComment(snap, viewer), status: moderated ? 'pending' : 'approved' };
+});
+
+export const editEventComment = onCall(callableOptions, async (request) => {
+  const { uid } = requireAuth(request);
+  await enforceRateLimit({ key: `eventCommentEdit:${uid}`, max: 40, windowSeconds: 3600 });
+
+  const commentId = requireCommentId(request.data?.commentId);
+  const validation = validateCommentBody(request.data?.body);
+  if (!validation.ok) throw new HttpsError('invalid-argument', validation.reason);
+
+  const ref = db.collection(COMMENTS).doc(commentId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Comment not found.');
+  if (snap.data()?.authorId !== uid) throw new HttpsError('permission-denied', 'You can only edit your own comment.');
+
+  const anonymous = Object.prototype.hasOwnProperty.call(request.data ?? {}, 'anonymous')
+    ? request.data.anonymous === true
+    : snap.data()?.anonymous === true;
+
+  await ref.update({
+    body: validation.body,
+    anonymous,
+    edited: true,
+    editedAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  const viewer = await loadViewer(request);
+  return { comment: shapeComment(await ref.get(), viewer) };
 });
 
 export const deleteEventComment = onCall(callableOptions, async (request) => {
   const { uid, token } = requireAuth(request);
-  const commentId = requireId(request.data?.commentId, 'comment id');
+  await enforceRateLimit({ key: `eventCommentDelete:${uid}`, max: 60, windowSeconds: 3600 });
 
-  const ref = db.collection('eventComments').doc(commentId);
+  const commentId = requireCommentId(request.data?.commentId);
+  const ref = db.collection(COMMENTS).doc(commentId);
   const snap = await ref.get();
-  if (!snap.exists) {
-    return { ok: true };
+  if (!snap.exists) return { ok: true };
+  const isAdmin = token.admin === true;
+  if (!isAdmin && snap.data()?.authorId !== uid) {
+    throw new HttpsError('permission-denied', 'You can only delete your own comment.');
   }
 
-  const data = snap.data() ?? {};
-  const isAdmin = token.admin === true;
-  if (data.userId !== uid && !isAdmin) {
-    throw new HttpsError('permission-denied', 'You can only delete your own comments.');
+  let removedReports = 0;
+  // Keep every batch below Firestore's 500-write ceiling. A heavily reported
+  // comment must remain deletable even if it has accumulated many reports.
+  while (true) {
+    const reports = await db.collection(REPORTS)
+      .where('commentId', '==', commentId)
+      .limit(400)
+      .get();
+    if (reports.empty) break;
+    const batch = db.batch();
+    reports.forEach(report => batch.delete(report.ref));
+    await batch.commit();
+    removedReports += reports.size;
   }
 
   await ref.delete();
-  return { ok: true };
+  return { ok: true, removedReports };
 });
 
-export const flagEventComment = onCall(callableOptions, async (request) => {
+// Same flag -> dialog -> report record flow the forum already uses.
+export const reportEventComment = onCall(callableOptions, async (request) => {
   const { uid } = requireAuth(request);
-  await enforceRateLimit({ key: `flagComment:${uid}`, max: 20, windowSeconds: 3600 });
+  await enforceRateLimit({ key: `eventCommentReport:${uid}`, max: 20, windowSeconds: 3600 });
 
-  const commentId = requireId(request.data?.commentId, 'comment id');
-  const reason = typeof request.data?.reason === 'string' ? request.data.reason.trim().toLowerCase() : 'other';
-  const details = enforceLimit(sanitizeMultiline(request.data?.details), LIMITS.comment);
-  if (!details) {
-    throw new HttpsError('invalid-argument', 'Please describe why you are reporting this comment.');
-  }
-  const check = detectMalicious(details);
-  if (check.blocked) {
-    throw new HttpsError('invalid-argument', `Report blocked: ${check.reason}`);
-  }
+  const commentId = requireCommentId(request.data?.commentId);
+  const reason = cleanCommentReportReason(request.data?.reason);
+  const details = enforceLimit(sanitizeMultiline(request.data?.details), LIMITS.reportDetails);
+  if (!details) throw new HttpsError('invalid-argument', 'Please describe why you are reporting this.');
+  const detailCheck = detectMalicious(details);
+  if (detailCheck.blocked) throw new HttpsError('invalid-argument', `Report blocked: ${detailCheck.reason}`);
 
-  const ref = db.collection('eventComments').doc(commentId);
-  const snap = await ref.get();
-  if (!snap.exists) {
-    throw new HttpsError('not-found', 'Comment not found.');
-  }
+  const commentRef = db.collection(COMMENTS).doc(commentId);
+  const userRef = db.collection('users').doc(uid);
+  const reportRef = db.collection(REPORTS).doc(`${commentId}_${uid}`);
+  const contentKey = eventCommentReportKey(commentId);
 
-  const data = snap.data() ?? {};
-  if (data.userId === uid) {
-    throw new HttpsError('failed-precondition', 'You cannot report your own comment.');
-  }
+  const reportedContent = await db.runTransaction(async (tx) => {
+    const [commentSnap, userSnap, reportSnap] = await Promise.all([
+      tx.get(commentRef),
+      tx.get(userRef),
+      tx.get(reportRef),
+    ]);
+    if (!commentSnap.exists) throw new HttpsError('not-found', 'Comment not found.');
+    if (reportSnap.exists) throw new HttpsError('already-exists', 'You already reported this comment.');
 
-  const reporterSnap = await db.collection('users').doc(uid).get();
-  const reporter = reporterSnap.data() ?? {};
+    const comment = commentSnap.data() ?? {};
+    if (comment.authorId === uid) throw new HttpsError('failed-precondition', 'You cannot report your own comment.');
 
-  await db.collection('forumReports').add({
-    targetType: 'eventComment',
-    commentId,
-    eventId: data.eventId || '',
-    excerpt: data.text ? data.text.slice(0, 240) : '',
-    targetAuthorId: data.userId || '',
-    targetAuthorName: data.author || '',
-    targetAuthorUserName: data.authorUserName || '',
-    reporterId: uid,
-    reporterName: reporter.name || '',
-    reporterUserName: reporter.userName || '',
-    reporterEmail: reporter.email || '',
-    reason,
-    details,
-    status: 'new',
-    createdAt: FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
+    const reports: Record<string, boolean> = { ...(userSnap.data()?.reportedContent ?? {}) };
+    if (reports[contentKey]) throw new HttpsError('already-exists', 'You already reported this comment.');
+
+    const reporter = userSnap.data() ?? {};
+    tx.set(reportRef, {
+      contentKey,
+      commentId,
+      eventId: String(comment.eventId || ''),
+      excerpt: enforceLimit(sanitizeMultiline(comment.body || ''), 240),
+      targetAuthorId: comment.authorId || '',
+      targetAuthorName: comment.authorName || '',
+      targetAuthorUserName: comment.authorUserName || '',
+      targetWasAnonymous: comment.anonymous === true,
+      reporterId: uid,
+      reporterName: reporter.name || '',
+      reporterUserName: reporter.userName || '',
+      reporterEmail: reporter.email || '',
+      reason,
+      reasonLabel: COMMENT_REPORT_REASONS[reason],
+      details,
+      status: 'new',
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.update(commentRef, { flagged: true, reportCount: FieldValue.increment(1) });
+    reports[contentKey] = true;
+    tx.set(userRef, { reportedContent: reports }, { merge: true });
+    return reports;
   });
 
-  await ref.update({ flagged: true });
-  return { ok: true };
+  return { ok: true, reportedContent };
 });
 
-export const getEventComments = onCall(callableOptions, async (request) => {
-  const eventId = requireId(request.data?.eventId, 'event id');
-  const limitCount = Math.min(Math.max(Number(request.data?.limit) || 20, 1), 50);
-  const startAfterId = typeof request.data?.startAfterId === 'string' ? request.data.startAfterId.trim() : null;
+// Admin moderation: approve a pending/flagged comment or hide it from members.
+export const moderateEventComment = onCall(callableOptions, async (request) => {
+  const { uid } = requireAdmin(request);
+  const commentId = requireCommentId(request.data?.commentId);
+  const action = String(request.data?.action || '');
+  const ref = db.collection(COMMENTS).doc(commentId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Comment not found.');
 
-  const isAdmin = request.auth?.token?.admin === true;
-  const currentUid = request.auth?.uid || null;
-
-  let q = db.collection('eventComments')
-    .where('eventId', '==', eventId);
-
-  if (!isAdmin) {
-    q = q.where('status', '==', 'approved');
+  if (action !== 'approve' && action !== 'remove') {
+    throw new HttpsError('invalid-argument', 'Unknown moderation action.');
   }
 
-  q = q.orderBy('createdAt', 'asc').limit(limitCount + 1);
-
-  if (startAfterId) {
-    const startDoc = await db.collection('eventComments').doc(startAfterId).get();
-    if (startDoc.exists) {
-      q = q.startAfter(startDoc);
-    }
-  }
-
-  const snapshot = await q.get();
-  const docs = snapshot.docs;
-  const hasMore = docs.length > limitCount;
-  const resultDocs = hasMore ? docs.slice(0, limitCount) : docs;
-
-  const comments = resultDocs.map(doc => {
-    const data = doc.data();
-    const isOwner = !!(currentUid && data.userId === currentUid);
-    const createdAt = data.createdAt?.toDate?.()?.toISOString() || null;
-    const updatedAt = data.updatedAt?.toDate?.()?.toISOString() || null;
-
-    let displayAuthor = data.author || 'Anonymous';
-    let displayUserName = data.authorUserName || '';
-    let authorUserId = data.userId;
-
-    if (data.isAnonymous && !isAdmin) {
-      if (isOwner) {
-        displayAuthor = 'You (Anonymous)';
-        displayUserName = '';
-      } else {
-        displayAuthor = 'Anonymous Member';
-        displayUserName = '';
-        authorUserId = '';
-      }
-    }
-
-    return {
-      id: doc.id,
-      eventId: data.eventId,
-      userId: authorUserId,
-      author: displayAuthor,
-      authorUserName: displayUserName,
-      isAnonymous: data.isAnonymous === true,
-      text: data.text,
-      createdAt,
-      updatedAt,
-      isEdited: data.isEdited === true,
-      flagged: data.flagged === true,
-      status: data.status,
-      isOwner: isOwner || isAdmin,
-      realAuthor: isAdmin ? {
-        name: data.author,
-        userName: data.authorUserName,
-        userId: data.userId,
-      } : undefined,
-    };
+  const status = action === 'approve' ? 'approved' : 'removed';
+  await ref.update({
+    status,
+    flagged: false,
+    updatedAt: FieldValue.serverTimestamp(),
+    moderatedAt: FieldValue.serverTimestamp(),
+    moderatedBy: uid,
   });
 
-  return {
-    comments,
-    hasMore,
-    nextCursor: resultDocs.length ? resultDocs[resultDocs.length - 1].id : null,
-  };
+  // Close every report tied to the moderated comment. Use bounded batches so
+  // report cleanup cannot exceed Firestore's 500-write transaction limit.
+  while (true) {
+    const reports = await db.collection(REPORTS)
+      .where('commentId', '==', commentId)
+      .where('status', '==', 'new')
+      .limit(400)
+      .get();
+    if (reports.empty) break;
+    const batch = db.batch();
+    reports.forEach(report => batch.update(report.ref, {
+      status: 'resolved',
+      resolution: action,
+      resolvedAt: FieldValue.serverTimestamp(),
+      resolvedBy: uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    }));
+    await batch.commit();
+  }
+
+  return { ok: true, status };
 });

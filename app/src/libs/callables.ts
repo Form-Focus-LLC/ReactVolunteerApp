@@ -41,6 +41,35 @@ export const adminAnonymizeForumPostsFn = httpsCallable(functions, 'adminAnonymi
 export const adminDeleteUserDataFn = httpsCallable(functions, 'adminDeleteUserData');
 export const replyToProfileMessageFn = httpsCallable(functions, 'replyToProfileMessage');
 export const saveSiteContentFn = httpsCallable(functions, 'saveSiteContent');
+
+// Event images (admin only, enforced server-side).
+export const createEventImageUploadTicketFn = httpsCallable(functions, 'createEventImageUploadTicket');
+export const attachEventImageFn = httpsCallable(functions, 'attachEventImage');
+export const updateEventImageFn = httpsCallable(functions, 'updateEventImage');
+export const deleteEventImageFn = httpsCallable(functions, 'deleteEventImage');
+
+// Event discussion comments.
+export const listEventCommentsFn = httpsCallable(functions, 'listEventComments');
+export const submitEventCommentFn = httpsCallable(functions, 'submitEventComment');
+export const editEventCommentFn = httpsCallable(functions, 'editEventComment');
+export const deleteEventCommentFn = httpsCallable(functions, 'deleteEventComment');
+export const reportEventCommentFn = httpsCallable(functions, 'reportEventComment');
+export const moderateEventCommentFn = httpsCallable(functions, 'moderateEventComment');
+
+// Polls. Totals are always read back from these callables, never from Firestore.
+export const savePollFn = httpsCallable(functions, 'savePoll');
+export const setPollStatusFn = httpsCallable(functions, 'setPollStatus');
+export const deletePollFn = httpsCallable(functions, 'deletePoll');
+export const listAdminPollsFn = httpsCallable(functions, 'listAdminPolls');
+export const listPollVotesFn = httpsCallable(functions, 'listPollVotes');
+export const listPollsFn = httpsCallable(functions, 'listPolls');
+export const getPollFn = httpsCallable(functions, 'getPoll');
+export const getPollResultsFn = httpsCallable(functions, 'getPollResults');
+export const listPublicPollVotesFn = httpsCallable(functions, 'listPublicPollVotes');
+export const castPollVoteFn = httpsCallable(functions, 'castPollVote');
+
+// Mailing list CSV export (admin only).
+export const exportMailingListCsvFn = httpsCallable(functions, 'exportMailingListCsv');
 // FunctionsError.message carries the server-side HttpsError message.
 export function callableErrorMessage(err: unknown, fallback: string): string {
   const code = (err as { code?: unknown })?.code;
@@ -48,14 +77,3 @@ export function callableErrorMessage(err: unknown, fallback: string): string {
   const msg = (err as { message?: unknown })?.message;
   return typeof msg === 'string' && msg ? msg : fallback;
 }
-export const deleteEventImageFn = httpsCallable(functions, 'deleteEventImage');
-export const submitEventCommentFn = httpsCallable(functions, 'submitEventComment');
-export const editEventCommentFn = httpsCallable(functions, 'editEventComment');
-export const deleteEventCommentFn = httpsCallable(functions, 'deleteEventComment');
-export const flagEventCommentFn = httpsCallable(functions, 'flagEventComment');
-export const getEventCommentsFn = httpsCallable(functions, 'getEventComments');
-export const savePollFn = httpsCallable(functions, 'savePoll');
-export const setPollStatusFn = httpsCallable(functions, 'setPollStatus');
-export const deletePollFn = httpsCallable(functions, 'deletePoll');
-export const castPollVoteFn = httpsCallable(functions, 'castPollVote');
-export const getPollResultsFn = httpsCallable(functions, 'getPollResults');

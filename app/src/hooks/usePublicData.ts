@@ -14,7 +14,6 @@ export function usePublicData(isAdmin = false) {
   const [forumPosts, setForumPosts] = useState([]);
   const [publicDocs, setPublicDocs] = useState([]);
   const [overlayGroups, setOverlayGroups] = useState([]);
-  const [polls, setPolls] = useState([]);
 
   useEffect(() => {
     const forumQuery = isAdmin
@@ -23,9 +22,6 @@ export function usePublicData(isAdmin = false) {
     const overlaysQuery = isAdmin
       ? query(collection(db, 'overlays'), orderBy('createdAt', 'asc'))
       : query(collection(db, 'overlays'), where('published', '==', true), orderBy('createdAt', 'asc'));
-    const pollsQuery = isAdmin
-      ? query(collection(db, 'polls'), orderBy('createdAt', 'desc'))
-      : query(collection(db, 'polls'), where('status', '==', 'published'), orderBy('createdAt', 'desc'));
 
     const unsubEvents = onSnapshot(query(collection(db, 'events'), orderBy('date', 'asc')),
       s => setEvents(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'events-listener'));
@@ -43,11 +39,8 @@ export function usePublicData(isAdmin = false) {
         }
         return { id: d.id, ...data, geojson };
       })), e => logError(e, 'overlays-listener'));
-    const unsubPolls = onSnapshot(pollsQuery,
-      s => setPolls(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'polls-listener'));
-
-    return () => { unsubEvents(); unsubForum(); unsubPublicDocs(); unsubOverlays(); unsubPolls(); };
+    return () => { unsubEvents(); unsubForum(); unsubPublicDocs(); unsubOverlays(); };
   }, [isAdmin]);
 
-  return { events, forumPosts, publicDocs, overlayGroups, polls };
+  return { events, forumPosts, publicDocs, overlayGroups };
 }

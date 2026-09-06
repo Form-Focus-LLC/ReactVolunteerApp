@@ -124,3 +124,65 @@ describe('site content profile image storage rules', () => {
     }));
   });
 });
+
+describe('event image storage rules', () => {
+  const png = new Uint8Array([137, 80, 78, 71]);
+  const webp = new Uint8Array([82, 73, 70, 70]);
+  const exactLimit = new Uint8Array(5 * 1024 * 1024);
+  const big = new Uint8Array(5 * 1024 * 1024 + 1);
+
+  it('lets admins upload jpeg, png, and webp event images under the scoped path', async () => {
+    await assertSucceeds(adminStorage().ref('events/event1/abcdef123456.jpg').put(jpeg, {
+      contentType: 'image/jpeg',
+    }));
+    await assertSucceeds(adminStorage().ref('events/event1/abcdef123457.png').put(png, {
+      contentType: 'image/png',
+    }));
+    await assertSucceeds(adminStorage().ref('events/event1/abcdef123458.webp').put(webp, {
+      contentType: 'image/webp',
+    }));
+    await assertSucceeds(adminStorage().ref('events/event1/abcdef123456_thumb.jpg').put(jpeg, {
+      contentType: 'image/jpeg',
+    }));
+    await assertSucceeds(adminStorage().ref('events/event1/exactly5mb12.jpg').put(exactLimit, {
+      contentType: 'image/jpeg',
+    }));
+  });
+
+  it('lets anyone read published event images', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('events/event1/readable12345.jpg').put(jpeg, { contentType: 'image/jpeg' });
+    });
+    await assertSucceeds(anonStorage().ref('events/event1/readable12345.jpg').getMetadata());
+    await assertSucceeds(userStorage().ref('events/event1/readable12345.jpg').getMetadata());
+  });
+
+  it('rejects non-admin uploads, wrong types, oversized files, and bad names', async () => {
+    await assertFails(userStorage().ref('events/event1/aaaaaa111111.jpg').put(jpeg, {
+      contentType: 'image/jpeg',
+    }));
+    await assertFails(anonStorage().ref('events/event1/aaaaaa111112.jpg').put(jpeg, {
+      contentType: 'image/jpeg',
+    }));
+    await assertFails(adminStorage().ref('events/event1/aaaaaa111113.gif').put(text, {
+      contentType: 'image/gif',
+    }));
+    await assertFails(adminStorage().ref('events/event1/aaaaaa111114.pdf').put(pdf, {
+      contentType: 'application/pdf',
+    }));
+    await assertFails(adminStorage().ref('events/event1/Bad Name.jpg').put(jpeg, {
+      contentType: 'image/jpeg',
+    }));
+    await assertFails(adminStorage().ref('events/event1/toobig123456.jpg').put(big, {
+      contentType: 'image/jpeg',
+    }));
+  });
+
+  it('keeps deletes admin-only', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref('events/event1/deleteme12345.jpg').put(jpeg, { contentType: 'image/jpeg' });
+    });
+    await assertFails(userStorage().ref('events/event1/deleteme12345.jpg').delete());
+    await assertSucceeds(adminStorage().ref('events/event1/deleteme12345.jpg').delete());
+  });
+});

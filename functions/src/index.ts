@@ -12,12 +12,39 @@ export {
   deleteOwnDocument,
 } from './callables/documents';
 export {
+  createEventImageUploadTicket,
+  attachEventImage,
+  updateEventImage,
+  deleteEventImage,
+} from './callables/eventImages';
+export {
+  listEventComments,
+  submitEventComment,
+  editEventComment,
+  deleteEventComment,
+  reportEventComment,
+  moderateEventComment,
+} from './callables/eventComments';
+export {
+  savePoll,
+  setPollStatus,
+  deletePoll,
+  listAdminPolls,
+  listPollVotes,
+  listPolls,
+  getPoll,
+  getPollResults,
+  listPublicPollVotes,
+  castPollVote,
+} from './callables/polls';
+export { exportMailingListCsv } from './callables/mailingList';
+export { cleanupEventImages } from './triggers/eventMediaCleanup';
+export {
   deleteVolunteer,
   updateVolunteer,
   removeMailingListEntry,
   saveEvent,
   deleteEvent,
-  deleteEventImage,
   approveForumPost,
   deleteForumPost,
   deleteForumReply,
@@ -35,17 +62,3 @@ export {
   replyToProfileMessage,
   saveSiteContent,
 } from './callables/admin';
-export {
-  submitEventComment,
-  editEventComment,
-  deleteEventComment,
-  flagEventComment,
-  getEventComments,
-} from './callables/eventComments';
-export {
-  savePoll,
-  setPollStatus,
-  deletePoll,
-  castPollVote,
-  getPollResults,
-} from './callables/polls';
