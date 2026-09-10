@@ -137,6 +137,13 @@ try {
     APPDATA: firebaseConfigHome,
   };
 
+  // Build with the emulator configuration before serving the generated assets.
+  // This makes E2E exercise the same optimized bundle that Hosting receives.
+  await run(npmCommand, ['--prefix', appDir, 'run', 'build'], {
+    cwd: repoRoot,
+    env: emulatorEnvironment,
+  });
+
   await Promise.all(Object.values(reservations).map(({ release }) => release()));
   reservations = undefined;
   // Firebase owns the lifecycle. Its exec child starts Vite and Playwright;

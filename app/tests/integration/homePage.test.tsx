@@ -138,7 +138,7 @@ describe('HomePage landing content', () => {
     expect(screen.queryByText(/restore tillery fields/i)).not.toBeInTheDocument();
     expect(screen.getByText(/host monthly cleanups/i)).toBeInTheDocument();
     expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /remove invasive flora/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /remove invasive flora/i })).toHaveAttribute('href', '/plants');
 
     const link = container.querySelector('a[href="https://example.test"]');
     expect(link).toHaveAttribute('target', '_blank');

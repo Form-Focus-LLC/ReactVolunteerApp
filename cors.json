@@ -10,7 +10,8 @@
       "http://127.0.0.1:5175",
       "http://127.0.0.1:5176",
       "https://tillerystreettrail.web.app",
-      "https://tillerystreettrail.firebaseapp.com"
+      "https://tillerystreettrail.firebaseapp.com",
+      "https://tillerystreettrail--synthetic-data-20260909-pjzqd1i7.web.app"
     ],
     "method": ["GET", "HEAD"],
     "maxAgeSeconds": 3600,

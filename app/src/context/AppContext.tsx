@@ -67,7 +67,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Conventional routes drive the visible screen: /events, /events/:eventId,
   // /polls, /polls/:pollId, /admin/events, /admin/polls, /admin/mailing-list.
-  const { route, navigate } = useRoute();
+  const { route, navigate, goBack } = useRoute();
   const view = route.view;
   const page = route.page;
   const adminTab = route.adminTab;
@@ -164,6 +164,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [currentUser, route.view, navigate]);
 
   const userDocs = allUserDocs.filter(d => d.userId === currentUser?.id);
+  const routedDocument = route.page === 'documentDetail'
+    ? publicDocs.find(doc => doc.id === route.params.documentId) || null
+    : null;
+  const activeDocument = route.page === 'documentDetail' ? routedDocument : viewingDoc;
+  const closeDocument = () => {
+    if (route.page === 'documentDetail') goBack('/documents');
+    else setViewingDoc(null);
+  };
   const isRsvped = (eventId) => rsvps.some(r => r.eventId === eventId && r.userId === currentUser?.id);
 
   // Overlays visible to public users — excludes explicitly unpublished overlays.
@@ -1017,8 +1025,10 @@ const submitReport = async (e) => {
     siteContent,
     route,
     navigate,
+    goBack,
     goToEvent,
     goToPoll,
+    closeDocument,
     view,
     setView,
     page,
@@ -1045,7 +1055,7 @@ const submitReport = async (e) => {
     setReplyText,
     accountMenuOpen,
     setAccountMenuOpen,
-    viewingDoc,
+    viewingDoc: activeDocument,
     setViewingDoc,
     adminTab,
     setAdminTab,

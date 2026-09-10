@@ -11,6 +11,7 @@ export default defineConfig({
     sourcemap: false,
     rolldownOptions: {
       output: {
+        strictExecutionOrder: true,
         codeSplitting: {
           groups: [
             {

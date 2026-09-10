@@ -57,7 +57,7 @@ async function stopProcessTree(child) {
 
 const vite = spawn(
   process.execPath,
-  [viteCli, '--host', '127.0.0.1', '--port', String(appPort), '--strictPort'],
+  [viteCli, 'preview', '--host', '127.0.0.1', '--port', String(appPort), '--strictPort'],
   {
     cwd: appDir,
     env: process.env,

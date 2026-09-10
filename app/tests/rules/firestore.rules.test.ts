@@ -266,8 +266,10 @@ describe('event comment, poll, and vote collections', () => {
     await assertSucceeds(admin().doc('eventComments/c1').get());
     await assertFails(user().doc('eventComments/c1').get());
     await assertFails(anon().doc('eventComments/c1').get());
+    await assertSucceeds(admin().collection('eventCommentReports').orderBy('createdAt', 'desc').get());
     await assertFails(other().doc('eventCommentReports/c1_user2').get());
     await assertSucceeds(admin().doc('polls/p1').get());
+    await assertSucceeds(admin().collection('polls').orderBy('createdAt', 'desc').get());
     await assertFails(anon().doc('polls/p1').get());
     await assertFails(user().doc('polls/p1').get());
     await assertFails(user().doc('pollVotes/p1__u:user1').get());

@@ -4,46 +4,20 @@ import {
   deletePollFn,
   getPollFn,
   getPollResultsFn,
-  listAdminPollsFn,
   listPollVotesFn,
   listPublicPollVotesFn,
   listPollsFn,
   savePollFn,
   setPollStatusFn,
 } from '../libs/callables';
+import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
+import { db } from '../firebase';
 import { recordCrash } from '../utils/crashReporting';
 import { getParticipantId } from '../utils/participant';
 import { validatePoll } from '../utils/sanitize';
+import { mapAdminPollDocument, type PollView } from './adminPollMapping';
 
-export type PollOption = { id: string; label: string; order: number };
-
-export type PollView = {
-  id: string;
-  question: string;
-  description: string;
-  notes: string;
-  options: PollOption[];
-  status: string;
-  state: 'draft' | 'upcoming' | 'open' | 'closed' | 'archived';
-  audience: string;
-  resultVisibility: string;
-  resultAudience: string;
-  allowVoteChange: boolean;
-  showParticipation: boolean;
-  privateVotes: boolean;
-  opensAt: number | null;
-  closesAt: number | null;
-  eventId: string;
-  createdAt: number | null;
-  updatedAt: number | null;
-  myVote: string | null;
-  myVoteAt: number | null;
-  hasVoted: boolean;
-  canSeeResults: boolean;
-  results: Record<string, number> | null;
-  totalVotes: number | null;
-  participantCount: number | null;
-};
+export type { PollOption, PollView } from './adminPollMapping';
 
 export type PublicPollVote = {
   id: string;
@@ -107,8 +81,15 @@ export async function castPollVote(pollId: string, optionId: string): Promise<Po
 
 export async function fetchAdminPolls(): Promise<PollView[]> {
   try {
-    const response = await listAdminPollsFn({});
-    return ((response.data as { polls?: PollView[] })?.polls ?? []);
+    // Admin reads are protected by the custom-claim rule. Mutations still go
+    // through callable Functions, where validation and audit fields are
+    // enforced server-side.
+    const snapshot = await getDocs(query(
+      collection(db, 'polls'),
+      orderBy('createdAt', 'desc'),
+      limit(200),
+    ));
+    return snapshot.docs.map(document => mapAdminPollDocument(document.id, document.data()));
   } catch (err) {
     recordCrash(err, 'polls-admin-list');
     throw new Error(callableErrorMessage(err, 'Could not load polls.'));

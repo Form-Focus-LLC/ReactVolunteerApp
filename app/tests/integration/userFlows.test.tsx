@@ -181,6 +181,9 @@ vi.mock('../../src/libs/callables', () => {
 vi.mock('../../src/utils/logError', () => ({ logError: mocks.logError }));
 vi.mock('../../src/utils/thumbnail', () => ({ makeThumbnail: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../../src/components/Map', () => ({ default: () => <div data-testid="map-view" /> }));
+vi.mock('../../src/components/PdfPreview', () => ({
+  default: ({ title }) => <div role="document" aria-label={`${title} PDF preview`} />,
+}));
 // Any icon name resolves to a stub so new UI can add icons without touching
 // every test mock.
 vi.mock('lucide-react', async () => {
@@ -375,13 +378,13 @@ describe('visitor navigation and public content', () => {
     renderWithProvider(<UserView />);
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole('button', { name: /events/i }));
+    await user.click(screen.getByRole('link', { name: /events/i }));
     expect(screen.getByText(/no upcoming events/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /documents/i }));
+    await user.click(screen.getByRole('link', { name: /documents/i }));
     expect(screen.getByText(/no documents posted yet/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /plant id/i }));
+    await user.click(screen.getByRole('link', { name: /plant id/i }));
     expect(screen.getByRole('heading', { name: /plant id guide/i })).toBeInTheDocument();
     expect(screen.getAllByText(/sorghum halepense/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/warm-season growth/i)).toBeInTheDocument();
@@ -400,7 +403,7 @@ describe('visitor navigation and public content', () => {
     expect(screen.getByRole('heading', { name: /our goals/i })).toBeInTheDocument();
     expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /remove invasive flora/i }));
+    await user.click(screen.getByRole('link', { name: /remove invasive flora/i }));
 
     expect(screen.getByRole('heading', { name: /plant id guide/i })).toBeInTheDocument();
     expect(screen.getByText(/johnsongrass \/ johnson grass/i)).toBeInTheDocument();
@@ -618,12 +621,12 @@ describe('event and forum flows', () => {
 });
 
 describe('document and profile flows', () => {
-  it('previews PDF blob URLs without sandboxing the frame away from the document', async () => {
+  it('uses the app PDF preview without a browser frame or download control', async () => {
     render(<DocumentViewer doc={{ id: 'doc-1', title: 'Cleanup PDF', name: 'cleanup.pdf', type: 'PDF', storagePath: 'documents/doc-1' }} onClose={() => {}} />);
 
-    const frame = await screen.findByTitle('Cleanup PDF');
-    expect(frame).toHaveAttribute('src', expect.stringMatching(/^blob:/));
-    expect(frame).not.toHaveAttribute('sandbox');
+    expect(await screen.findByRole('document', { name: /cleanup pdf pdf preview/i })).toBeInTheDocument();
+    expect(screen.queryByTitle('Cleanup PDF')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /download/i })).not.toBeInTheDocument();
   });
 
   it('shows document viewer load failures gracefully', async () => {

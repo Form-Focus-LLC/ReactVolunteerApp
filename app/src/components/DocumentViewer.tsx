@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
-import { X, Download, FileText, Loader, AlertTriangle } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { X, FileText, Loader, AlertTriangle } from 'lucide-react';
 import { getBlob, ref } from 'firebase/storage';
 import { storage } from '../firebase';
 import { logError } from '../utils/logError';
 
+const PdfPreview = lazy(() => import('./PdfPreview'));
+
 export default function DocumentViewer({ doc, onClose }) {
   const [blobUrl, setBlobUrl] = useState(null);
+  const [fileBlob, setFileBlob] = useState<Blob | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -22,11 +25,16 @@ export default function DocumentViewer({ doc, onClose }) {
     (async () => {
       setLoading(true);
       setError('');
+      setBlobUrl(null);
+      setFileBlob(null);
       try {
         const blob = await getBlob(ref(storage, doc.storagePath));
         if (cancelled) return;
-        url = URL.createObjectURL(blob);
-        setBlobUrl(url);
+        setFileBlob(blob);
+        if (['JPG', 'PNG'].includes(doc.type)) {
+          url = URL.createObjectURL(blob);
+          setBlobUrl(url);
+        }
       } catch (err) {
         if (cancelled) return;
         setError('Could not load this document.');
@@ -40,24 +48,14 @@ export default function DocumentViewer({ doc, onClose }) {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [doc?.id, doc?.storagePath]);
-
-  const handleDownload = () => {
-    if (!blobUrl) return;
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = doc.name || doc.title || 'document';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
+  }, [doc?.id, doc?.storagePath, doc?.type]);
 
   if (!doc) return null;
   const isPdf = doc.type === 'PDF';
   const isImg = ['JPG', 'PNG'].includes(doc.type);
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-[3000] flex flex-col">
+    <div className="fixed inset-0 bg-black/70 z-[3000] flex flex-col" role="dialog" aria-modal="true" aria-label={doc.title || doc.name}>
       <div className="bg-white border-b px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
           <FileText size={18} className="text-teal-600 shrink-0" />
@@ -66,13 +64,6 @@ export default function DocumentViewer({ doc, onClose }) {
           </h3>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={handleDownload}
-            disabled={!blobUrl}
-            className="flex items-center gap-1 px-3 py-1.5 text-sm text-teal-600 hover:bg-teal-50 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Download size={16} /> Download
-          </button>
           <button
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 p-1.5"
@@ -98,12 +89,10 @@ export default function DocumentViewer({ doc, onClose }) {
           </div>
         )}
 
-        {!loading && !error && blobUrl && isPdf && (
-          <iframe
-            src={blobUrl}
-            title={doc.title || doc.name}
-            className="w-full h-full bg-white rounded-lg shadow"
-          />
+        {!loading && !error && fileBlob && isPdf && (
+          <Suspense fallback={<p className="text-sm text-gray-600" role="status">Preparing PDF preview…</p>}>
+            <PdfPreview blob={fileBlob} docId={doc.id} title={doc.title || doc.name} />
+          </Suspense>
         )}
 
         {!loading && !error && blobUrl && isImg && (
@@ -114,12 +103,9 @@ export default function DocumentViewer({ doc, onClose }) {
           />
         )}
 
-        {!loading && !error && blobUrl && !isPdf && !isImg && (
+        {!loading && !error && fileBlob && !isPdf && !isImg && (
           <div className="bg-white rounded-xl p-6 text-center">
-            <p className="text-gray-600 mb-2">Preview not available for this file type.</p>
-            <button onClick={handleDownload} className="text-teal-600 underline">
-              Download it instead
-            </button>
+            <p className="text-gray-600">Preview not available for this file type.</p>
           </div>
         )}
       </div>
@@ -132,4 +118,3 @@ export default function DocumentViewer({ doc, onClose }) {
     </div>
   );
 }
-

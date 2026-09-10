@@ -80,12 +80,13 @@ test('visitor can use public navigation, forms, and graceful document/auth guard
   await expect(page.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeVisible();
   await expect(page.getByText(/restoration plan priorities/i)).toBeVisible();
 
-  await page.getByRole('button', { name: /remove invasive flora/i }).click();
+  await page.getByRole('link', { name: /remove invasive flora/i }).click();
+  await expect(page).toHaveURL(/\/plants$/);
   await expect(page.getByText(/triadica sebifera/i)).toBeVisible();
   await expect(page.getByText('Warm-season growth', { exact: true })).toBeVisible();
   await expect(page.getByText('Fall color', { exact: true })).toBeVisible();
   await expect(page.getByText('Summer seed pods', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /home/i }).click();
+  await page.getByRole('link', { name: /home/i }).click();
 
   await page.getByPlaceholder('Name').fill('Visitor Tester');
   await page.getByPlaceholder('Email').first().fill(`visitor_${suffix}@example.test`);
@@ -96,15 +97,31 @@ test('visitor can use public navigation, forms, and graceful document/auth guard
   await page.getByRole('button', { name: /subscribe/i }).click();
   await expect(page.getByText(/subscribed/i)).toBeVisible();
 
-  await page.getByRole('button', { name: /documents/i }).click();
-  await page.getByRole('button', { name: /cleanup packet/i }).click();
+  await page.getByRole('link', { name: /documents/i }).click();
+  await page.getByRole('link', { name: /cleanup packet/i }).click();
+  await expect(page).toHaveURL(/\/documents\/doc-1$/);
   await expect(page.getByText(/could not load this document/i)).toBeVisible();
-  await page.getByRole('button', { name: /close/i }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/documents$/);
+  await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toHaveCount(0);
 
-  await page.getByRole('button', { name: /events/i }).click();
+  await page.getByRole('link', { name: /events/i }).click();
   await expect(page.getByText('Trail Cleanup')).toBeVisible();
   await page.getByRole('button', { name: /rsvp/i }).click();
   await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible();
+});
+
+test('clean document URLs load directly and close to the document index', async ({ page }) => {
+  await page.goto('/documents/doc-1');
+
+  await expect(page).toHaveURL(/\/documents\/doc-1$/);
+  await expect(page.getByRole('heading', { name: /documents/i })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toBeVisible();
+  await expect(page.getByText(/could not load this document/i)).toBeVisible();
+
+  await page.getByRole('button', { name: /close/i }).click();
+  await expect(page).toHaveURL(/\/documents$/);
+  await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toHaveCount(0);
 });
 
 test('signed-in visitor can create an account, RSVP, and post safely', async ({ page }) => {
@@ -125,12 +142,12 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await signupDialog.getByRole('button', { name: /create account/i }).click();
   await expect(page.getByRole('button', { name: /account menu/i })).toBeVisible();
 
-  await page.getByRole('button', { name: /events/i }).click();
+  await page.getByRole('link', { name: /events/i }).click();
   await page.getByRole('button', { name: /rsvp/i }).click();
   await page.getByRole('button', { name: /confirm rsvp/i }).click();
   await expect(page.getByRole('button', { name: /going/i })).toBeVisible();
 
-  await page.getByRole('button', { name: /forum/i }).click();
+  await page.getByRole('link', { name: /forum/i }).click();
   await page.getByRole('button', { name: /new post/i }).click();
   const newPostDialog = page.getByRole('dialog', { name: /new post/i });
   const safeTitle = `First cleanup ${suffix}`;

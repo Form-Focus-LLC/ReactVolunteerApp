@@ -4,6 +4,8 @@ import { Droplets, Leaf, MapPin, Target, Users, Mail, HelpCircle, ChevronDown, C
 import { useApp } from '../../../context/AppContext';
 import OverlayPanel from '../../OverlayPanel';
 import Markdown from '../../shared/Markdown';
+import AppLink from '../../shared/AppLink';
+import { pathForPage } from '../../../router/routes';
 
 const MapView = lazy(() => import('../../Map'));
 
@@ -30,7 +32,7 @@ export default function HomePage() {
     siteContent, overlayGroups, effectiveVisibleIds, toggleOverlayGroup,
     submitted, signupError, form, setForm, setSignupError, handleSignup,
     mailSubmitted, mailForm, setMailForm, mailError, setMailError, handleMailingList,
-    openFaq, setOpenFaq, setPage,  publishedOverlayGroups
+    openFaq, setOpenFaq, publishedOverlayGroups
   } = useApp();
 
   return (
@@ -72,13 +74,12 @@ export default function HomePage() {
                     <Check size={16} className="text-emerald-600 mt-0.5 flex-shrink-0" />
                     {item.page
                       ? (
-                        <button
-                          type="button"
-                          onClick={() => setPage(item.page)}
+                        <AppLink
+                          to={pathForPage(item.page)}
                           className="text-left font-medium text-teal-700 underline underline-offset-2 hover:text-teal-900"
                         >
                           {item.text}
-                        </button>
+                        </AppLink>
                       )
                       : <span>{item.text}</span>}
                   </li>

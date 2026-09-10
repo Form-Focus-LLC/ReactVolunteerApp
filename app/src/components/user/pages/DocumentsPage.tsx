@@ -2,9 +2,11 @@
 import { FileText } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import StorageImage from '../../shared/StorageImage';
+import AppLink from '../../shared/AppLink';
+import { pathForPage } from '../../../router/routes';
 
 export default function DocumentsPage() {
-  const { publicDocs, setViewingDoc } = useApp();
+  const { publicDocs } = useApp();
 
   return (
     <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
@@ -12,7 +14,7 @@ export default function DocumentsPage() {
       {publicDocs.length === 0
         ? <p className="text-gray-400 text-center py-12">No documents posted yet.</p>
         : <div className="grid sm:grid-cols-2 gap-4">{publicDocs.map(d => (
-          <button key={d.id} onClick={() => setViewingDoc(d)}
+          <AppLink key={d.id} to={pathForPage('documentDetail', { documentId: d.id })}
                className="text-left flex gap-3 p-4 border border-gray-100 rounded-xl hover:border-teal-200">
               {d.thumbnailPath
                 ? <StorageImage path={d.thumbnailPath} alt="" className="w-20 h-20 object-cover rounded-lg flex-shrink-0" />
@@ -25,7 +27,7 @@ export default function DocumentsPage() {
                 {d.notes && <p className="text-sm text-gray-500 line-clamp-3">{d.notes}</p>}
                 <span className="text-xs text-gray-400">{d.size}</span>
               </div>
-            </button>
+            </AppLink>
           ))}</div>}
     </div>
   );

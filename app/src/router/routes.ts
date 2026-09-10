@@ -13,6 +13,7 @@ export type UserPage =
   | 'pollDetail'
   | 'forum'
   | 'documents'
+  | 'documentDetail'
   | 'plants'
   | 'profile'
   | 'privacy'
@@ -22,7 +23,7 @@ export type AppRoute = {
   view: 'user' | 'admin';
   page: UserPage;
   adminTab: string;
-  params: { eventId?: string; pollId?: string };
+  params: { eventId?: string; pollId?: string; documentId?: string };
   path: string;
 };
 
@@ -60,6 +61,7 @@ const USER_PAGE_PATHS: Record<UserPage, string> = {
   pollDetail: '/polls',
   forum: '/forum',
   documents: '/documents',
+  documentDetail: '/documents',
   plants: '/plants',
   profile: '/profile',
   privacy: '/privacy',
@@ -74,8 +76,12 @@ export function normalizePage(page: string | null | undefined): UserPage {
 
 function safeSegment(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  const decoded = decodeURIComponent(value);
-  return /^[A-Za-z0-9_-]{1,128}$/.test(decoded) ? decoded : undefined;
+  try {
+    const decoded = decodeURIComponent(value);
+    return /^[A-Za-z0-9_-]{1,128}$/.test(decoded) ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function parseRoute(pathname: string): AppRoute {
@@ -105,14 +111,25 @@ export function parseRoute(pathname: string): AppRoute {
       : { ...base, page: 'polls', path: '/polls' };
   }
 
+  if (segments[0] === 'documents') {
+    const documentId = safeSegment(segments[1]);
+    return documentId
+      ? { ...base, page: 'documentDetail', params: { documentId }, path: `/documents/${documentId}` }
+      : { ...base, page: 'documents', path: '/documents' };
+  }
+
   const page = normalizePage(segments[0]);
   return { ...base, page, path: USER_PAGE_PATHS[page] };
 }
 
-export function pathForPage(page: string, params: { eventId?: string; pollId?: string } = {}): string {
+export function pathForPage(
+  page: string,
+  params: { eventId?: string; pollId?: string; documentId?: string } = {},
+): string {
   const normalized = normalizePage(page);
   if (normalized === 'eventDetail' && params.eventId) return `/events/${params.eventId}`;
   if (normalized === 'pollDetail' && params.pollId) return `/polls/${params.pollId}`;
+  if (normalized === 'documentDetail' && params.documentId) return `/documents/${params.documentId}`;
   return USER_PAGE_PATHS[normalized];
 }
 

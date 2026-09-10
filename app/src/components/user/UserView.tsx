@@ -1,5 +1,5 @@
 // components/user/UserView.jsx
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, BarChart3 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
@@ -20,6 +20,8 @@ import NewPostModal from '../modals/NewPostModal';
 import ReportContentModal from '../modals/ReportContentModal';
 import AboutMe from './AboutMe';
 import AccountMenu from '../shared/AccountMenu';
+import AppLink from '../shared/AppLink';
+import { pathForPage } from '../../router/routes';
 
 const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 
@@ -34,10 +36,30 @@ const navItems = [
 
 export default function UserView() {
   const {
-    page, setPage, setSelectedPost,
-    viewingDoc, setViewingDoc, showAuthModal, showRsvpModal, selectedEventMap, showNewPostModal,
+    page, route, setSelectedPost,
+    viewingDoc, closeDocument, showAuthModal, showRsvpModal, selectedEventMap, showNewPostModal,
     reportTarget,
   } = useApp();
+
+  useEffect(() => {
+    const titles = {
+      home: 'WatershedCrew | Tillery Fields',
+      events: 'Events | WatershedCrew',
+      eventDetail: 'Event | WatershedCrew',
+      polls: 'Polls | WatershedCrew',
+      pollDetail: 'Poll | WatershedCrew',
+      forum: 'Forum | WatershedCrew',
+      documents: 'Documents | WatershedCrew',
+      documentDetail: viewingDoc?.title ? `${viewingDoc.title} | WatershedCrew` : 'Document | WatershedCrew',
+      plants: 'Plant ID Guide | WatershedCrew',
+      profile: 'Profile | WatershedCrew',
+      privacy: 'Privacy Policy | WatershedCrew',
+      cookies: 'Cookie Policy | WatershedCrew',
+    };
+    document.title = titles[page] || 'WatershedCrew | Tillery Fields';
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonical) canonical.href = `https://tillerystreettrail.web.app${route.path}`;
+  }, [page, route.path, viewingDoc?.title]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-cyan-50 to-emerald-50">
@@ -49,11 +71,11 @@ export default function UserView() {
           </div>
           <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-2 min-w-0">
           {navItems.map(n => (
-            <button key={n.id} onClick={() => { setPage(n.id); setSelectedPost(null); }}
+            <AppLink key={n.id} to={pathForPage(n.id)} onClick={() => setSelectedPost(null)}
               aria-current={page === n.id || page === `${n.id.replace(/s$/, '')}Detail` ? 'page' : undefined}
               className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap ${page === n.id ? 'bg-teal-100 text-teal-700' : 'text-gray-600 hover:bg-gray-100'}`}>
               <n.icon size={18} />{n.label}
-            </button>
+            </AppLink>
           ))}
           </nav>
           <AboutMe variant="topbar" />
@@ -71,17 +93,17 @@ export default function UserView() {
           {page === 'polls' && <PollsPage />}
           {page === 'pollDetail' && <PollDetailPage />}
           {page === 'forum' && <ForumPage />}
-          {page === 'documents' && <DocumentsPage />}
+          {(page === 'documents' || page === 'documentDetail') && <DocumentsPage />}
           {page === 'plants' && <PlantsPage />}
           {page === 'profile' && <ProfilePage />}
           {page === 'privacy' && <PrivacyPage />}
           {page === 'cookies' && <CookiePage />}
-          {viewingDoc && <DocumentViewer doc={viewingDoc} onClose={() => setViewingDoc(null)} />}
+          {viewingDoc && <DocumentViewer doc={viewingDoc} onClose={closeDocument} />}
           <footer className="mt-10 pt-6 border-t border-gray-200 text-center text-sm text-gray-400">
             <div className="flex items-center justify-center gap-4">
-              <button onClick={() => { setPage('privacy'); setSelectedPost(null); }} className="hover:text-teal-600">Privacy Policy</button>
+              <AppLink to={pathForPage('privacy')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Privacy Policy</AppLink>
               <span aria-hidden="true">|</span>
-              <button onClick={() => { setPage('cookies'); setSelectedPost(null); }} className="hover:text-teal-600">Cookie Policy</button>
+              <AppLink to={pathForPage('cookies')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Cookie Policy</AppLink>
             </div>
             <p className="mt-2">(c) {new Date().getFullYear()} WatershedCrew</p>
           </footer>

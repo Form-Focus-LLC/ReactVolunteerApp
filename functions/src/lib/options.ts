@@ -6,6 +6,7 @@ const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
 const allowedOrigins: (string | RegExp)[] = [
   'https://tillerystreettrail.web.app',
   'https://tillerystreettrail.firebaseapp.com',
+  /^https:\/\/tillerystreettrail--[a-z0-9-]+\.web\.app$/,
   /^http:\/\/localhost:\d+$/,
   /^http:\/\/127\.0\.0\.1:\d+$/,
 ];
