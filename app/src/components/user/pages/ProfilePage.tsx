@@ -2,6 +2,7 @@
 import { User, Shield, LogOut, ThumbsUp, ThumbsDown, Upload, Loader, FileText, MessageSquare, Send, Trash2, CornerDownRight } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
+import StorageImage from '../../shared/StorageImage';
 import AccountSettings from '../AccountSettings';
 
 function messageDateLabel(value) {
@@ -185,8 +186,8 @@ export default function ProfilePage() {
         {userDocs.length > 0
           ? <div className="grid sm:grid-cols-2 gap-3">{userDocs.map(d => (
               <div key={d.id} className="flex gap-3 p-3 border border-emerald-100 bg-emerald-50/30 rounded-xl">
-                {d.thumbnailUrl
-                  ? <img src={d.thumbnailUrl} alt="" className="w-16 h-16 object-cover rounded-lg flex-shrink-0" />
+                {d.thumbnailPath
+                  ? <StorageImage path={d.thumbnailPath} alt="" className="w-16 h-16 object-cover rounded-lg flex-shrink-0" />
                   : <div className="w-16 h-16 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-500 flex-shrink-0"><FileText size={24} /></div>}
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-gray-800 truncate">{d.title || d.name}</p>

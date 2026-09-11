@@ -4,6 +4,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
 const PROJECT_ID = 'demo-watershed';
+const firestorePort = Number(process.env.FIRESTORE_EMULATOR_PORT || 8080);
 const rules = readFileSync(resolve(__dirname, '../../../firebase_rules/firestore.rules'), 'utf8');
 
 let testEnv;
@@ -11,7 +12,7 @@ let testEnv;
 beforeAll(async () => {
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
-    firestore: { rules, host: '127.0.0.1', port: 8080 },
+    firestore: { rules, host: '127.0.0.1', port: firestorePort },
   });
 });
 

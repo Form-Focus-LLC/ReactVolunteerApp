@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   submitReplyFn: vi.fn(),
   castVoteFn: vi.fn(),
   flagContentFn: vi.fn(),
+  createDocumentUploadTicketFn: vi.fn(),
   createDocumentRecordFn: vi.fn(),
   createAdminDocumentRecordFn: vi.fn(),
   setDocumentStatusFn: vi.fn(),
@@ -135,6 +136,7 @@ vi.mock('../../src/libs/callables', () => {
   submitReplyFn: mocks.submitReplyFn,
   castVoteFn: mocks.castVoteFn,
   flagContentFn: mocks.flagContentFn,
+  createDocumentUploadTicketFn: mocks.createDocumentUploadTicketFn,
   createDocumentRecordFn: mocks.createDocumentRecordFn,
   createAdminDocumentRecordFn: mocks.createAdminDocumentRecordFn,
   setDocumentStatusFn: mocks.setDocumentStatusFn,
@@ -317,6 +319,11 @@ beforeEach(() => {
   mocks.submitReplyFn.mockResolvedValue({ data: { reply: { id: 'reply-1' } } });
   mocks.castVoteFn.mockResolvedValue({ data: { votes: {} } });
   mocks.flagContentFn.mockResolvedValue({ data: { ok: true } });
+  mocks.createDocumentUploadTicketFn.mockResolvedValue({ data: {
+    ticketId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+    storagePath: 'documents/user-1/aaaaaaaaaaaaaaaaaaaaaaaa.pdf',
+    thumbnailPath: '',
+  } });
   mocks.createDocumentRecordFn.mockResolvedValue({ data: { id: 'doc-1' } });
   mocks.createAdminDocumentRecordFn.mockResolvedValue({ data: { id: 'doc-1' } });
   mocks.setDocumentStatusFn.mockResolvedValue({ data: { ok: true } });

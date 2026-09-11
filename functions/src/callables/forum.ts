@@ -4,6 +4,8 @@ import { callableOptions } from '../lib/options';
 import { requireAuth } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
+import { randomId } from '../lib/ids';
+import { requireActiveUserProfile } from '../lib/userProfile';
 import {
   sanitizePostForm, sanitizeMultiline, enforceLimit, detectMalicious, LIMITS,
 } from '../shared';
@@ -46,7 +48,7 @@ export const submitForumPost = onCall(callableOptions, async (request) => {
     if (r.blocked) throw new HttpsError('invalid-argument', `Post blocked: ${r.reason}`);
   }
 
-  const userData = (await db.collection('users').doc(uid).get()).data() ?? {};
+  const userData = await requireActiveUserProfile(uid);
   const moderated = userData.moderated === true;
 
   const ref = await db.collection('forumPosts').add({
@@ -78,9 +80,10 @@ export const submitReply = onCall(callableOptions, async (request) => {
   const m = detectMalicious(cleanText);
   if (m.blocked) throw new HttpsError('invalid-argument', `Reply blocked: ${m.reason}`);
 
-  const userData = (await db.collection('users').doc(uid).get()).data() ?? {};
+  const userData = await requireActiveUserProfile(uid);
+  const moderated = userData.moderated === true;
   const reply = {
-    id: Date.now().toString(),
+    id: randomId(20),
     author: userData.name || '',
     authorUserName: userData.userName || '',
     authorId: uid,
@@ -95,16 +98,34 @@ export const submitReply = onCall(callableOptions, async (request) => {
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(postRef);
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
+    if (snap.data()?.status !== 'approved') {
+      throw new HttpsError('failed-precondition', 'Replies can only be added to approved posts.');
+    }
+
+    if (moderated) {
+      const pendingRef = db.collection('forumPendingReplies').doc(reply.id);
+      tx.set(pendingRef, {
+        postId,
+        postTitle: String(snap.data()?.title || '').slice(0, LIMITS.postTitle),
+        reply,
+        authorId: uid,
+        status: 'pending',
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return;
+    }
+
     const replies = snap.data()?.replies ?? [];
     if (replies.length >= 500) throw new HttpsError('resource-exhausted', 'This thread has reached its reply limit.');
     tx.update(postRef, { replies: [...replies, reply] });
   });
-  return { reply };
+  return { reply: { ...reply, status: moderated ? 'pending' : 'approved' }, status: moderated ? 'pending' : 'approved' };
 });
 
 export const castVote = onCall(callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `vote:${uid}`, max: 120, windowSeconds: 3600 });
+  await requireActiveUserProfile(uid);
 
   const { postId, replyId, type } = request.data ?? {};
   if (typeof postId !== 'string' || !postId) throw new HttpsError('invalid-argument', 'Missing post.');
@@ -159,6 +180,7 @@ export const castVote = onCall(callableOptions, async (request) => {
 export const flagContent = onCall(callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `flag:${uid}`, max: 30, windowSeconds: 3600 });
+  await requireActiveUserProfile(uid);
 
   const postId = request.data?.postId;
   if (typeof postId !== 'string' || !postId) throw new HttpsError('invalid-argument', 'Missing post.');

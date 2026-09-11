@@ -99,6 +99,25 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Replies from moderated accounts remain outside approved forum documents
+    // until an admin callable approves them. This prevents nested array data
+    // from leaking through an otherwise public forum post read.
+    match /forumPendingReplies/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Upload tickets and quota counters are authority records consumed by
+    // Storage rules and server callables only. No client can inspect or alter
+    // another account's reservations or manufacture its own ticket.
+    match /documentUploadTickets/{id} {
+      allow read, write: if false;
+    }
+
+    match /documentUploadQuotas/{uid} {
+      allow read, write: if false;
+    }
+
     match /overlays/{id} {
       // Only published overlays reach visitors and members; admins can read
       // unpublished/draft overlays for review. (Rules are not filters:

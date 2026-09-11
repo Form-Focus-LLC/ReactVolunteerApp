@@ -2,10 +2,11 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
-import { db, adminStorage } from '../lib/firebaseAdmin';
+import { db, adminAuth, adminStorage } from '../lib/firebaseAdmin';
 import {
   anonymizeForumPosts,
   anonymizeForumReportsForTarget,
+  anonymizePendingForumReplies,
   deleteByQuery,
   deleteForumReportsForReporter,
   deleteUserDocuments,
@@ -107,7 +108,42 @@ export const approveForumPost = onCall(callableOptions, async (request) => {
 
 export const deleteForumPost = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('forumPosts').doc(requireId(request.data?.id, 'post id')).delete();
+  const id = requireId(request.data?.id, 'post id');
+  await db.collection('forumPosts').doc(id).delete();
+  await deleteByQuery(db.collection('forumPendingReplies').where('postId', '==', id));
+  return { ok: true };
+});
+
+export const approvePendingForumReply = onCall(callableOptions, async (request) => {
+  requireAdmin(request);
+  const replyId = requireId(request.data?.replyId, 'reply id');
+  const pendingRef = db.collection('forumPendingReplies').doc(replyId);
+  await db.runTransaction(async (tx) => {
+    const pendingSnap = await tx.get(pendingRef);
+    if (!pendingSnap.exists) throw new HttpsError('not-found', 'Pending reply not found.');
+    const pending = pendingSnap.data() ?? {};
+    const postId = requireId(pending.postId, 'post id');
+    const postRef = db.collection('forumPosts').doc(postId);
+    const postSnap = await tx.get(postRef);
+    if (!postSnap.exists) {
+      tx.delete(pendingRef);
+      return;
+    }
+    const replies = Array.isArray(postSnap.data()?.replies) ? postSnap.data()?.replies : [];
+    if (replies.length >= 500) throw new HttpsError('resource-exhausted', 'This thread has reached its reply limit.');
+    const reply = pending.reply;
+    if (!reply || typeof reply !== 'object' || reply.id !== replyId) {
+      throw new HttpsError('failed-precondition', 'Pending reply data is invalid.');
+    }
+    tx.update(postRef, { replies: [...replies, { ...reply, status: 'approved' }] });
+    tx.delete(pendingRef);
+  });
+  return { ok: true };
+});
+
+export const deletePendingForumReply = onCall(callableOptions, async (request) => {
+  requireAdmin(request);
+  await db.collection('forumPendingReplies').doc(requireId(request.data?.replyId, 'reply id')).delete();
   return { ok: true };
 });
 
@@ -232,7 +268,9 @@ export const toggleUserModeration = onCall(callableOptions, async (request) => {
   const userRef = db.collection('users').doc(uid);
   const snap = await userRef.get();
   if (!snap.exists) throw new HttpsError('not-found', 'User not found.');
-  const moderated = snap.data()?.moderated !== true;
+  const moderated = typeof request.data?.moderated === 'boolean'
+    ? request.data.moderated
+    : snap.data()?.moderated !== true;
   await userRef.update({ moderated });
   return { moderated };
 });
@@ -271,18 +309,32 @@ export const adminAnonymizeForumPosts = onCall(callableOptions, async (request) 
   const uid = requireId(request.data?.uid, 'user id');
   const changedPosts = await anonymizeForumPosts(uid);
   const changedReports = await anonymizeForumReportsForTarget(uid);
-  return { changed: changedPosts + changedReports };
+  const changedPendingReplies = await anonymizePendingForumReplies(uid);
+  return { changed: changedPosts + changedReports + changedPendingReplies };
 });
 
 export const adminDeleteUserData = onCall(callableOptions, async (request) => {
-  requireAdmin(request);
+  const { uid: adminUid } = requireAdmin(request);
   const uid = requireId(request.data?.uid, 'user id');
+  if (uid === adminUid) throw new HttpsError('failed-precondition', 'You cannot delete your own admin account here.');
   const userSnap = await db.collection('users').doc(uid).get();
   const email = sanitizeEmail(request.data?.email) || sanitizeEmail(userSnap.data()?.email);
   const userName = sanitizeUserName(userSnap.data()?.userName || '');
   const failures: string[] = [];
 
-  try { await anonymizeForumPosts(uid); await anonymizeForumReportsForTarget(uid); } catch { failures.push('forum posts'); }
+  // Fail closed before any long-running cleanup begins. Existing ID tokens
+  // can remain usable briefly after Auth deletion, so content callables also
+  // reject this profile state immediately.
+  if (userSnap.exists) {
+    try { await userSnap.ref.update({ accountStatus: 'deleting', moderated: true }); }
+    catch { failures.push('account lock'); }
+  }
+  try { await adminAuth.deleteUser(uid); }
+  catch (err: any) {
+    if (err?.code !== 'auth/user-not-found') failures.push('login account');
+  }
+
+  try { await anonymizeForumPosts(uid); await anonymizeForumReportsForTarget(uid); await anonymizePendingForumReplies(uid); } catch { failures.push('forum posts'); }
   try { await deleteForumReportsForReporter(uid); } catch { failures.push('forum reports'); }
   try { await deleteByQuery(db.collection('rsvps').where('userId', '==', uid)); } catch { failures.push('RSVPs'); }
   try { await deleteUserDocuments(uid); } catch { failures.push('documents'); }

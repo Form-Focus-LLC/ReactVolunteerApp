@@ -7,3 +7,5 @@ export * from './eventMedia';
 export * from './eventComments';
 export * from './polls';
 export * from './csvSafe';
+export * from './network';
+export * from './telemetry';

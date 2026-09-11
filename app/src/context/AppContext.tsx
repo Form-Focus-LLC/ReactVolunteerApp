@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { deleteObject, ref, uploadBytes } from 'firebase/storage';
 import { auth, storage } from '../firebase';
 import {
   LIMITS,
@@ -34,10 +34,11 @@ import {
   createAccountFn, submitVolunteerSignupFn, subscribeMailingListFn, submitProfileMessageFn,
   submitRsvpFn, cancelRsvpFn, submitForumPostFn, submitReplyFn, castVoteFn, flagContentFn,
   callableErrorMessage,
-  createDocumentRecordFn, createAdminDocumentRecordFn, setDocumentStatusFn,
+  createDocumentUploadTicketFn, createDocumentRecordFn, createAdminDocumentRecordFn, setDocumentStatusFn,
   toggleDocumentPublishedFn, deleteDocumentRecordFn, deleteOwnDocumentFn, deleteVolunteerFn, updateVolunteerFn,
   removeMailingListEntryFn, saveEventFn, deleteEventFn, approveForumPostFn,
   deleteForumPostFn, deleteForumReplyFn, unflagForumReplyFn, importOverlayFn,
+  approvePendingForumReplyFn, deletePendingForumReplyFn,
   deleteOverlayFn, toggleOverlayPublishedFn, approveOverlayUploadFn, rejectOverlayUploadFn,
   deleteOverlayUploadFn, toggleUserModerationFn, saveAdminUserProfileFn,
   adminAnonymizeForumPostsFn, adminDeleteUserDataFn, replyToProfileMessageFn,
@@ -58,7 +59,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { rsvps, myMessages } = useUserData(currentUser);
   const {
     allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList,
-    profileMessages, forumReports, overlayUploads,
+    profileMessages, forumReports, pendingForumReplies = [], overlayUploads,
     // Older mocks/tests may not provide every collection; default defensively.
     eventCommentReports = [],
   } = useAdminData(isAdmin) as Record<string, any>;
@@ -344,8 +345,11 @@ const handleReply = async (postId) => {
   const { blocked, reason } = detectMalicious(cleanText);
   if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
   try {
-    await runBackendTask('Posting reply...', () => submitReplyFn({ postId, text: replyText }));
+    const result = await runBackendTask('Posting reply...', () => submitReplyFn({ postId, text: replyText }));
     setReplyText('');
+    if ((result.data as any)?.status === 'pending') {
+      setPostError('Your reply is awaiting administrator approval.');
+    }
   } catch (err) {
     setPostError(callableErrorMessage(err, 'Could not post reply. Please try again.'));
     logError(err, 'handleReply', { postId });
@@ -434,7 +438,7 @@ const submitReport = async (e) => {
   const adminBadges = {
     dashboard: 0,
     documents: pendingDocsCount,
-    forum: flaggedPostsCount + flaggedRepliesCount,
+    forum: flaggedPostsCount + flaggedRepliesCount + pendingForumReplies.length,
     overlays: pendingUploadsCount,
     events: openCommentReportsCount,
   };
@@ -500,49 +504,48 @@ const submitReport = async (e) => {
     setUploadError('');
     setUploadLoading(true);
 
+    const uploadedPaths: string[] = [];
+    let finalizeStarted = false;
     try {
-      const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);
-      const stamp = Date.now();
-      const filePath = `documents/${currentUser.id}/${stamp}_${safeName}`;
-      const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
-
       await runBackendTask('Uploading document...', async () => {
-        const fileRef = ref(storage, filePath);
+        const thumbBlob = await generateThumbnail(file);
+        const ticketResponse = await createDocumentUploadTicketFn({
+          name: file.name,
+          contentType: file.type,
+          sizeBytes: file.size,
+          wantsThumbnail: !!thumbBlob,
+        });
+        const ticket = ticketResponse.data as { ticketId: string; storagePath: string; thumbnailPath: string };
+        const fileRef = ref(storage, ticket.storagePath);
         await uploadBytes(fileRef, file, {
           contentType: file.type,
-          customMetadata: { published: 'false' },
+          customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'document' },
         });
-        const storageUrl = await getDownloadURL(fileRef);
+        uploadedPaths.push(ticket.storagePath);
 
-        let thumbnailUrl = '';
-        let thumbnailPath = '';
-        const thumbBlob = await generateThumbnail(file);
-        if (thumbBlob) {
-          const thumbRef = ref(storage, thumbPath);
+        if (thumbBlob && ticket.thumbnailPath) {
+          const thumbRef = ref(storage, ticket.thumbnailPath);
           await uploadBytes(thumbRef, thumbBlob, {
             contentType: 'image/jpeg',
-            customMetadata: { published: 'false' },
+            customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'thumbnail' },
           });
-          thumbnailUrl = await getDownloadURL(thumbRef);
-          thumbnailPath = thumbPath;
+          uploadedPaths.push(ticket.thumbnailPath);
         }
 
+        finalizeStarted = true;
         await createDocumentRecordFn({
+          ticketId: ticket.ticketId,
           title: cleanTitle,
           notes: cleanNotes,
-          name: safeName,
-          contentType: file.type,
-          size: `${(file.size / 1024).toFixed(0)} KB`,
           visibility: uploadForm.visibility === 'public' ? 'public' : 'private',
-          storageUrl,
-          storagePath: filePath,
-          thumbnailUrl,
-          thumbnailPath,
         });
       });
       setUploadForm({ title: '', notes: '', visibility: 'private', file: null });
     } catch (err) {
-      setUploadError('Upload failed. Please try again.');
+      if (!finalizeStarted) {
+        await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));
+      }
+      setUploadError(callableErrorMessage(err, 'Upload failed. Please try again.'));
       logError(err, 'handleDocumentUpload', { fileName: file.name, size: file.size });
     } finally {
       setUploadLoading(false);
@@ -570,50 +573,48 @@ const submitReport = async (e) => {
     setAdminUploadError('');
     setAdminUploadLoading(true);
 
+    const uploadedPaths: string[] = [];
+    let finalizeStarted = false;
     try {
-      const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 100);
-      const stamp = Date.now();
-      const filePath = `documents/${currentUser.id}/${stamp}_${safeName}`;
-      const thumbPath = `documents/${currentUser.id}/${stamp}_thumb.jpg`;
-      const publishedMetadata = { published: adminUploadForm.publish ? 'true' : 'false' };
-
       await runBackendTask('Uploading admin document...', async () => {
-        const fileRef = ref(storage, filePath);
+        const thumbBlob = await generateThumbnail(file);
+        const ticketResponse = await createDocumentUploadTicketFn({
+          name: file.name,
+          contentType: file.type,
+          sizeBytes: file.size,
+          wantsThumbnail: !!thumbBlob,
+        });
+        const ticket = ticketResponse.data as { ticketId: string; storagePath: string; thumbnailPath: string };
+        const fileRef = ref(storage, ticket.storagePath);
         await uploadBytes(fileRef, file, {
           contentType: file.type,
-          customMetadata: publishedMetadata,
+          customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'document' },
         });
-        const storageUrl = await getDownloadURL(fileRef);
+        uploadedPaths.push(ticket.storagePath);
 
-        let thumbnailUrl = '';
-        let thumbnailPath = '';
-        const thumbBlob = await generateThumbnail(file);
-        if (thumbBlob) {
-          const thumbRef = ref(storage, thumbPath);
+        if (thumbBlob && ticket.thumbnailPath) {
+          const thumbRef = ref(storage, ticket.thumbnailPath);
           await uploadBytes(thumbRef, thumbBlob, {
             contentType: 'image/jpeg',
-            customMetadata: publishedMetadata,
+            customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'thumbnail' },
           });
-          thumbnailUrl = await getDownloadURL(thumbRef);
-          thumbnailPath = thumbPath;
+          uploadedPaths.push(ticket.thumbnailPath);
         }
 
+        finalizeStarted = true;
         await createAdminDocumentRecordFn({
+          ticketId: ticket.ticketId,
           title: cleanTitle,
           notes: cleanNotes,
-          name: safeName,
-          contentType: file.type,
-          size: `${(file.size / 1024).toFixed(0)} KB`,
-          storageUrl,
-          storagePath: filePath,
-          thumbnailUrl,
-          thumbnailPath,
           publish: !!adminUploadForm.publish,
         });
       });
       setAdminUploadForm({ title: '', notes: '', publish: true, file: null });
     } catch (err) {
-      setAdminUploadError('Upload failed. Please try again.');
+      if (!finalizeStarted) {
+        await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));
+      }
+      setAdminUploadError(callableErrorMessage(err, 'Upload failed. Please try again.'));
       logError(err, 'handleAdminUpload', { fileName: file.name });
     } finally {
       setAdminUploadLoading(false);
@@ -722,6 +723,22 @@ const submitReport = async (e) => {
       await runBackendTask('Deleting forum reply...', () => deleteForumReplyFn({ postId, replyId }));
     } catch (err) {
       logError(err, 'deleteReply', { postId, replyId });
+    }
+  };
+
+  const approvePendingReply = async (replyId) => {
+    try {
+      await runBackendTask('Approving forum reply...', () => approvePendingForumReplyFn({ replyId }));
+    } catch (err) {
+      logError(err, 'approvePendingReply', { replyId });
+    }
+  };
+
+  const deletePendingReply = async (replyId) => {
+    try {
+      await runBackendTask('Deleting pending reply...', () => deletePendingForumReplyFn({ replyId }));
+    } catch (err) {
+      logError(err, 'deletePendingReply', { replyId });
     }
   };
 
@@ -899,7 +916,7 @@ const submitReport = async (e) => {
 
   const toggleUserModeration = async (uid, current) => {
     try {
-      await runBackendTask(current ? 'Lifting user restriction...' : 'Requiring user approval...', () => toggleUserModerationFn({ uid }));
+      await runBackendTask(current ? 'Lifting user restriction...' : 'Requiring user approval...', () => toggleUserModerationFn({ uid, moderated: !current }));
     } catch (err) {
       logError(err, 'toggleUserModeration', { uid });
     }
@@ -1188,7 +1205,10 @@ const submitReport = async (e) => {
     approvePost,
     deletePost,
     deleteReply,
+    approvePendingReply,
+    deletePendingReply,
     unflagReply,
+    pendingForumReplies,
     togglePublishDoc,
     deleteDocRecord,
     handleImportOverlay,

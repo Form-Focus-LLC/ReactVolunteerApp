@@ -1,4 +1,5 @@
 import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
+import { trustedClientIp } from '../shared';
 
 export function requireAuth(request: CallableRequest) {
   if (!request.auth) {
@@ -17,9 +18,7 @@ export function requireAdmin(request: CallableRequest) {
 
 export function clientIp(request: CallableRequest): string {
   const fwd = request.rawRequest.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd) return fwd.split(',')[0].trim();
-  if (Array.isArray(fwd) && fwd.length) return fwd[0];
-  return request.rawRequest.ip || 'unknown';
+  return trustedClientIp(fwd, request.rawRequest.ip);
 }
 
 // App Check is enforced by `callableOptions` in deployed environments; the

@@ -16,6 +16,10 @@
       "jsdom": "^29.1.1",
       "vitest": "^4.1.8"
     },
+  "overrides": {
+    "qs": "6.16.0",
+    "gaxios": "7.3.1"
+  },
   "scripts": {
     "verify:config": "node scripts/verify-emulator-config.mjs",
     "lint": "npm run lint --workspace app && npm run lint --workspace functions",

@@ -21,6 +21,38 @@ service firebase.storage {
         && resource.size <= 10 * 1024 * 1024
         && resource.contentType.matches('application/pdf|image/jpeg|image/png');
     }
+    function hasDocumentTicketMetadata() {
+      return request.resource.metadata.keys().hasAll(['published', 'ticketId', 'role'])
+        && request.resource.metadata.keys().hasOnly(['published', 'ticketId', 'role'])
+        && request.resource.metadata.published == 'false'
+        && request.resource.metadata.ticketId is string
+        && request.resource.metadata.ticketId.matches('[a-z0-9]{24}')
+        && request.resource.metadata.role in ['document', 'thumbnail'];
+    }
+    function documentUploadTicketMatches(userId, fileName, ticketId) {
+      let ticket = firestore.get(/databases/(default)/documents/documentUploadTickets/$(ticketId));
+      return ticket.data.userId == userId
+        && ticket.data.status == 'issued'
+        && ticket.data.expiresAt > request.time
+        && (
+          (request.resource.metadata.role == 'document'
+            && fileName == ticket.data.fileName
+            && request.resource.contentType == ticket.data.contentType
+            && request.resource.size == ticket.data.sizeBytes
+            && isAllowedDocumentType()
+            && isAllowedDocumentSize())
+          ||
+          (request.resource.metadata.role == 'thumbnail'
+            && ticket.data.wantsThumbnail == true
+            && fileName == ticket.data.thumbnailFileName
+            && request.resource.contentType == 'image/jpeg'
+            && request.resource.size <= 1024 * 1024)
+        );
+    }
+    function hasValidDocumentUploadTicket(userId, fileName) {
+      return hasDocumentTicketMetadata()
+        && documentUploadTicketMatches(userId, fileName, request.resource.metadata.ticketId);
+    }
     function isAllowedProfileImageType() {
       return request.resource.contentType.matches('image/jpeg|image/png');
     }
@@ -49,13 +81,11 @@ service firebase.storage {
                   || isOwner(userId)
                   || isAdmin();
 
+      // A callable reserves the exact file name, owner, type, size, and expiry
+      // in Firestore. This makes per-account quotas enforceable and prevents
+      // clients from manufacturing unlimited object paths.
       allow create: if isOwner(userId)
-                    && isAllowedDocumentSize()
-                    && isAllowedDocumentType()
-                    && (
-                      (isAdmin() && request.resource.metadata.published in ['true', 'false'])
-                      || (!isAdmin() && request.resource.metadata.published == 'false')
-                    );
+                    && hasValidDocumentUploadTicket(userId, fileName);
 
       allow update: if isAdmin()
                     && isAllowedDocumentSize()

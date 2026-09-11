@@ -50,6 +50,20 @@ export async function anonymizeForumReportsForTarget(uid: string): Promise<numbe
   return snap.size;
 }
 
+export async function anonymizePendingForumReplies(uid: string): Promise<number> {
+  const snap = await db.collection('forumPendingReplies').where('authorId', '==', uid).get();
+  if (snap.empty) return 0;
+  const batch = db.batch();
+  snap.forEach((d) => batch.update(d.ref, {
+    authorId: DELETED_AUTHOR_ID,
+    'reply.author': DELETED_AUTHOR,
+    'reply.authorId': DELETED_AUTHOR_ID,
+    'reply.authorUserName': DELETED_USER_NAME,
+  }));
+  await batch.commit();
+  return snap.size;
+}
+
 export async function deleteForumReportsForReporter(uid: string): Promise<void> {
   await deleteByQuery(db.collection('forumReports').where('reporterId', '==', uid));
 }
@@ -63,12 +77,22 @@ export async function deleteByQuery(q: Query): Promise<void> {
 }
 
 export async function deleteUserDocuments(uid: string): Promise<void> {
-  const snap = await db.collection('documents').where('userId', '==', uid).get();
+  const [snap, tickets] = await Promise.all([
+    db.collection('documents').where('userId', '==', uid).get(),
+    db.collection('documentUploadTickets').where('userId', '==', uid).get(),
+  ]);
   const bucket = adminStorage.bucket();
-  for (const d of snap.docs) {
-    const data = d.data();
-    if (data.storagePath) await bucket.file(data.storagePath).delete().catch(() => {});
-    if (data.thumbnailPath) await bucket.file(data.thumbnailPath).delete().catch(() => {});
-    await d.ref.delete();
+  const paths = new Set<string>();
+  for (const doc of [...snap.docs, ...tickets.docs]) {
+    const data = doc.data();
+    if (typeof data.storagePath === 'string' && data.storagePath) paths.add(data.storagePath);
+    if (typeof data.thumbnailPath === 'string' && data.thumbnailPath) paths.add(data.thumbnailPath);
   }
+  for (const path of paths) {
+    try { await bucket.file(path).delete(); }
+    catch (err: any) { if (err?.code !== 404) throw err; }
+  }
+  for (const doc of snap.docs) await doc.ref.delete();
+  for (const ticket of tickets.docs) await ticket.ref.delete();
+  await db.collection('documentUploadQuotas').doc(uid).delete();
 }

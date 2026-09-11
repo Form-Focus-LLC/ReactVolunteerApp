@@ -5,6 +5,7 @@ export { submitForumPost, submitReply, castVote, flagContent } from './callables
 export { logClientError } from './callables/clientError';
 export {
   listPublicDocuments,
+  createDocumentUploadTicket,
   createDocumentRecord,
   createAdminDocumentRecord,
   setDocumentStatus,
@@ -40,6 +41,7 @@ export {
 } from './callables/polls';
 export { exportMailingListCsv } from './callables/mailingList';
 export { cleanupEventImages } from './triggers/eventMediaCleanup';
+export { cleanupDocumentUploadOrphans } from './triggers/documentUploadCleanup';
 export {
   deleteVolunteer,
   updateVolunteer,
@@ -49,6 +51,8 @@ export {
   approveForumPost,
   deleteForumPost,
   deleteForumReply,
+  approvePendingForumReply,
+  deletePendingForumReply,
   unflagForumReply,
   importOverlay,
   deleteOverlay,

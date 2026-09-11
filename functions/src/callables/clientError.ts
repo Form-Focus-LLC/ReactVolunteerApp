@@ -4,16 +4,12 @@ import { callableOptions } from '../lib/options';
 import { clientIp } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
-import { sanitizeText } from '../shared';
-
-function boundedJson(value: unknown): unknown {
-  try {
-    const json = JSON.stringify(value ?? {});
-    return JSON.parse(json.slice(0, 4000));
-  } catch {
-    return {};
-  }
-}
+import {
+  sanitizeTelemetryExtras,
+  sanitizeTelemetryText,
+  sanitizeTelemetryUrl,
+  sanitizeText,
+} from '../shared';
 
 export const logClientError = onCall(callableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
@@ -22,12 +18,12 @@ export const logClientError = onCall(callableOptions, async (request) => {
 
   await db.collection('errorLogs').add({
     context: sanitizeText(request.data?.context).slice(0, 100) || 'unknown',
-    message: String(request.data?.message || 'Unknown error').slice(0, 1000),
-    stack: String(request.data?.stack || '').slice(0, 4000),
-    url: String(request.data?.url || '').slice(0, 1000),
+    message: sanitizeTelemetryText(request.data?.message || 'Unknown error', 1000),
+    stack: sanitizeTelemetryText(request.data?.stack, 4000),
+    url: sanitizeTelemetryUrl(request.data?.url),
     userAgent: String(request.data?.userAgent || '').slice(0, 500),
     uid,
-    extra: boundedJson(request.data?.extra),
+    extra: sanitizeTelemetryExtras(request.data?.extra),
     createdAt: FieldValue.serverTimestamp(),
   });
   return { ok: true };

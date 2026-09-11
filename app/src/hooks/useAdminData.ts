@@ -12,6 +12,7 @@ export function useAdminData(isAdmin) {
   const [mailingList, setMailingList] = useState([]);
   const [profileMessages, setProfileMessages] = useState([]);
   const [forumReports, setForumReports] = useState([]);
+  const [pendingForumReplies, setPendingForumReplies] = useState([]);
   const [overlayUploads, setOverlayUploads] = useState([]);
   const [eventCommentReports, setEventCommentReports] = useState([]);
 
@@ -21,6 +22,7 @@ export function useAdminData(isAdmin) {
       setVolunteers([]); setAllUserDocs([]); setMailingList([]);
       setProfileMessages([]);
       setForumReports([]);
+      setPendingForumReplies([]);
       setOverlayUploads([]);
       setEventCommentReports([]);
       return;
@@ -44,6 +46,9 @@ export function useAdminData(isAdmin) {
       onSnapshot(query(collection(db, 'forumReports'), orderBy('createdAt', 'desc')),
         s => setForumReports(s.docs.map(d => ({ id: d.id, ...d.data() }))),
         e => logError(e, 'forumReports-listener')),
+      onSnapshot(query(collection(db, 'forumPendingReplies'), orderBy('createdAt', 'desc')),
+        s => setPendingForumReplies(s.docs.map(d => ({ id: d.id, ...d.data() }))),
+        e => logError(e, 'forumPendingReplies-listener')),
       onSnapshot(query(collection(db, 'overlayUploads'), orderBy('uploadedAt', 'desc')),
         s => setOverlayUploads(s.docs.map(d => ({ id: d.id, ...d.data() }))),
         e => logError(e, 'overlayUploads-listener')),
@@ -56,7 +61,7 @@ export function useAdminData(isAdmin) {
 
   return {
     allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList,
-    profileMessages, forumReports, overlayUploads, eventCommentReports,
+    profileMessages, forumReports, pendingForumReplies, overlayUploads, eventCommentReports,
   };
 }
 

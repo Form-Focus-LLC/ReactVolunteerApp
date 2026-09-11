@@ -57,6 +57,8 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
     blob.arrayBuffer()
       .then((buffer) => {
         if (!active) return null;
+        // This component only renders the page display list to a canvas; it
+        // never instantiates PDF.js' annotation/scripting viewer layers.
         loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
         return loadingTask.promise;
       })

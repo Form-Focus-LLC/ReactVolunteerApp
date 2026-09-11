@@ -16,6 +16,13 @@ import {
   signInWithEmailAndPassword,
   signOut,
 } from 'firebase/auth';
+import {
+  connectStorageEmulator,
+  getStorage as getClientStorage,
+  ref as storageRef,
+  uploadBytes as uploadStorageBytes,
+  type FirebaseStorage,
+} from 'firebase/storage';
 
 const projectId = 'demo-watershed';
 const region = 'us-central1';
@@ -65,6 +72,7 @@ type TestUser = {
   email: string;
   password: string;
   token: string;
+  storage: FirebaseStorage;
 };
 
 let testEnv: any;
@@ -221,7 +229,51 @@ async function createSignedInUser(options: {
   }
 
   const token = await auth.currentUser!.getIdToken(true);
-  return { uid, email, password, token };
+  const storage = getClientStorage(auth.app);
+  connectStorageEmulator(storage, emulatorHost, storagePort);
+  return { uid, email, password, token, storage };
+}
+
+async function uploadDocumentForUser(
+  request: APIRequestContext,
+  user: TestUser,
+  options: {
+    title: string;
+    visibility?: 'public' | 'private';
+    notes?: string;
+    publish?: boolean;
+    admin?: boolean;
+  },
+): Promise<{ id: string; ticketId: string }> {
+  const bytes = new Uint8Array([37, 80, 68, 70]);
+  const ticket = await callFunction<{ ticketId: string; storagePath: string }>(
+    request,
+    'createDocumentUploadTicket',
+    { name: `${options.title}.pdf`, contentType: 'application/pdf', sizeBytes: bytes.length, wantsThumbnail: false },
+    user.token,
+  );
+  await uploadStorageBytes(storageRef(user.storage, ticket.storagePath), bytes, {
+    contentType: 'application/pdf',
+    customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'document' },
+  });
+  const result = await callFunction<{ id: string }>(
+    request,
+    options.admin ? 'createAdminDocumentRecord' : 'createDocumentRecord',
+    {
+      ticketId: ticket.ticketId,
+      title: options.title,
+      notes: options.notes || '',
+      visibility: options.visibility || 'private',
+      publish: options.publish === true,
+      // These forged legacy fields must be ignored by the server.
+      storageUrl: 'https://attacker.example/forged',
+      storagePath: 'documents/another-user/forged.pdf',
+      contentType: 'text/html',
+      size: '999 GB',
+    },
+    user.token,
+  );
+  return { id: result.id, ticketId: ticket.ticketId };
 }
 
 async function tokenFor(email: string, password: string): Promise<string> {
@@ -294,15 +346,22 @@ test('public signup, mailing list, and client-error callables write server-owned
 
   await callFunction(request, 'logClientError', {
     context: 'e2e-client-error<script>',
-    message: 'Something broke',
-    stack: 'stack line',
-    url: `${appOrigin}/`,
+    message: 'Something broke at https://example.test/file?token=secret',
+    stack: 'stack line access_token=secret',
+    url: `${appOrigin}/documents?token=secret#preview`,
     userAgent: 'Playwright',
-    extra: { flow: 'public' },
+    extra: { feature: 'crash', email: 'private@example.test', docId: 'secret-doc' },
   });
   const logs = await collectionData('errorLogs');
   expect(logs).toHaveLength(1);
-  expect(logs[0]).toMatchObject({ context: 'e2e-client-error', message: 'Something broke', uid: null });
+  expect(logs[0]).toMatchObject({
+    context: 'e2e-client-error',
+    message: 'Something broke at https://example.test/file',
+    stack: 'stack line access_token=[redacted]',
+    url: `${appOrigin}/documents`,
+    uid: null,
+    extra: { feature: 'crash' },
+  });
 });
 
 test('account callables create, update, sync, and remove owned user data', async ({ request }) => {
@@ -511,7 +570,73 @@ test('RSVP and forum callables enforce auth and mutate event/forum state', async
   });
 });
 
-test('document callables create user/admin records and enforce admin lifecycle actions', async ({ request }) => {
+test('moderation is opt-in and consistently holds posts, replies, and event comments for approval', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true, name: 'Moderation Admin', userName: 'moderation-admin' });
+  const user = await createSignedInUser({ name: 'Moderated User', userName: 'moderated-user' });
+  await setDoc('forumPosts/reply-target', {
+    author: 'Another User',
+    authorId: 'another-user',
+    title: 'Approved thread',
+    content: 'Discussion',
+    status: 'approved',
+    replies: [],
+  });
+  await setDoc('events/moderation-event', { title: 'Moderation Event' });
+
+  const ordinaryPost = await callFunction<{ id: string; status: string }>(request, 'submitForumPost', {
+    title: 'Before moderation', content: 'This should appear normally.',
+  }, user.token);
+  expect(ordinaryPost.status).toBe('approved');
+
+  await callFunction(request, 'toggleUserModeration', { uid: user.uid, moderated: true }, admin.token);
+  const heldPost = await callFunction<{ id: string; status: string }>(request, 'submitForumPost', {
+    title: 'Held post', content: 'Please review this post.',
+  }, user.token);
+  expect(heldPost.status).toBe('pending');
+
+  const heldReply = await callFunction<{ reply: { id: string }; status: string }>(request, 'submitReply', {
+    postId: 'reply-target', text: 'Please review this reply.',
+  }, user.token);
+  expect(heldReply.status).toBe('pending');
+  expect((await getDocData('forumPosts/reply-target'))?.replies).toEqual([]);
+  expect(await getDocData(`forumPendingReplies/${heldReply.reply.id}`)).toMatchObject({
+    postId: 'reply-target', authorId: user.uid, status: 'pending',
+  });
+
+  const heldComment = await callFunction<{ status: string }>(request, 'submitEventComment', {
+    eventId: 'moderation-event', body: 'Please review this comment.',
+  }, user.token);
+  expect(heldComment.status).toBe('pending');
+
+  await callFunction(request, 'approvePendingForumReply', { replyId: heldReply.reply.id }, admin.token);
+  expect((await getDocData('forumPosts/reply-target'))?.replies).toEqual([
+    expect.objectContaining({ id: heldReply.reply.id, text: 'Please review this reply.', status: 'approved' }),
+  ]);
+  await expectDocExists(`forumPendingReplies/${heldReply.reply.id}`, false);
+
+  await callFunction(request, 'toggleUserModeration', { uid: user.uid, moderated: false }, admin.token);
+  expect(await getDocData(`users/${user.uid}`)).toMatchObject({ moderated: false });
+});
+
+test('content callables fail closed when an authenticated account profile is missing', async ({ request }) => {
+  const user = await createSignedInUser({ name: 'Orphan Auth', userName: 'orphan-auth' });
+  await setDoc('forumPosts/orphan-target', { title: 'Target', content: 'Body', status: 'approved', replies: [] });
+  await setDoc('events/orphan-event', { title: 'Orphan Event' });
+  await withAdminDb(async firestore => firestore.doc(`users/${user.uid}`).delete());
+
+  await expectCallableError(request, 'submitForumPost', {
+    title: 'Should fail', content: 'No active profile.',
+  }, user.token, /profile is unavailable/i);
+  await expectCallableError(request, 'submitReply', {
+    postId: 'orphan-target', text: 'Should fail.',
+  }, user.token, /profile is unavailable/i);
+  await expectCallableError(request, 'submitEventComment', {
+    eventId: 'orphan-event', body: 'Should fail.',
+  }, user.token, /profile is unavailable/i);
+  expect(await collectionData('forumPendingReplies')).toEqual([]);
+});
+
+test('document tickets verify stored metadata, derive records, and enforce admin lifecycle actions', async ({ request }) => {
   const user = await createSignedInUser({ name: 'Doc User', userName: 'doc-user' });
   const admin = await createSignedInUser({ admin: true, name: 'Doc Admin', userName: 'doc-admin' });
 
@@ -522,38 +647,38 @@ test('document callables create user/admin records and enforce admin lifecycle a
 
   await expectCallableError(request, 'createDocumentRecord', {
     title: 'Wrong path',
+    ticketId: 'not-a-ticket',
     storagePath: 'documents/not-owner/file.pdf',
-  }, user.token, /not owned/i);
+  }, user.token, /invalid upload ticket/i);
 
-  const userDoc = await callFunction<{ id: string }>(request, 'createDocumentRecord', {
+  const userDoc = await uploadDocumentForUser(request, user, {
     title: 'User Packet',
-    name: 'packet.pdf',
-    contentType: 'application/pdf',
-    size: '12 KB',
     notes: 'Needs review.',
     visibility: 'public',
-    storageUrl: 'http://127.0.0.1/file.pdf',
-    storagePath: `documents/${user.uid}/packet.pdf`,
-  }, user.token);
+  });
   await expectDocExists(`documents/${userDoc.id}`, true);
 
-  const adminDoc = await callFunction<{ id: string }>(request, 'createAdminDocumentRecord', {
+  const adminDoc = await uploadDocumentForUser(request, admin, {
     title: 'Admin Packet',
-    name: 'admin.pdf',
-    contentType: 'application/pdf',
-    size: '24 KB',
     notes: 'Published admin packet.',
+    admin: true,
     publish: true,
-    storageUrl: 'http://127.0.0.1/admin.pdf',
-    storagePath: `documents/${admin.uid}/admin.pdf`,
-  }, admin.token);
+  });
 
   await callFunction(request, 'setDocumentStatus', { id: userDoc.id, status: 'approved' }, admin.token);
   const published = await callFunction<{ published: boolean }>(request, 'toggleDocumentPublished', { id: userDoc.id }, admin.token);
   expect(published.published).toBe(true);
 
   const updatedUserDoc = await getDocData(`documents/${userDoc.id}`);
-  expect(updatedUserDoc).toMatchObject({ status: 'approved', published: true });
+  expect(updatedUserDoc).toMatchObject({
+    status: 'approved',
+    published: true,
+    contentType: 'application/pdf',
+    sizeBytes: 4,
+    storagePath: `documents/${user.uid}/${userDoc.ticketId}.pdf`,
+  });
+  expect(updatedUserDoc).not.toHaveProperty('storageUrl');
+  expect(updatedUserDoc).not.toHaveProperty('thumbnailUrl');
 
   const publicList = await callFunction<{ documents: Array<Record<string, any>> }>(
     request,
@@ -573,6 +698,28 @@ test('document callables create user/admin records and enforce admin lifecycle a
 
   await callFunction(request, 'deleteDocumentRecord', { id: adminDoc.id }, admin.token);
   await expectDocExists(`documents/${adminDoc.id}`, false);
+});
+
+test('document upload tickets cap concurrent uploads and reject forged Storage metadata', async ({ request }) => {
+  const user = await createSignedInUser({ name: 'Quota User', userName: 'quota-user' });
+  const issued: Array<{ ticketId: string; storagePath: string }> = [];
+  for (let i = 0; i < 3; i += 1) {
+    issued.push(await callFunction(request, 'createDocumentUploadTicket', {
+      name: `packet-${i}.pdf`, contentType: 'application/pdf', sizeBytes: 4, wantsThumbnail: false,
+    }, user.token));
+  }
+  await expectCallableError(request, 'createDocumentUploadTicket', {
+    name: 'packet-4.pdf', contentType: 'application/pdf', sizeBytes: 4, wantsThumbnail: false,
+  }, user.token, /already in progress/i);
+
+  await expect(uploadStorageBytes(storageRef(user.storage, issued[0].storagePath), new Uint8Array([1, 2, 3, 4, 5]), {
+    contentType: 'application/pdf',
+    customMetadata: { published: 'false', ticketId: issued[0].ticketId, role: 'document' },
+  })).rejects.toThrow();
+  await expect(uploadStorageBytes(storageRef(user.storage, issued[1].storagePath), new Uint8Array([37, 80, 68, 70]), {
+    contentType: 'application/pdf',
+    customMetadata: { published: 'false', ticketId: issued[1].ticketId, role: 'document', extra: 'not allowed' },
+  })).rejects.toThrow();
 });
 
 test('admin CRUD, content, and user-management callables are admin-only and update records', async ({ request }) => {
@@ -664,6 +811,7 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
   await setDoc('documents/managed-doc', { userId: user.uid });
   await setDoc('mailingList/managed-mail', { email: user.email });
   await callFunction(request, 'adminDeleteUserData', { uid: user.uid, email: user.email }, admin.token);
+  await expect(tokenFor(user.email, user.password)).rejects.toThrow();
   await expectDocExists(`users/${user.uid}`, false);
   await expectDocExists('userNames/managed-user', false);
   await expectDocExists('rsvps/managed-rsvp', false);
@@ -743,15 +891,10 @@ test('document moderation keeps rejected documents unpublished and blocks invali
   const user = await createSignedInUser({ name: 'Mod User', userName: 'mod-user' });
   const admin = await createSignedInUser({ admin: true, name: 'Mod Admin', userName: 'mod-admin' });
 
-  const doc = await callFunction<{ id: string }>(request, 'createDocumentRecord', {
+  const doc = await uploadDocumentForUser(request, user, {
     title: 'Field Report',
-    name: 'report.pdf',
-    contentType: 'application/pdf',
-    size: '10 KB',
     visibility: 'public',
-    storageUrl: 'http://127.0.0.1/report.pdf',
-    storagePath: `documents/${user.uid}/report.pdf`,
-  }, user.token);
+  });
 
   // A pending document cannot be published.
   await expectCallableError(request, 'toggleDocumentPublished', { id: doc.id }, admin.token, /approved/i);
@@ -770,15 +913,10 @@ test('document moderation keeps rejected documents unpublished and blocks invali
   await expectCallableError(request, 'toggleDocumentPublished', { id: doc.id }, admin.token, /approved/i);
 
   // An approved but private document cannot be published either.
-  const privateDoc = await callFunction<{ id: string }>(request, 'createDocumentRecord', {
+  const privateDoc = await uploadDocumentForUser(request, user, {
     title: 'Private Report',
-    name: 'private.pdf',
-    contentType: 'application/pdf',
-    size: '10 KB',
     visibility: 'private',
-    storageUrl: 'http://127.0.0.1/private.pdf',
-    storagePath: `documents/${user.uid}/private.pdf`,
-  }, user.token);
+  });
   await callFunction(request, 'setDocumentStatus', { id: privateDoc.id, status: 'approved' }, admin.token);
   await expectCallableError(request, 'toggleDocumentPublished', { id: privateDoc.id }, admin.token, /public/i);
 });
@@ -788,15 +926,10 @@ test('members can delete their own documents but not documents owned by others',
   const stranger = await createSignedInUser({ name: 'Stranger User', userName: 'stranger-user' });
   const admin = await createSignedInUser({ admin: true, name: 'Delete Admin', userName: 'delete-admin' });
 
-  const doc = await callFunction<{ id: string }>(request, 'createDocumentRecord', {
+  const doc = await uploadDocumentForUser(request, owner, {
     title: 'Owned Packet',
-    name: 'owned.pdf',
-    contentType: 'application/pdf',
-    size: '10 KB',
     visibility: 'public',
-    storageUrl: 'http://127.0.0.1/owned.pdf',
-    storagePath: `documents/${owner.uid}/owned.pdf`,
-  }, owner.token);
+  });
 
   // Deletion works even after approval/publishing, not just while pending.
   await callFunction(request, 'setDocumentStatus', { id: doc.id, status: 'approved' }, admin.token);
@@ -855,11 +988,12 @@ test('event comment callables preserve anonymity, ownership, reporting, and mode
     commentId,
     body: 'Someone else changed this.',
   }, reporter.token, /only edit your own/i);
+  await callFunction(request, 'toggleUserModeration', { uid: author.uid, moderated: true }, admin.token);
   const edited = await callFunction<{ comment: Record<string, any> }>(request, 'editEventComment', {
     commentId,
     body: 'Parking is by the east gate.',
   }, author.token);
-  expect(edited.comment).toMatchObject({ edited: true, anonymous: true });
+  expect(edited.comment).toMatchObject({ edited: true, anonymous: true, status: 'pending' });
 
   await callFunction(request, 'reportEventComment', {
     commentId,

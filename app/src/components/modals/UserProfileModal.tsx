@@ -147,9 +147,9 @@ export default function UserProfileModal() {
             <section className={`rounded-xl p-4 ${u.moderated ? 'bg-orange-50' : 'bg-emerald-50'}`}>
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <p className={`font-semibold ${u.moderated ? 'text-orange-800' : 'text-emerald-800'}`}>Forum Posting</p>
+                  <p className={`font-semibold ${u.moderated ? 'text-orange-800' : 'text-emerald-800'}`}>Content Moderation</p>
                   <p className={`text-sm ${u.moderated ? 'text-orange-700' : 'text-emerald-700'}`}>
-                    {u.moderated ? 'All posts require admin approval before appearing.' : 'Posts are auto-approved.'}
+                    {u.moderated ? 'New posts, replies, and event comments require admin approval.' : 'Moderation is off; content appears immediately.'}
                   </p>
                 </div>
                 <button

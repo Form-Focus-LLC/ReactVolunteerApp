@@ -54,6 +54,9 @@ export default function AdminForum() {
     getAllUserComments,
     deletePost,
     deleteReply,
+    pendingForumReplies,
+    approvePendingReply,
+    deletePendingReply,
     approvePost,
     unflagReply,
     openProfileForUser,
@@ -175,11 +178,11 @@ export default function AdminForum() {
 
   return (
     <div className="space-y-6">
-      {(flaggedPosts.length > 0 || flaggedReplies.length > 0) && (
+      {(flaggedPosts.length > 0 || flaggedReplies.length > 0 || pendingForumReplies.length > 0) && (
         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
           <div className="px-6 py-4 border-b bg-red-50 flex items-center gap-3">
             <Flag className="text-red-500" />
-            <h2 className="text-xl font-bold text-red-800">Needs Attention ({flaggedPosts.length + flaggedReplies.length})</h2>
+            <h2 className="text-xl font-bold text-red-800">Needs Attention ({flaggedPosts.length + flaggedReplies.length + pendingForumReplies.length})</h2>
           </div>
           <div className="p-4 space-y-3">
             {flaggedPosts.map(p => (
@@ -217,6 +220,24 @@ export default function AdminForum() {
                 </div>
               </div>
             ))}
+            {pendingForumReplies.map(pending => {
+              const r = pending.reply || {};
+              return (
+                <div key={pending.id} className="p-4 border border-amber-200 bg-amber-50/50 rounded-xl flex justify-between items-start">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="bg-amber-100 text-amber-700 px-2 py-0.5 rounded text-xs">Pending Reply</span>
+                      <span className="text-gray-500 text-sm">on &quot;{pending.postTitle || 'Forum post'}&quot;</span>
+                    </div>
+                    <p className="text-gray-600">&quot;{r.text}&quot; - <span className="font-medium">{authorLabel(r.author, r.authorUserName)}</span></p>
+                  </div>
+                  <div className="flex gap-2 ml-4 shrink-0">
+                    <button onClick={() => approvePendingReply(pending.id)} aria-label="Approve pending reply" className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>
+                    <button onClick={() => deletePendingReply(pending.id)} aria-label="Delete pending reply" className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

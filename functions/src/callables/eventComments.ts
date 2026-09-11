@@ -4,6 +4,7 @@ import { callableOptions } from '../lib/options';
 import { clientIp, requireAdmin, requireAuth } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
+import { requireActiveUserProfile } from '../lib/userProfile';
 import {
   COMMENT_REPORT_REASONS,
   LIMITS,
@@ -149,7 +150,7 @@ export const submitEventComment = onCall(callableOptions, async (request) => {
   const validation = validateCommentBody(request.data?.body);
   if (!validation.ok) throw new HttpsError('invalid-argument', validation.reason);
 
-  const userData = (await db.collection('users').doc(uid).get()).data() ?? {};
+  const userData = await requireActiveUserProfile(uid);
   const moderated = userData.moderated === true;
   const anonymous = request.data?.anonymous === true;
 
@@ -176,6 +177,7 @@ export const submitEventComment = onCall(callableOptions, async (request) => {
 export const editEventComment = onCall(callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `eventCommentEdit:${uid}`, max: 40, windowSeconds: 3600 });
+  const userData = await requireActiveUserProfile(uid);
 
   const commentId = requireCommentId(request.data?.commentId);
   const validation = validateCommentBody(request.data?.body);
@@ -193,6 +195,7 @@ export const editEventComment = onCall(callableOptions, async (request) => {
   await ref.update({
     body: validation.body,
     anonymous,
+    status: userData.moderated === true ? 'pending' : snap.data()?.status || 'approved',
     edited: true,
     editedAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
@@ -238,6 +241,7 @@ export const deleteEventComment = onCall(callableOptions, async (request) => {
 export const reportEventComment = onCall(callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `eventCommentReport:${uid}`, max: 20, windowSeconds: 3600 });
+  await requireActiveUserProfile(uid);
 
   const commentId = requireCommentId(request.data?.commentId);
   const reason = cleanCommentReportReason(request.data?.reason);

@@ -5,11 +5,22 @@ import {
 import { readFileSync } from 'fs';
 
 let env;
+const firestorePort = Number(process.env.FIRESTORE_EMULATOR_PORT || 8080);
+const storagePort = Number(process.env.FIREBASE_STORAGE_EMULATOR_PORT || 9199);
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-watershed',
-    storage: { rules: readFileSync(new URL('../../../firebase_rules/storage.rules', import.meta.url), 'utf8') },
+    firestore: {
+      host: '127.0.0.1',
+      port: firestorePort,
+      rules: readFileSync(new URL('../../../firebase_rules/firestore.rules', import.meta.url), 'utf8'),
+    },
+    storage: {
+      host: '127.0.0.1',
+      port: storagePort,
+      rules: readFileSync(new URL('../../../firebase_rules/storage.rules', import.meta.url), 'utf8'),
+    },
   });
 });
 
@@ -24,31 +35,96 @@ const pdf = new Uint8Array([37, 80, 68, 70]);
 const jpeg = new Uint8Array([255, 216, 255, 224]);
 const text = new Uint8Array([104, 101, 108, 108, 111]);
 
+async function seedDocumentTicket(options: {
+  ticketId: string;
+  userId?: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  wantsThumbnail?: boolean;
+  thumbnailFileName?: string;
+  expiresAt?: Date;
+}) {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`documentUploadTickets/${options.ticketId}`).set({
+      userId: options.userId || 'user1',
+      fileName: options.fileName,
+      contentType: options.contentType,
+      sizeBytes: options.sizeBytes,
+      wantsThumbnail: options.wantsThumbnail === true,
+      thumbnailFileName: options.thumbnailFileName || '',
+      status: 'issued',
+      expiresAt: options.expiresAt || new Date(Date.now() + 60_000),
+    });
+  });
+}
+
 describe('document storage rules', () => {
   it('allows users to upload their own unpublished documents', async () => {
-    const ref = userStorage().ref('documents/user1/permit.pdf');
+    const ticketId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    await seedDocumentTicket({ ticketId, fileName: `${ticketId}.pdf`, contentType: 'application/pdf', sizeBytes: pdf.length });
+    const ref = userStorage().ref(`documents/user1/${ticketId}.pdf`);
     await assertSucceeds(ref.put(pdf, {
       contentType: 'application/pdf',
-      customMetadata: { published: 'false' },
+      customMetadata: { published: 'false', ticketId, role: 'document' },
     }));
   });
 
-  it('rejects anonymous, cross-user, public, and unsupported document uploads', async () => {
-    await assertFails(anonStorage().ref('documents/user1/anon.pdf').put(pdf, {
+  it('rejects missing tickets, anonymous, cross-user, public, and unsupported document uploads', async () => {
+    const ticketId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+    await seedDocumentTicket({ ticketId, fileName: `${ticketId}.pdf`, contentType: 'application/pdf', sizeBytes: pdf.length });
+    await assertFails(userStorage().ref('documents/user1/no-ticket.pdf').put(pdf, {
       contentType: 'application/pdf',
       customMetadata: { published: 'false' },
     }));
-    await assertFails(userStorage().ref('documents/user2/wrong-user.pdf').put(pdf, {
+    await assertFails(anonStorage().ref(`documents/user1/${ticketId}.pdf`).put(pdf, {
       contentType: 'application/pdf',
-      customMetadata: { published: 'false' },
+      customMetadata: { published: 'false', ticketId, role: 'document' },
     }));
-    await assertFails(userStorage().ref('documents/user1/public.pdf').put(pdf, {
+    await assertFails(userStorage().ref(`documents/user2/${ticketId}.pdf`).put(pdf, {
       contentType: 'application/pdf',
-      customMetadata: { published: 'true' },
+      customMetadata: { published: 'false', ticketId, role: 'document' },
     }));
-    await assertFails(userStorage().ref('documents/user1/readme.txt').put(text, {
+    await assertFails(userStorage().ref(`documents/user1/${ticketId}.pdf`).put(pdf, {
+      contentType: 'application/pdf',
+      customMetadata: { published: 'true', ticketId, role: 'document' },
+    }));
+    await assertFails(userStorage().ref(`documents/user1/${ticketId}.pdf`).put(text, {
       contentType: 'text/plain',
-      customMetadata: { published: 'false' },
+      customMetadata: { published: 'false', ticketId, role: 'document' },
+    }));
+  });
+
+  it('binds uploads to the ticket size and expiration and separately caps thumbnails', async () => {
+    const ticketId = 'cccccccccccccccccccccccc';
+    await seedDocumentTicket({
+      ticketId,
+      fileName: `${ticketId}.pdf`,
+      contentType: 'application/pdf',
+      sizeBytes: pdf.length,
+      wantsThumbnail: true,
+      thumbnailFileName: `${ticketId}_thumb.jpg`,
+    });
+    const metadata = { published: 'false', ticketId, role: 'document' };
+    await assertFails(userStorage().ref(`documents/user1/${ticketId}.pdf`).put(new Uint8Array([...pdf, 0]), {
+      contentType: 'application/pdf', customMetadata: metadata,
+    }));
+    await assertSucceeds(userStorage().ref(`documents/user1/${ticketId}_thumb.jpg`).put(jpeg, {
+      contentType: 'image/jpeg',
+      customMetadata: { published: 'false', ticketId, role: 'thumbnail' },
+    }));
+
+    const expiredId = 'dddddddddddddddddddddddd';
+    await seedDocumentTicket({
+      ticketId: expiredId,
+      fileName: `${expiredId}.pdf`,
+      contentType: 'application/pdf',
+      sizeBytes: pdf.length,
+      expiresAt: new Date(Date.now() - 60_000),
+    });
+    await assertFails(userStorage().ref(`documents/user1/${expiredId}.pdf`).put(pdf, {
+      contentType: 'application/pdf',
+      customMetadata: { published: 'false', ticketId: expiredId, role: 'document' },
     }));
   });
 

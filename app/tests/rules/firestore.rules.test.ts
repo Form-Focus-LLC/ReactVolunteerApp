@@ -5,11 +5,16 @@ import {
 import { readFileSync } from 'fs';
 
 let env;
+const firestorePort = Number(process.env.FIRESTORE_EMULATOR_PORT || 8080);
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-watershed',
-    firestore: { rules: readFileSync(new URL('../../../firebase_rules/firestore.rules', import.meta.url), 'utf8') },
+    firestore: {
+      host: '127.0.0.1',
+      port: firestorePort,
+      rules: readFileSync(new URL('../../../firebase_rules/firestore.rules', import.meta.url), 'utf8'),
+    },
   });
 });
 
@@ -97,6 +102,15 @@ describe('callable-owned write surface', () => {
       published: false,
       status: 'pending',
     }));
+    await assertFails(user().doc('forumPendingReplies/reply1').set({
+      postId: 'p1', authorId: 'user1', status: 'pending', reply: { id: 'reply1', text: 'hidden' },
+    }));
+    await assertFails(user().doc('documentUploadTickets/ticket1').set({
+      userId: 'user1', status: 'issued', sizeBytes: 4,
+    }));
+    await assertFails(user().doc('documentUploadQuotas/user1').set({
+      storedCount: 0, activeTicketCount: 1,
+    }));
     await assertFails(user().doc('profileMessages/msg1').set({
       userId: 'user1',
       topic: 'account',
@@ -155,6 +169,11 @@ describe('read access', () => {
       await ctx.firestore().doc('forumReports/r1').set({ postId: 'p1', reporterId: 'user1', details: 'Spam' });
       await ctx.firestore().doc('errorLogs/e1').set({ message: 'Nope' });
       await ctx.firestore().doc('overlayUploads/u1').set({ name: 'Upload' });
+      await ctx.firestore().doc('forumPendingReplies/reply1').set({
+        postId: 'p1', authorId: 'user1', status: 'pending', createdAt: new Date(),
+      });
+      await ctx.firestore().doc('documentUploadTickets/ticket1').set({ userId: 'user1', status: 'issued' });
+      await ctx.firestore().doc('documentUploadQuotas/user1').set({ storedCount: 0, activeTicketCount: 1 });
     });
 
     await assertSucceeds(user().doc('users/user1').get());
@@ -175,6 +194,7 @@ describe('read access', () => {
     await assertSucceeds(admin().doc('forumReports/r1').get());
     await assertSucceeds(admin().doc('errorLogs/e1').get());
     await assertSucceeds(admin().doc('overlayUploads/u1').get());
+    await assertSucceeds(admin().doc('forumPendingReplies/reply1').get());
     await assertFails(user().doc('volunteers/v1').get());
     await assertFails(user().doc('mailingList/m1').get());
     // The sender can read their own contact thread; unrelated users cannot.
@@ -188,6 +208,10 @@ describe('read access', () => {
     await assertFails(admin().doc('userNames/jane-walker').get());
     await assertFails(user().doc('errorLogs/e1').get());
     await assertFails(user().doc('overlayUploads/u1').get());
+    await assertFails(user().doc('forumPendingReplies/reply1').get());
+    await assertFails(anon().doc('forumPendingReplies/reply1').get());
+    await assertFails(admin().doc('documentUploadTickets/ticket1').get());
+    await assertFails(user().doc('documentUploadQuotas/user1').get());
   });
 });
 

@@ -4,6 +4,7 @@ import { callableOptions } from '../lib/options';
 import { clientIp, requireAuth } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminAuth } from '../lib/firebaseAdmin';
+import { requireActiveUserProfile } from '../lib/userProfile';
 import {
   anonymizeForumPosts,
   anonymizeForumReportsForTarget,
@@ -96,6 +97,7 @@ export const createAccount = onCall(callableOptions, async (request) => {
 export const updateAccountProfile = onCall(callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `updateProfile:${uid}`, max: 20, windowSeconds: 3600 });
+  await requireActiveUserProfile(uid);
 
   const cleanName = enforceLimit(sanitizeText(request.data?.name), LIMITS.name);
   const cleanUserName = sanitizeUserName(request.data?.userName);
@@ -132,6 +134,7 @@ export const updateAccountProfile = onCall(callableOptions, async (request) => {
 
 export const syncUserEmail = onCall(callableOptions, async (request) => {
   const { uid, token } = requireAuth(request);
+  await requireActiveUserProfile(uid);
   const tokenEmail = sanitizeEmail(token.email);
   const requestedEmail = sanitizeEmail(request.data?.email);
   const email = tokenEmail || requestedEmail;

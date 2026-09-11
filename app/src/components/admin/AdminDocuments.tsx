@@ -27,7 +27,7 @@ export default function AdminDocuments() {
           <div className="p-4 space-y-3">{pending.map(d=>(
             <div key={d.id} className="flex items-center justify-between p-4 border border-orange-200 bg-orange-50/50 rounded-xl">
               <div className="flex items-center gap-4"><div><p className="font-medium text-gray-800">{d.userName}</p><p className="text-gray-500 text-sm">{d.userEmail}</p></div><div className="flex items-center gap-2"><span className="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">{d.type}</span><span className="text-gray-700">{d.name}</span></div></div>
-              <div className="flex gap-2">{d.storageUrl&&<a href={d.storageUrl} target="_blank" rel="noreferrer" className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18}/></a>}<button onClick={()=>approveDoc(d.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18}/></button><button onClick={()=>rejectDoc(d.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><XCircle size={18}/></button></div>
+              <div className="flex gap-2"><button type="button" onClick={()=>setViewingDoc(d)} aria-label="Preview pending document" className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18}/></button><button onClick={()=>approveDoc(d.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18}/></button><button onClick={()=>rejectDoc(d.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><XCircle size={18}/></button></div>
             </div>
           ))}</div>
         </div>
