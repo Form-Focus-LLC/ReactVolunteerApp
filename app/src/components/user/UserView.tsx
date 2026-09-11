@@ -105,6 +105,9 @@ export default function UserView() {
               <span aria-hidden="true">|</span>
               <AppLink to={pathForPage('cookies')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Cookie Policy</AppLink>
             </div>
+            <p className="mt-2">
+              Contact: <a className="hover:text-teal-600" href="mailto:tilleryvolunteeradmin@gmail.com">tilleryvolunteeradmin@gmail.com</a>
+            </p>
             <p className="mt-2">(c) {new Date().getFullYear()} WatershedCrew</p>
           </footer>
         </div>

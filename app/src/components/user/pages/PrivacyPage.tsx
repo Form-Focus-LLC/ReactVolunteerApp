@@ -54,7 +54,7 @@ export default function PrivacyPage() {
     <div className="bg-white rounded-2xl p-8 shadow-sm border border-gray-100 max-w-4xl mx-auto">
       <button onClick={() => setPage('home')} className="flex items-center gap-2 text-teal-600 hover:text-teal-700 mb-4"><ArrowLeft size={18} />Back</button>
       <h1 className="text-2xl font-bold text-gray-800 mb-2">Privacy Policy</h1>
-      <p className="text-sm text-gray-500 mb-6">Last updated July 10, 2026</p>
+      <p className="text-sm text-gray-500 mb-6">Last updated September 11, 2026</p>
       <div className="text-gray-600 space-y-6 text-sm leading-relaxed">
         <p>
           WatershedCrew is a volunteer coordination site. This policy explains the general types of information
@@ -84,6 +84,16 @@ export default function PrivacyPage() {
           <h2 className="text-lg font-semibold text-gray-800">Policy updates</h2>
           <p>
             We may update this policy as the site changes. The updated date above shows when this page was last revised.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-semibold text-gray-800">Contact</h2>
+          <p>
+            For privacy, account, or volunteer-site questions, email{' '}
+            <a className="text-teal-600 hover:text-teal-700" href="mailto:tilleryvolunteeradmin@gmail.com">
+              tilleryvolunteeradmin@gmail.com
+            </a>.
           </p>
         </section>
       </div>

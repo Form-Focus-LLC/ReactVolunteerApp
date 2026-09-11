@@ -1,4 +1,5 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { defineSecret } from 'firebase-functions/params';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
 import { callableOptions } from '../lib/options';
@@ -25,6 +26,20 @@ import {
 const POLLS = 'polls';
 const VOTES = 'pollVotes';
 const PARTICIPANT_PATTERN = /^[A-Za-z0-9_-]{16,100}$/;
+const pollVoteSalt = defineSecret('POLL_VOTE_SALT');
+const pollCallableOptions = { ...callableOptions, secrets: [pollVoteSalt] };
+
+function pollVoteSaltValue(): string {
+  if (process.env.FUNCTIONS_EMULATOR === 'true') {
+    return process.env.POLL_VOTE_SALT || 'watershedcrew-emulator-poll-salt';
+  }
+
+  const value = pollVoteSalt.value().trim();
+  if (value.length < 32) {
+    throw new HttpsError('failed-precondition', 'Poll voting is temporarily unavailable.');
+  }
+  return value;
+}
 
 function requirePollId(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 128) {
@@ -52,7 +67,7 @@ function voterKeyFor(pollId: string, uid: string | null, participantId: unknown)
   if (typeof participantId !== 'string' || !PARTICIPANT_PATTERN.test(participantId)) {
     throw new HttpsError('invalid-argument', 'Missing guest participant id.');
   }
-  const salt = process.env.POLL_VOTE_SALT || 'watershedcrew-poll-salt';
+  const salt = pollVoteSaltValue();
   const hash = createHash('sha256').update(`${salt}:${pollId}:${participantId}`).digest('hex').slice(0, 32);
   return { key: `g:${hash}`, type: 'guest' };
 }
@@ -313,7 +328,7 @@ export const listPollVotes = onCall(callableOptions, async (request) => {
 
 /* ----------------------------------------------------------------- public */
 
-export const listPolls = onCall(callableOptions, async (request) => {
+export const listPolls = onCall(pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
   const isAdmin = request.auth?.token.admin === true;
   await enforceRateLimit({ key: `pollList:${uid || clientIp(request)}`, max: 600, windowSeconds: 3600 });
@@ -335,7 +350,7 @@ export const listPolls = onCall(callableOptions, async (request) => {
   return { polls };
 });
 
-export const getPoll = onCall(callableOptions, async (request) => {
+export const getPoll = onCall(pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
   const isAdmin = request.auth?.token.admin === true;
   const pollId = requirePollId(request.data?.pollId ?? request.data?.id);
@@ -356,7 +371,7 @@ export const getPoll = onCall(callableOptions, async (request) => {
 
 // Totals never come from the client. This callable is the only read path for
 // tallies, and it re-checks the visibility rules on every call.
-export const getPollResults = onCall(callableOptions, async (request) => {
+export const getPollResults = onCall(pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
   const isAdmin = request.auth?.token.admin === true;
   const pollId = requirePollId(request.data?.pollId);
@@ -387,7 +402,7 @@ export const getPollResults = onCall(callableOptions, async (request) => {
 // Public-response roster for polls whose organizer explicitly disables vote
 // privacy. It returns only display-safe names and never exposes UIDs, voter
 // keys, email addresses, or guest identifiers.
-export const listPublicPollVotes = onCall(callableOptions, async (request) => {
+export const listPublicPollVotes = onCall(pollCallableOptions, async (request) => {
   requireAppCheck(request);
   const uid = request.auth?.uid ?? null;
   const isAdmin = request.auth?.token.admin === true;
@@ -449,7 +464,7 @@ export const listPublicPollVotes = onCall(callableOptions, async (request) => {
   };
 });
 
-export const castPollVote = onCall(callableOptions, async (request) => {
+export const castPollVote = onCall(pollCallableOptions, async (request) => {
   requireAppCheck(request);
   const uid = request.auth?.uid ?? null;
   const isAdmin = request.auth?.token.admin === true;
