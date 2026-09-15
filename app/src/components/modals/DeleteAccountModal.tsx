@@ -78,7 +78,7 @@ export default function DeleteAccountModal({ open, onClose }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="text-xs text-gray-500 mb-1 block">Current password</label>
-            <input type="password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)}
+            <input type="password" name="currentPassword" autoComplete="current-password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-red-400 outline-none"
               placeholder="••••••••" />
           </div>

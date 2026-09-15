@@ -19,22 +19,22 @@ export default function AuthModal() {
         <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">
           {authMode === 'signup' && (
             <>
-              <input type="text" placeholder="Full Name" required value={authForm.name}
+              <input type="text" name="fullName" autoComplete="name" placeholder="Full Name" required value={authForm.name}
                 onChange={e => setAuthForm({ ...authForm, name: e.target.value })}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-              <input type="text" placeholder="User Name" required maxLength={30} value={authForm.userName || ''}
+              <input type="text" name="userName" autoComplete="nickname" placeholder="User Name" required maxLength={30} value={authForm.userName || ''}
                 onChange={e => setAuthForm({ ...authForm, userName: e.target.value })}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </>
           )}
-          <input type="email" placeholder="Email" required value={authForm.email}
+          <input type="email" name="email" autoComplete="username" placeholder="Email" required value={authForm.email}
             onChange={e => setAuthForm({ ...authForm, email: e.target.value })}
             className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <input type="password" placeholder="Password" required minLength={6} value={authForm.password}
+          <input type="password" name="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Password" required minLength={6} value={authForm.password}
             onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
             className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           {authMode === 'signup' && (
-            <input type="password" placeholder="Confirm Password" required minLength={6} value={authForm.confirmPassword}
+            <input type="password" name="confirmPassword" autoComplete="new-password" placeholder="Confirm Password" required minLength={6} value={authForm.confirmPassword}
               onChange={e => setAuthForm({ ...authForm, confirmPassword: e.target.value })}
               className={`w-full px-4 py-3 rounded-xl border-2 outline-none transition-colors ${
                 authForm.confirmPassword && authForm.password !== authForm.confirmPassword

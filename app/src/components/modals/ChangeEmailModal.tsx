@@ -66,13 +66,13 @@ export default function ChangeEmailModal({ open, currentEmail, onClose }) {
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">New email address</label>
-              <input type="email" required value={newEmail} onChange={e => setNewEmail(e.target.value)}
+              <input type="email" name="newEmail" autoComplete="email" required value={newEmail} onChange={e => setNewEmail(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none"
                 placeholder="new@example.com" />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Current password (to confirm identity)</label>
-              <input type="password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)}
+              <input type="password" name="currentPassword" autoComplete="current-password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none"
                 placeholder="••••••••" />
             </div>

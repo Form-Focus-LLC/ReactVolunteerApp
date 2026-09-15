@@ -240,6 +240,9 @@ import { AppProvider, useApp } from '../../src/context/AppContext';
 import UserView from '../../src/components/user/UserView';
 import HomePage from '../../src/components/user/pages/HomePage';
 import AuthModal from '../../src/components/modals/AuthModal';
+import ChangePasswordModal from '../../src/components/modals/ChangePasswordModal';
+import ChangeEmailModal from '../../src/components/modals/ChangeEmailModal';
+import DeleteAccountModal from '../../src/components/modals/DeleteAccountModal';
 import RsvpModal from '../../src/components/modals/RsvpModal';
 import ForumPage from '../../src/components/user/pages/ForumPage';
 import ProfilePage from '../../src/components/user/pages/ProfilePage';
@@ -504,6 +507,27 @@ describe('home page signup flows', () => {
 });
 
 describe('authentication flows', () => {
+  it('updates password-manager hints when switching between sign-in and signup', async () => {
+    renderWithProvider(<AuthHarness />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /open auth/i }));
+
+    expect(screen.getByPlaceholderText('Email')).toHaveAttribute('autocomplete', 'username');
+    expect(screen.getByPlaceholderText('Password')).toHaveAttribute('autocomplete', 'current-password');
+    expect(screen.queryByPlaceholderText('Confirm Password')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /don't have an account/i }));
+    expect(screen.getByPlaceholderText('Full Name')).toHaveAttribute('autocomplete', 'name');
+    expect(screen.getByPlaceholderText('User Name')).toHaveAttribute('autocomplete', 'nickname');
+    expect(screen.getByPlaceholderText('Email')).toHaveAttribute('autocomplete', 'username');
+    expect(screen.getByPlaceholderText('Password')).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByPlaceholderText('Confirm Password')).toHaveAttribute('autocomplete', 'new-password');
+
+    await user.click(screen.getByRole('button', { name: /already have an account/i }));
+    expect(screen.getByPlaceholderText('Password')).toHaveAttribute('autocomplete', 'current-password');
+    expect(screen.queryByPlaceholderText('Confirm Password')).not.toBeInTheDocument();
+  });
+
   it('creates an account through the callable and signs in', async () => {
     renderWithProvider(<AuthHarness mode="signup" />);
     const user = userEvent.setup();
@@ -537,6 +561,38 @@ describe('authentication flows', () => {
 
     expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
+  });
+});
+
+describe('account form autocomplete', () => {
+  it('distinguishes the existing password from both new-password fields', () => {
+    const { container } = renderWithProvider(<ChangePasswordModal open onClose={vi.fn()} />);
+    expect(container.querySelector('input[name="currentPassword"]')).toHaveAttribute('autocomplete', 'current-password');
+    expect(container.querySelector('input[name="newPassword"]')).toHaveAttribute('autocomplete', 'new-password');
+    expect(container.querySelector('input[name="confirmPassword"]')).toHaveAttribute('autocomplete', 'new-password');
+  });
+
+  it('identifies the new email and existing password when changing email', () => {
+    const { container } = renderWithProvider(<ChangeEmailModal open currentEmail="jane@example.com" onClose={vi.fn()} />);
+    expect(container.querySelector('input[name="newEmail"]')).toHaveAttribute('autocomplete', 'email');
+    expect(container.querySelector('input[name="currentPassword"]')).toHaveAttribute('autocomplete', 'current-password');
+  });
+
+  it('allows password-manager reauthentication while keeping deletion confirmation manual', async () => {
+    const { container } = renderWithProvider(<DeleteAccountModal open onClose={vi.fn()} />);
+    const password = container.querySelector<HTMLInputElement>('input[name="currentPassword"]')!;
+    const confirmation = screen.getByPlaceholderText('DELETE');
+    const submit = screen.getByRole('button', { name: /permanently delete/i });
+    expect(password).toHaveAttribute('autocomplete', 'current-password');
+    expect(confirmation).toHaveAttribute('autocomplete', 'off');
+    expect(submit).toBeDisabled();
+
+    const user = userEvent.setup();
+    await user.type(password, 'test-password');
+    expect(submit).toBeDisabled();
+    await user.type(confirmation, 'DELETE');
+    expect(submit).toBeEnabled();
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
   });
 });
 

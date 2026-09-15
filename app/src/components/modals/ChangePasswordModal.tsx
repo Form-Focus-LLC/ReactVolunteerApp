@@ -69,17 +69,17 @@ export default function ChangePasswordModal({ open, onClose }) {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Current password</label>
-              <input type="password" required minLength={6} value={currentPassword} onChange={e => setCurrentPassword(e.target.value)}
+              <input type="password" name="currentPassword" autoComplete="current-password" required minLength={6} value={currentPassword} onChange={e => setCurrentPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">New password</label>
-              <input type="password" required minLength={6} value={newPassword} onChange={e => setNewPassword(e.target.value)}
+              <input type="password" name="newPassword" autoComplete="new-password" required minLength={6} value={newPassword} onChange={e => setNewPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Confirm new password</label>
-              <input type="password" required minLength={6} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
+              <input type="password" name="confirmPassword" autoComplete="new-password" required minLength={6} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </div>
 
