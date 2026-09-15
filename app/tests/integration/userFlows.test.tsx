@@ -388,7 +388,7 @@ describe('visitor navigation and public content', () => {
     renderWithProvider(<UserView />);
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole('link', { name: /events/i }));
+    await user.click(screen.getByRole('link', { name: 'Events' }));
     expect(screen.getByText(/no upcoming events/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: /documents/i }));

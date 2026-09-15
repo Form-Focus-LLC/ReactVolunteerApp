@@ -105,7 +105,7 @@ test('visitor can use public navigation, forms, and graceful document/auth guard
   await expect(page).toHaveURL(/\/documents$/);
   await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toHaveCount(0);
 
-  await page.getByRole('link', { name: /events/i }).click();
+  await page.getByRole('link', { name: 'Events', exact: true }).click();
   await expect(page.getByText('Trail Cleanup')).toBeVisible();
   await page.getByRole('button', { name: /rsvp/i }).click();
   await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible();
@@ -142,7 +142,7 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await signupDialog.getByRole('button', { name: /create account/i }).click();
   await expect(page.getByRole('button', { name: /account menu/i })).toBeVisible();
 
-  await page.getByRole('link', { name: /events/i }).click();
+  await page.getByRole('link', { name: 'Events', exact: true }).click();
   await page.getByRole('button', { name: /rsvp/i }).click();
   await page.getByRole('button', { name: /confirm rsvp/i }).click();
   await expect(page.getByRole('button', { name: /going/i })).toBeVisible();
@@ -162,6 +162,73 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await unsafeDialog.getByPlaceholder("What's on your mind?").fill('<script>alert(1)</script>');
   await unsafeDialog.getByRole('button', { name: /^create post$/i }).click();
   await expect(page.getByText(/post blocked/i)).toBeVisible();
+});
+
+test('home shows current activity and supports voting and RSVP on desktop and mobile', async ({ page }, testInfo) => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await db.doc('events/upcoming').set({
+      title: 'Neighborhood Creek Cleanup', date: '2099-09-20', time: '9:00 AM',
+      location: 'Tillery Fields', description: 'Help restore the creek with your neighbors.',
+    });
+    const poll = {
+      question: 'Where should we plant native trees?', status: 'published',
+      options: [{ id: 'pond', label: 'By the pond', order: 0 }, { id: 'trail', label: 'Along the trail', order: 1 }],
+      audience: 'anyone', resultVisibility: 'afterVote', resultAudience: 'public',
+      privateVotes: true, allowVoteChange: false, showParticipation: true,
+      opensAt: null, closesAt: null, tallies: { pond: 0, trail: 0 }, totalVotes: 0, createdAt: new Date(),
+    };
+    await db.doc('polls/home-poll').set(poll);
+    await db.doc('polls/closed-poll').set({ ...poll, question: 'An old community question', status: 'closed' });
+  });
+
+  await page.setViewportSize({ width: 1871, height: 1000 });
+  await page.goto('/');
+  const events = page.getByRole('region', { name: 'Upcoming events' });
+  const polls = page.getByRole('region', { name: 'Current polls' });
+  const mission = page.getByRole('region', { name: 'Our Mission' });
+  const join = page.getByRole('region', { name: 'Join the effort' });
+  const goals = page.getByRole('region', { name: 'Our Goals' });
+  const area = page.getByRole('region', { name: 'Service Area' });
+  await expect(join.locator('form')).toHaveCount(2);
+  await expect.poll(async () => {
+    const [missionBox, eventsBox, pollsBox, goalsBox, areaBox, joinBox] = await Promise.all(
+      [mission, events, polls, goals, area, join].map(locator => locator.boundingBox()),
+    );
+    if (!missionBox || !eventsBox || !pollsBox || !goalsBox || !areaBox || !joinBox) return false;
+    return eventsBox.x > missionBox.x
+      && pollsBox.x === eventsBox.x
+      && pollsBox.y > eventsBox.y
+      && areaBox.x === missionBox.x
+      && goalsBox.x > areaBox.x
+      && joinBox.y > goalsBox.y
+      && areaBox.y - (missionBox.y + missionBox.height) < 80;
+  }).toBe(true);
+  await expect(events.getByRole('heading', { name: 'Neighborhood Creek Cleanup' })).toBeVisible();
+  await expect(events.getByText('Trail Cleanup', { exact: true })).toHaveCount(0);
+  await expect(polls.getByRole('radio', { name: 'By the pond' })).toBeVisible();
+  await expect(polls.getByText('An old community question')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('home-desktop.png'), fullPage: true });
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => {
+    const [eventsBox, pollsBox, areaBox] = await Promise.all([events, polls, area].map(locator => locator.boundingBox()));
+    return Boolean(eventsBox && pollsBox && areaBox && eventsBox.y < pollsBox.y && pollsBox.y < areaBox.y);
+  }).toBe(true);
+  await polls.getByRole('radio', { name: 'By the pond' }).check();
+  await polls.getByRole('button', { name: 'Submit vote' }).click();
+  await expect(polls.getByText('You voted', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: testInfo.outputPath('home-mobile.png'), fullPage: true });
+
+  await events.getByRole('button', { name: 'RSVP', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Sign In', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test('sign-in failures stay friendly and recoverable', async ({ page }) => {

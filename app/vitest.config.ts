@@ -24,6 +24,7 @@ export default defineConfig({
         'src/utils/**',
         'src/context/**',
         'src/components/user/pages/HomePage.tsx',
+        'src/components/user/HomeActivity.tsx',
         'src/components/OverlayPanel.tsx',
         'src/components/shared/Markdown.tsx',
         'src/components/modals/AuthModal.tsx',

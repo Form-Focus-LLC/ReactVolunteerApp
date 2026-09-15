@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+// Activity cards have their own integration coverage, including data loading and actions.
+vi.mock('../../src/components/user/HomeActivity', () => ({ default: () => <section aria-label="Home activity" /> }));
 
 const mocks = vi.hoisted(() => ({
   state: {
@@ -122,6 +125,23 @@ describe('HomePage landing content', () => {
     expect(screen.getByRole('heading', { name: /volunteer/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /newsletter/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /faq/i })).toBeInTheDocument();
+  });
+
+  it('puts the mission before live activity and combines both signup forms in one section', () => {
+    render(<HomePage />);
+    const mission = screen.getByRole('region', { name: 'Our Mission' });
+    const activity = screen.getByRole('region', { name: 'Home activity' });
+    const join = screen.getByRole('region', { name: 'Join the effort' });
+    const goals = screen.getByRole('region', { name: 'Our Goals' });
+    const area = screen.getByRole('region', { name: 'Service Area' });
+
+    expect(mission.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(activity.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(area.compareDocumentPosition(goals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(goals.compareDocumentPosition(join) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(join.querySelectorAll('form')).toHaveLength(2);
+    expect(within(join).getByRole('heading', { name: 'Volunteer' })).toBeInTheDocument();
+    expect(within(join).getByRole('heading', { name: 'Newsletter' })).toBeInTheDocument();
   });
 
   it('renders CMS-supplied mission and goals as markdown without losing the fixed restoration priorities', () => {
