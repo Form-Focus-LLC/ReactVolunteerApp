@@ -1,6 +1,6 @@
 {
   "workspaces": [
-    "app", "functions", "shared"
+    "app", "functions", "shared", "desktop"
   ],
   "engines": {
     "node": "22"
