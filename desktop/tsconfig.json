@@ -12,6 +12,11 @@
     "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "paths": {
+      "@app/*": ["../app/src/*"],
+      "@runtime/app-context": ["./src/context/AppContext.tsx"],
+      "@runtime/firebase": ["./src/firebase.ts"]
+    },
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,

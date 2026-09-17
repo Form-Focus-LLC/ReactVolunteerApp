@@ -1,11 +1,11 @@
 // components/admin/AdminContent.jsx
 import { useState, useEffect } from 'react';
 import { Save, Check, User, Upload, Loader, Target, Leaf } from 'lucide-react';
-import { storage } from '../../firebase';
+import { storage } from '@runtime/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { sanitizeSiteContentForm, detectMalicious, LIMITS } from '../../utils/sanitize';
 import { logError } from '../../utils/logError';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import { saveSiteContentFn } from '../../libs/callables';
 import MarkdownEditor from '../shared/MarkdownEditor';
 import Markdown from '../shared/Markdown';

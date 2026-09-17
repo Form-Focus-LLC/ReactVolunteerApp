@@ -1,5 +1,5 @@
 import { httpsCallable } from 'firebase/functions';
-import { functions } from '../firebase';
+import { functions } from '@runtime/firebase';
 export const createAccountFn = httpsCallable(functions, 'createAccount');
 export const deleteOwnAccountDataFn = httpsCallable(functions, 'deleteOwnAccountData');
 export const submitVolunteerSignupFn = httpsCallable(functions, 'submitVolunteerSignup');

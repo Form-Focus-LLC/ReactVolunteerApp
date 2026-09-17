@@ -1,5 +1,5 @@
 import { deleteObject, uploadBytesResumable, ref, type UploadTaskSnapshot } from 'firebase/storage';
-import { storage } from '../firebase';
+import { storage } from '@runtime/firebase';
 import {
   attachEventImageFn,
   callableErrorMessage,

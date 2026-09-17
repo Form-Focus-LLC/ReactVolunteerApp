@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { X, FileText, Loader, AlertTriangle } from 'lucide-react';
 import { getBlob, ref } from 'firebase/storage';
-import { storage } from '../firebase';
+import { storage } from '@runtime/firebase';
 import { logError } from '../utils/logError';
 
 const PdfPreview = lazy(() => import('./PdfPreview'));

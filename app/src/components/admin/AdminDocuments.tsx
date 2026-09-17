@@ -1,6 +1,6 @@
 // components/admin/AdminDocuments.jsx
 import { AlertTriangle, Upload, FileText, Eye, CheckCircle, XCircle, Trash2, Loader } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import { LIMITS } from '../../utils/sanitize';
 
 export default function AdminDocuments() {

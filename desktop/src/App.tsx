@@ -1,14 +1,14 @@
 // desktop/src/App.tsx
 import AdminGate from './auth/AdminGate';
 import { AppProvider, useApp } from './context/AppContext';
-import AdminView from './components/admin/AdminView';
-import DocumentViewer from './components/DocumentViewer';
+import AdminView from '@app/components/admin/AdminView';
+import DocumentViewer from '@app/components/DocumentViewer';
 
 function DesktopDashboard() {
   const { viewingDoc, setViewingDoc } = useApp();
   return (
     <>
-      <AdminView />
+      <AdminView standalone />
       {viewingDoc && <DocumentViewer doc={viewingDoc} onClose={() => setViewingDoc(null)} />}
     </>
   );

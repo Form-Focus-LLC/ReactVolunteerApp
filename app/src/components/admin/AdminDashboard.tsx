@@ -1,7 +1,7 @@
 // components/admin/AdminDashboard.jsx
 import { useState } from 'react';
 import { CornerDownRight, Loader, Send } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import { LIMITS } from '../../utils/sanitize';
 import { logError } from '../../utils/logError';
 

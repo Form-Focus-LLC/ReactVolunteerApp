@@ -1,7 +1,7 @@
 // components/admin/AdminEvents.tsx
 import { useState } from 'react';
 import { Calendar, Edit2, ExternalLink, Flag, Images, MessageSquare, Plus, Trash2 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import AdminEventImages from './AdminEventImages';
 import EventComments from '../events/EventComments';
 

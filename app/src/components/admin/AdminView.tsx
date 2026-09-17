@@ -1,6 +1,6 @@
 // components/admin/AdminView.jsx
 import { Droplets, Shield, Home, Users, UserCog, Calendar, Layers, FileText, MessageSquare, Mail, Edit2, BarChart3 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import TabBadge from '../shared/TabBadge';
 import AdminDashboard from './AdminDashboard';
 import AdminUsers from './AdminUsers';
@@ -30,7 +30,7 @@ const adminTabs = [
   { id: 'mailing', icon: Mail, label: 'Mailing' },
 ];
 
-export default function AdminView() {
+export default function AdminView({ standalone = false }: { standalone?: boolean }) {
   const {
     adminTab, setAdminTab, setAdminViewThread, setAdminViewUser, adminBadges,
     volunteers, allUserDocs, forumPosts, overlayGroups,
@@ -47,7 +47,7 @@ export default function AdminView() {
             <span className="bg-orange-500/20 text-orange-300 px-3 py-1 rounded-full">{allUserDocs.filter(d => d.status === 'pending').length} Pending</span>
             <span className="bg-red-500/20 text-red-300 px-3 py-1 rounded-full">{forumPosts.filter(p => p.flagged || p.status === 'pending').length} Flagged</span>
             <span className="bg-cyan-500/20 text-cyan-300 px-3 py-1 rounded-full">{overlayGroups.length} Overlays</span>
-            <AccountMenu embedded />
+            <AccountMenu embedded adminOnly={standalone} />
           </div>
         </div>
       </div>

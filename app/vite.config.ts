@@ -1,10 +1,17 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { fileURLToPath, URL } from 'node:url'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@runtime/app-context': fileURLToPath(new URL('./src/context/AppContext.tsx', import.meta.url)),
+      '@runtime/firebase': fileURLToPath(new URL('./src/firebase.ts', import.meta.url)),
+    },
+  },
   build: {
     minify: 'oxc',
     cssMinify: 'lightningcss',

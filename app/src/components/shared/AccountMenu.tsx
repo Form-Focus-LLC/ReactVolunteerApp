@@ -1,8 +1,8 @@
 // components/shared/AccountMenu.jsx
 import { User, Shield, LogOut } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 
-export default function AccountMenu({ embedded = false }) {
+export default function AccountMenu({ embedded = false, adminOnly = false }: { embedded?: boolean; adminOnly?: boolean }) {
   const {
     currentUser, isAdmin, view, setView, setPage, setSelectedPost,
     accountMenuOpen, setAccountMenuOpen, handleSignOut, setShowAuthModal,
@@ -29,19 +29,23 @@ export default function AccountMenu({ embedded = false }) {
                   <p className="font-semibold text-gray-800 truncate">{currentUser.name || 'Account'}</p>
                   <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>
                 </div>
-                <button
-                  onClick={() => { setView('user'); setPage('profile'); setSelectedPost(null); setAccountMenuOpen(false); }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-                >
-                  <User size={16} /> My Profile
-                </button>
-                {isAdmin && (
-                  <button
-                    onClick={() => { setView(view === 'admin' ? 'user' : 'admin'); setAccountMenuOpen(false); }}
-                    className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-                  >
-                    <Shield size={16} /> {view === 'admin' ? 'Switch to User View' : 'Switch to Admin Panel'}
-                  </button>
+                {!adminOnly && (
+                  <>
+                    <button
+                      onClick={() => { setView('user'); setPage('profile'); setSelectedPost(null); setAccountMenuOpen(false); }}
+                      className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                    >
+                      <User size={16} /> My Profile
+                    </button>
+                    {isAdmin && (
+                      <button
+                        onClick={() => { setView(view === 'admin' ? 'user' : 'admin'); setAccountMenuOpen(false); }}
+                        className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                      >
+                        <Shield size={16} /> {view === 'admin' ? 'Switch to User View' : 'Switch to Admin Panel'}
+                      </button>
+                    )}
+                  </>
                 )}
                 <button
                   onClick={() => { handleSignOut(); setAccountMenuOpen(false); }}
@@ -53,7 +57,7 @@ export default function AccountMenu({ embedded = false }) {
             </>
           )}
         </div>
-      ) : (
+      ) : !adminOnly ? (
         <button
           onClick={() => setShowAuthModal(true)}
           aria-label="Sign In"
@@ -63,7 +67,7 @@ export default function AccountMenu({ embedded = false }) {
         >
           <User size={embedded ? 20 : 18} />{!embedded && ' Sign In'}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }

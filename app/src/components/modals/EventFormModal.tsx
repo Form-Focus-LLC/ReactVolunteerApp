@@ -1,6 +1,6 @@
 // components/modals/EventFormModal.jsx
 import { X } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import MapView from '../Map';
 import AdminEventImages from '../admin/AdminEventImages';
 

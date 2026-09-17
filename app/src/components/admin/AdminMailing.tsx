@@ -1,7 +1,7 @@
 // components/admin/AdminMailing.tsx
 import { useState } from 'react';
 import { Download, Loader2, Mail, X } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import { exportMailingListCsv } from '../../services/mailingListExport';
 
 function formatDate(value: any): string {

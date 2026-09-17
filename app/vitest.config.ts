@@ -8,6 +8,8 @@ export default defineConfig({
     alias: {
       react: fileURLToPath(new URL('../node_modules/react', import.meta.url)),
       'react-dom': fileURLToPath(new URL('../node_modules/react-dom', import.meta.url)),
+      '@runtime/app-context': fileURLToPath(new URL('./src/context/AppContext.tsx', import.meta.url)),
+      '@runtime/firebase': fileURLToPath(new URL('./src/firebase.ts', import.meta.url)),
     },
     dedupe: ['react', 'react-dom'],
   },

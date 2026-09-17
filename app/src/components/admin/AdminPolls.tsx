@@ -1,7 +1,7 @@
 // components/admin/AdminPolls.tsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BarChart3, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import {
   POLL_AUDIENCES,
   POLL_AUDIENCE_LABELS,

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Shield, Trash2, User, X } from 'lucide-react';
 import { logError } from '../../utils/logError';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 
 export default function UserProfileModal() {
   const {

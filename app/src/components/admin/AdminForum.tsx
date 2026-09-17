@@ -12,7 +12,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 
 function authorLabel(author: string, userName?: string) {
   return `${author || 'User'}${userName ? ` @${userName}` : ''}`;

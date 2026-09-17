@@ -13,11 +13,11 @@ import {
   sanitizeMultiline,
   sanitizeText,
   sanitizeVolunteerForm,
-} from '../utils/sanitize';
-import { sanitizeGeoJSON } from '../utils/geojson';
-import { logError } from '../utils/logError';
-import { requestPasswordReset } from '../services/accountService';
-import BackendProgressOverlay from '../components/shared/BackendProgressOverlay';
+} from '@app/utils/sanitize';
+import { sanitizeGeoJSON } from '@app/utils/geojson';
+import { logError } from '@app/utils/logError';
+import { requestPasswordReset } from '@app/services/accountService';
+import BackendProgressOverlay from '@app/components/shared/BackendProgressOverlay';
 import {
   adminAnonymizeForumPostsFn,
   adminDeleteUserDataFn,
@@ -47,7 +47,7 @@ import {
   toggleUserModerationFn,
   unflagForumReplyFn,
   updateVolunteerFn,
-} from '../libs/callables';
+} from '@app/libs/callables';
 
 const AppContext = createContext<any>(null);
 
@@ -64,7 +64,7 @@ const EMPTY_SITE_CONTENT = {
 };
 
 async function generateThumbnail(file: File): Promise<Blob | null> {
-  const { makeThumbnail } = await import('../utils/thumbnail');
+  const { makeThumbnail } = await import('@app/utils/thumbnail');
   return makeThumbnail(file);
 }
 

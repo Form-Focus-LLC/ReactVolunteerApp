@@ -1,5 +1,5 @@
 import { getDownloadURL, ref } from 'firebase/storage';
-import { storage } from '../firebase';
+import { storage } from '@runtime/firebase';
 
 // Images are stored as *paths* (`events/{eventId}/{imageId}.jpg`), never as
 // long-lived download URLs. Resolving happens at render time so Storage rules

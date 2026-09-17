@@ -11,7 +11,7 @@ import {
   setPollStatusFn,
 } from '../libs/callables';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db } from '@runtime/firebase';
 import { recordCrash } from '../utils/crashReporting';
 import { getParticipantId } from '../utils/participant';
 import { validatePoll } from '../utils/sanitize';

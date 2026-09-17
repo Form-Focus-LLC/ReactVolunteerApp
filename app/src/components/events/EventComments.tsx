@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Flag, Loader2, MessageSquare, Pencil, Send, Trash2, UserCheck } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 import { LIMITS } from '../../utils/sanitize';
 import {
   fetchEventComments,

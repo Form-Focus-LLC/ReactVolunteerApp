@@ -1,6 +1,6 @@
 // components/admin/AdminVolunteers.jsx
 import { Users, Check, X, Edit2, Trash2 } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 
 export default function AdminVolunteers() {
   const {

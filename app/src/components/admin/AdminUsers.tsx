@@ -1,7 +1,7 @@
 // components/admin/AdminUsers.tsx
 import { useMemo, useState } from 'react';
 import { Users, Search, ChevronRight, Shield } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 
 function joinedLabel(joinDate: any) {
   const date = joinDate?.toDate ? joinDate.toDate() : joinDate ? new Date(joinDate) : null;

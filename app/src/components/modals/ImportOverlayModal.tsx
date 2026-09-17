@@ -1,6 +1,6 @@
 // components/modals/ImportOverlayModal.jsx
 import { X, Upload } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
+import { useApp } from '@runtime/app-context';
 
 export default function ImportOverlayModal() {
   const {

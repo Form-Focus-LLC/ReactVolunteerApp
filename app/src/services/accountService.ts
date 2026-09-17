@@ -7,7 +7,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { auth, db } from '@runtime/firebase';
 import { logError } from '../utils/logError';
 import { sanitizeEmail, sanitizeText, sanitizeUserName, enforceLimit, LIMITS, detectMalicious } from '../utils/sanitize';
 import { deleteOwnAccountDataFn, syncUserEmailFn, updateAccountProfileFn } from '../libs/callables';

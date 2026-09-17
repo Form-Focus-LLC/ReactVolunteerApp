@@ -1,5 +1,6 @@
 // desktop/electron/preload.ts
-import { contextBridge } from 'electron';
+import { contextBridge, ipcRenderer } from 'electron';
+
 contextBridge.exposeInMainWorld('desktop', {
-  version: process.env.npm_package_version ?? 'dev',
+  getVersion: (): Promise<string> => ipcRenderer.invoke('desktop:version'),
 });
