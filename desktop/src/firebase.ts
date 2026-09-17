@@ -1,10 +1,16 @@
 // desktop/src/firebase.ts
 import { initializeApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, type User } from 'firebase/auth';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions';
 import { connectStorageEmulator, getStorage } from 'firebase/storage';
-import { CustomProvider, initializeAppCheck, type AppCheck } from 'firebase/app-check';
+import {
+  CustomProvider,
+  getToken as getAppCheckToken,
+  initializeAppCheck,
+  setTokenAutoRefreshEnabled,
+  type AppCheck,
+} from 'firebase/app-check';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -36,26 +42,49 @@ const TOKEN_ENDPOINT = import.meta.env.VITE_APPCHECK_TOKEN_ENDPOINT
 
 let appCheck: AppCheck | null = null;
 
+export class DesktopAppCheckError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+    readonly serverCode?: string,
+  ) {
+    super(message);
+    this.name = 'DesktopAppCheckError';
+  }
+}
+
 // Call once, immediately after verifying the signed-in user has the admin claim.
 // The emulator suite runs with enforceAppCheck off, so this is a no-op there.
-export function initDesktopAppCheck(user: User): AppCheck | null {
-  if (useEmulators || appCheck) return appCheck;
-  appCheck = initializeAppCheck(app, {
-    provider: new CustomProvider({
-      getToken: async () => {
-        const activeUser = auth.currentUser || user;
-        if (!activeUser) throw new Error('An administrator must be signed in.');
-        const idToken = await activeUser.getIdToken();
-        const res = await fetch(TOKEN_ENDPOINT, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${idToken}` },
-        });
-        if (!res.ok) throw new Error(`App Check exchange failed (${res.status})`);
-        const data = await res.json();
-        return { token: data.token, expireTimeMillis: Date.now() + data.ttlMillis };
-      },
-    }),
-    isTokenAutoRefreshEnabled: true,
-  });
+export async function initDesktopAppCheck(): Promise<AppCheck | null> {
+  if (useEmulators) return null;
+  if (!appCheck) {
+    appCheck = initializeAppCheck(app, {
+      provider: new CustomProvider({
+        getToken: async () => {
+          const activeUser = auth.currentUser;
+          if (!activeUser) throw new Error('An administrator must be signed in.');
+          const idToken = await activeUser.getIdToken();
+          const res = await fetch(TOKEN_ENDPOINT, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${idToken}` },
+          });
+          if (!res.ok) {
+            const body = await res.json().catch(() => null) as { error?: unknown } | null;
+            const serverCode = typeof body?.error === 'string' ? body.error : undefined;
+            throw new DesktopAppCheckError(
+              `Desktop App Check token exchange failed with HTTP ${res.status}${serverCode ? ` (${serverCode})` : ''}.`,
+              res.status,
+              serverCode,
+            );
+          }
+          const data = await res.json();
+          return { token: data.token, expireTimeMillis: Date.now() + data.ttlMillis };
+        },
+      }),
+      isTokenAutoRefreshEnabled: false,
+    });
+  }
+  await getAppCheckToken(appCheck);
+  setTokenAutoRefreshEnabled(appCheck, true);
   return appCheck;
 }

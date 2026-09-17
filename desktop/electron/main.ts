@@ -5,6 +5,22 @@ import path from 'node:path';
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const APP_SCHEME = 'app';
 const APP_HOST = 'admin-desktop';
+const DEVELOPMENT_CSP = [
+  "default-src 'self' http: https: data: blob:",
+  "connect-src 'self' http: https: ws: wss:",
+  "img-src 'self' http: https: data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline'",
+  "worker-src 'self' blob:",
+].join('; ');
+const PRODUCTION_CSP = [
+  "default-src 'self'",
+  "connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://firebasestorage.googleapis.com",
+  "img-src 'self' https: data: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self'",
+  "worker-src 'self' blob:",
+].join('; ');
 
 protocol.registerSchemesAsPrivileged([{
   scheme: APP_SCHEME,
@@ -35,6 +51,15 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  if (DEV_URL) {
+    win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+      console.log(`[renderer:${level}] ${message} (${sourceId}:${line})`);
+    });
+    win.webContents.on('did-fail-load', (_event, code, description, url) => {
+      console.error(`[renderer:load] ${description} (${code}) ${url}`);
+    });
+  }
+
   if (DEV_URL) win.loadURL(DEV_URL);
   else win.loadURL(`${APP_SCHEME}://${APP_HOST}/index.html`);
 }
@@ -56,9 +81,7 @@ app.whenReady().then(() => {
     cb({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [
-          "default-src 'self'; connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://firebasestorage.googleapis.com http://127.0.0.1:* http://localhost:*; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:",
-        ],
+        'Content-Security-Policy': [DEV_URL ? DEVELOPMENT_CSP : PRODUCTION_CSP],
       },
     });
   });
