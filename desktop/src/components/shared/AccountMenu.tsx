@@ -1,11 +1,10 @@
 // components/shared/AccountMenu.jsx
-import { User, Shield, LogOut } from 'lucide-react';
+import { User, LogOut } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export default function AccountMenu({ embedded = false }) {
   const {
-    currentUser, isAdmin, view, setView, setPage, setSelectedPost,
-    accountMenuOpen, setAccountMenuOpen, handleSignOut, setShowAuthModal,
+    currentUser, accountMenuOpen, setAccountMenuOpen, handleSignOut,
   } = useApp();
   const firstName = (currentUser?.name || currentUser?.userName || 'there').trim().split(/\s+/)[0] || 'there';
 
@@ -30,20 +29,6 @@ export default function AccountMenu({ embedded = false }) {
                   <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>
                 </div>
                 <button
-                  onClick={() => { setView('user'); setPage('profile'); setSelectedPost(null); setAccountMenuOpen(false); }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-                >
-                  <User size={16} /> My Profile
-                </button>
-                {isAdmin && (
-                  <button
-                    onClick={() => { setView(view === 'admin' ? 'user' : 'admin'); setAccountMenuOpen(false); }}
-                    className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
-                  >
-                    <Shield size={16} /> {view === 'admin' ? 'Switch to User View' : 'Switch to Admin Panel'}
-                  </button>
-                )}
-                <button
                   onClick={() => { handleSignOut(); setAccountMenuOpen(false); }}
                   className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2"
                 >
@@ -53,17 +38,7 @@ export default function AccountMenu({ embedded = false }) {
             </>
           )}
         </div>
-      ) : (
-        <button
-          onClick={() => setShowAuthModal(true)}
-          aria-label="Sign In"
-          className={embedded
-            ? 'w-11 h-11 rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white'
-            : 'flex items-center gap-2 px-4 py-2 bg-white rounded-full shadow-lg text-sm font-medium text-gray-700 hover:bg-gray-50'}
-        >
-          <User size={embedded ? 20 : 18} />{!embedded && ' Sign In'}
-        </button>
-      )}
+      ) : null}
     </div>
   );
 }

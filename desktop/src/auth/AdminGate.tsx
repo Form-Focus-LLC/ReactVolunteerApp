@@ -14,15 +14,24 @@ export default function AdminGate({ children }: { children: ReactNode }) {
 
   useEffect(() => onAuthStateChanged(auth, async (u) => {
     if (!u) { setState('signedOut'); setUser(null); return; }
-    const { claims } = await u.getIdTokenResult(true);
-    if (claims.admin !== true) {
-      await signOut(auth);
-      setState('notAdmin');
-      return;
+    try {
+      const { claims } = await u.getIdTokenResult(true);
+      if (claims.admin !== true) {
+        setUser(null);
+        await signOut(auth);
+        setState('notAdmin');
+        return;
+      }
+      initDesktopAppCheck(u);
+      setError('');
+      setUser(u);
+      setState('ready');
+    } catch {
+      setUser(null);
+      await signOut(auth).catch(() => undefined);
+      setState('signedOut');
+      setError('Could not verify administrator access. Please try again.');
     }
-    initDesktopAppCheck(u);   // App Check before any callable/Firestore use
-    setUser(u);
-    setState('ready');
   }), []);
 
   if (state === 'ready' && user) return <>{children}</>;
@@ -33,9 +42,9 @@ export default function AdminGate({ children }: { children: ReactNode }) {
       <form
         className="w-80 space-y-3 rounded-2xl bg-white p-6 shadow-xl"
         onSubmit={async (e) => {
-          e.preventDefault(); setError('');
+          e.preventDefault(); setError(''); setState('loading');
           try { await signInWithEmailAndPassword(auth, email, password); }
-          catch { setError('Sign-in failed. Check your email and password.'); }
+          catch { setState('signedOut'); setError('Sign-in failed. Check your email and password.'); }
         }}
       >
         <h1 className="text-lg font-bold text-gray-800">Admin Console</h1>

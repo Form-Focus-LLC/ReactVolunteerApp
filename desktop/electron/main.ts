@@ -44,8 +44,10 @@ app.whenReady().then(() => {
   // stable Origin that matches the CORS allowlist.
   protocol.registerFileProtocol(APP_SCHEME, (request, callback) => {
     const url = new URL(request.url);
-    const file = path.normalize(path.join(__dirname, '../dist', decodeURIComponent(url.pathname)));
-    if (!file.startsWith(path.join(__dirname, '../dist'))) return callback({ error: -10 });
+    const rendererRoot = path.resolve(__dirname, '../dist');
+    const requestedPath = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    const file = path.resolve(rendererRoot, requestedPath);
+    if (file !== rendererRoot && !file.startsWith(`${rendererRoot}${path.sep}`)) return callback({ error: -10 });
     callback({ path: file });
   });
 
@@ -55,7 +57,7 @@ app.whenReady().then(() => {
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          "default-src 'self'; connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://firebasestorage.googleapis.com http://127.0.0.1:* http://localhost:*; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'",
+          "default-src 'self'; connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://firebasestorage.googleapis.com http://127.0.0.1:* http://localhost:*; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:",
         ],
       },
     });

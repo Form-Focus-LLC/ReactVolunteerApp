@@ -12,7 +12,7 @@ const firebaseConfig = {
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_DESKTOP_APP_ID, // the dedicated desktop web app
+  appId: import.meta.env.VITE_FIREBASE_DESKTOP_APP_ID || import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
 const app = initializeApp(firebaseConfig);
@@ -30,7 +30,9 @@ if (useEmulators) {
   connectStorageEmulator(storage, host, 9199);
 }
 
-const TOKEN_ENDPOINT = import.meta.env.VITE_APPCHECK_TOKEN_ENDPOINT; // https://<region>-<project>.cloudfunctions.net/issueDesktopAppCheckToken
+const functionsRegion = import.meta.env.VITE_FIREBASE_FUNCTIONS_REGION || 'us-central1';
+const TOKEN_ENDPOINT = import.meta.env.VITE_APPCHECK_TOKEN_ENDPOINT
+  || `https://${functionsRegion}-${firebaseConfig.projectId}.cloudfunctions.net/issueDesktopAppCheckToken`;
 
 let appCheck: AppCheck | null = null;
 
@@ -41,7 +43,9 @@ export function initDesktopAppCheck(user: User): AppCheck | null {
   appCheck = initializeAppCheck(app, {
     provider: new CustomProvider({
       getToken: async () => {
-        const idToken = await user.getIdToken();
+        const activeUser = auth.currentUser || user;
+        if (!activeUser) throw new Error('An administrator must be signed in.');
+        const idToken = await activeUser.getIdToken();
         const res = await fetch(TOKEN_ENDPOINT, {
           method: 'POST',
           headers: { Authorization: `Bearer ${idToken}` },

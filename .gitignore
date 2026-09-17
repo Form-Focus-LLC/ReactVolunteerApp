@@ -6,6 +6,10 @@ firebase_rules/*
 # The composite index manifest is deployed configuration and must be tracked.
 !/firestore.indexes.json
 node_modules/
+desktop/dist/
+desktop/dist-electron/
+desktop/release/
+*.tsbuildinfo
 
 # Admin tooling - never commit (contains service account key)
 admin-tools/

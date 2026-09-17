@@ -4,13 +4,18 @@ import { getAppCheck } from 'firebase-admin/app-check';
 import { adminAuth } from '../lib/firebaseAdmin';
 import { runtimeConfig } from '../generatedConfig';
 
-// Register a dedicated Web App in Firebase console for the desktop client and
-// put its appId here (or in runtimeConfig). App Check tokens are minted
-// against that app, so revoking the desktop app never affects the website.
+// The desktop client reuses the existing web app registration. Only a signed-in
+// administrator can mint a short-lived token for that app id.
 const DESKTOP_APP_ID = runtimeConfig.desktopAppId;
 
+const allowedOrigins = [
+  'app://admin-desktop',
+  /^http:\/\/localhost:\d+$/,
+  /^http:\/\/127\.0\.0\.1:\d+$/,
+];
+
 export const issueDesktopAppCheckToken = onRequest(
-  { region: runtimeConfig.region, cors: false },
+  { region: runtimeConfig.region, cors: allowedOrigins },
   async (req, res) => {
     if (req.method !== 'POST') { res.status(405).end(); return; }
     try {

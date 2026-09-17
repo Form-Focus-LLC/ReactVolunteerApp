@@ -2,6 +2,7 @@
   "_meta": "Single source of truth for emulator ports, regions, and the emulator demo project id. firebase.json mirrors the emulator ports below — scripts/verify-emulator-config.mjs fails the build if they drift.",
   "emulatorProjectId": "demo-watershed",
   "region": "us-central1",
+  "desktopAppId": "1:224851969688:web:41d465f0b1007ac8cd72ed",
   "emulators": {
     "auth": { "host": "127.0.0.1", "port": 9099 },
     "firestore": { "host": "127.0.0.1", "port": 8080 },
