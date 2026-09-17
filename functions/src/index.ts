@@ -3,6 +3,7 @@ export { submitVolunteerSignup, subscribeMailingList, submitProfileMessage } fro
 export { submitRsvp, cancelRsvp } from './callables/events';
 export { submitForumPost, submitReply, castVote, flagContent } from './callables/forum';
 export { logClientError } from './callables/clientError';
+export { mintDesktopAppCheckToken } from './http/desktopAppCheck';
 export {
   listPublicDocuments,
   createDocumentUploadTicket,

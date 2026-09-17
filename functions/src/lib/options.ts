@@ -9,6 +9,7 @@ const allowedOrigins: (string | RegExp)[] = [
   /^https:\/\/tillerystreettrail--[a-z0-9-]+\.web\.app$/,
   /^http:\/\/localhost:\d+$/,
   /^http:\/\/127\.0\.0\.1:\d+$/,
+  'app://admin-desktop',  
 ];
 
 export const callableOptions: CallableOptions = {

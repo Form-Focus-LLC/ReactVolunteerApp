@@ -1,0 +1,54 @@
+// components/modals/AuthModal.jsx
+import { X } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+
+export default function AuthModal() {
+  const {
+    authMode, setAuthMode, setShowAuthModal,
+    authForm, setAuthForm, authError, setAuthError,
+    handleSignIn, handleCreateAccount,
+  } = useApp();
+
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" className="fixed inset-0 bg-black/50 flex items-center justify-center z-[3000] p-4">
+      <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
+        <div className="flex justify-between items-center mb-6">
+          <h2 id="auth-modal-title" className="text-2xl font-bold text-gray-800">{authMode === 'signin' ? 'Sign In' : 'Create Account'}</h2>
+          <button onClick={() => { setShowAuthModal(false); setAuthError(''); }} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+        </div>
+        <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">
+          {authMode === 'signup' && (
+            <>
+              <input type="text" name="fullName" autoComplete="name" placeholder="Full Name" required value={authForm.name}
+                onChange={e => setAuthForm({ ...authForm, name: e.target.value })}
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+              <input type="text" name="userName" autoComplete="nickname" placeholder="User Name" required maxLength={30} value={authForm.userName || ''}
+                onChange={e => setAuthForm({ ...authForm, userName: e.target.value })}
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+            </>
+          )}
+          <input type="email" name="email" autoComplete="username" placeholder="Email" required value={authForm.email}
+            onChange={e => setAuthForm({ ...authForm, email: e.target.value })}
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <input type="password" name="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Password" required minLength={6} value={authForm.password}
+            onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          {authMode === 'signup' && (
+            <input type="password" name="confirmPassword" autoComplete="new-password" placeholder="Confirm Password" required minLength={6} value={authForm.confirmPassword}
+              onChange={e => setAuthForm({ ...authForm, confirmPassword: e.target.value })}
+              className={`w-full px-4 py-3 rounded-xl border-2 outline-none transition-colors ${
+                authForm.confirmPassword && authForm.password !== authForm.confirmPassword
+                  ? 'border-red-300 focus:border-red-500'
+                  : 'border-gray-200 focus:border-teal-500'}`} />
+          )}
+          {authMode === 'signup' && authForm.confirmPassword && authForm.password !== authForm.confirmPassword && (
+            <p className="text-amber-600 text-xs px-1">Passwords do not match.</p>
+          )}
+          {authError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{authError}</p>}
+          <button type="submit" className="w-full bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">{authMode === 'signin' ? 'Sign In' : 'Create Account'}</button>
+        </form>
+        <button onClick={() => { setAuthMode(m => m === 'signin' ? 'signup' : 'signin'); setAuthError(''); }} className="mt-4 text-sm text-teal-600 hover:text-teal-700 w-full text-center">{authMode === 'signin' ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}</button>
+      </div>
+    </div>
+  );
+}

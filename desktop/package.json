@@ -1,0 +1,30 @@
+{
+  "name": "@watershed/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build && electron-builder",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@watershed/shared": "*",
+    "firebase": "^10.x",
+    "react": "^18.x",
+    "react-dom": "^18.x",
+    "lucide-react": "^0.x"
+  },
+  "devDependencies": {
+    "electron": "^31.x",
+    "electron-builder": "^24.x",
+    "vite": "^4.x",
+    "vite-plugin-electron": "^0.28.x",
+    "@vitejs/plugin-react": "^4.x",
+    "typescript": "^5.x",
+    "tailwindcss": "^3.x",
+    "vitest": "^1.x",
+    "@playwright/test": "^1.x"
+  }
+}
