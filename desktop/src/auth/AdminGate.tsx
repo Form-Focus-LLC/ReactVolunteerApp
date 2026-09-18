@@ -1,6 +1,7 @@
 // desktop/src/auth/AdminGate.tsx
 import { useEffect, useState, type ReactNode } from 'react';
 import { FirebaseError } from 'firebase/app';
+import { Droplets } from 'lucide-react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { auth, DesktopAppCheckError, initDesktopAppCheck } from '../firebase';
 
@@ -74,38 +75,76 @@ export default function AdminGate({ children }: { children: ReactNode }) {
   }), []);
 
   if (state === 'ready' && user) return <>{children}</>;
-  if (state === 'loading') return <p className="p-10 text-gray-500">Checking credentials…</p>;
+  if (state === 'loading') {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-100" role="status">
+        <div className="text-center">
+          <Droplets size={36} className="mx-auto mb-3 animate-pulse text-teal-600" aria-hidden="true" />
+          <p className="text-gray-500">Checking credentials…</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-800">
-      <form
-        className="w-80 space-y-3 rounded-2xl bg-white p-6 shadow-xl"
-        onSubmit={async (e) => {
-          e.preventDefault(); setError(''); setState('loading');
-          try {
-            await signInWithEmailAndPassword(auth, email.trim(), password);
-          } catch (err) {
-            console.error('[desktop-auth] Firebase sign-in failed.', errorSummary(err));
-            setState('signedOut');
-            setError(authErrorMessage(err));
-          }
-        }}
-      >
-        <h1 className="text-lg font-bold text-gray-800">Admin Console</h1>
-        {state === 'notAdmin' && (
-          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
-            This account does not have admin access.
+    <div className="flex min-h-screen bg-gray-100">
+      <div className="hidden w-[42%] flex-col justify-between bg-slate-900 p-10 text-gray-200 lg:flex">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-amber-300">
+            <Droplets size={22} aria-hidden="true" />
+          </span>
+          <div>
+            <p className="font-display text-lg leading-tight text-white">WatershedCrew</p>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-gray-400">Tillery Fields</p>
+          </div>
+        </div>
+        <div>
+          <h2 className="font-display text-4xl leading-tight text-white">The trail, at a glance.</h2>
+          <p className="mt-4 max-w-sm text-sm leading-relaxed text-gray-300">
+            Volunteers, events, forum activity, and everything waiting for review, in one place.
           </p>
-        )}
-        <input type="email" required value={email} onChange={e => setEmail(e.target.value)}
-          placeholder="Email" className="w-full rounded-lg border px-3 py-2" />
-        <input type="password" required value={password} onChange={e => setPassword(e.target.value)}
-          placeholder="Password" className="w-full rounded-lg border px-3 py-2" />
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <button className="w-full rounded-xl bg-teal-500 py-2.5 font-semibold text-white hover:bg-teal-600">
-          Sign in
-        </button>
-      </form>
+        </div>
+        <p className="text-xs text-gray-500">Administrators only.</p>
+      </div>
+      <div className="flex flex-1 items-center justify-center p-10">
+        <form
+          className="w-full max-w-sm space-y-4 rounded-2xl border border-gray-200 bg-white p-8 shadow-card"
+          onSubmit={async (e) => {
+            e.preventDefault(); setError(''); setState('loading');
+            try {
+              await signInWithEmailAndPassword(auth, email.trim(), password);
+            } catch (err) {
+              console.error('[desktop-auth] Firebase sign-in failed.', errorSummary(err));
+              setState('signedOut');
+              setError(authErrorMessage(err));
+            }
+          }}
+        >
+          <div>
+            <h1 className="font-display text-2xl text-gray-900">Sign in</h1>
+            <p className="mt-1 text-sm text-gray-500">Use your administrator account.</p>
+          </div>
+          {state === 'notAdmin' && (
+            <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+              This account does not have admin access.
+            </p>
+          )}
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-gray-700">Email</span>
+            <input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100" />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-gray-700">Password</span>
+            <input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100" />
+          </label>
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <button className="w-full rounded-xl bg-teal-600 py-2.5 font-semibold text-white hover:bg-teal-700">
+            Sign in
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
