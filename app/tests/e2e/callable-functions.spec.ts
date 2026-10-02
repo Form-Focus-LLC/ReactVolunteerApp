@@ -1,6 +1,8 @@
 import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { randomUUID } from 'node:crypto';
+import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp } from 'firebase-admin/app';
+import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -141,6 +143,12 @@ async function withAdminDb<T>(fn: (firestore: any) => Promise<T>): Promise<T> {
   return result;
 }
 
+async function withAdminStorage<T>(fn: (bucket: any) => Promise<T>): Promise<T> {
+  const app = initializeAdminApp({ projectId, storageBucket: clientConfig.storageBucket }, `storage-test-${randomUUID()}`);
+  try { return await fn(getAdminStorage(app).bucket()); }
+  finally { await deleteAdminApp(app); }
+}
+
 async function setDoc(docPath: string, data: Record<string, unknown>): Promise<void> {
   await withAdminDb(async (firestore) => {
     await firestore.doc(docPath).set(data);
@@ -192,18 +200,29 @@ async function setCustomClaims(uid: string, claims: Record<string, unknown>): Pr
   }
 }
 
+async function setEmailVerified(uid: string): Promise<void> {
+  const response = await fetch(`${authEmulatorUrl}/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-api-key`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ localId: uid, emailVerified: true }),
+  });
+  if (!response.ok) throw new Error(`Could not verify test email: ${await response.text()}`);
+}
+
 async function createSignedInUser(options: {
   email?: string;
   password?: string;
   name?: string;
   userName?: string;
   admin?: boolean;
+  unverified?: boolean;
 } = {}): Promise<TestUser> {
   const password = options.password ?? 'secret123';
   const email = options.email ?? uniqueEmail(options.admin ? 'admin' : 'user');
   const auth = createClientAuth();
   const credential = await createUserWithEmailAndPassword(auth, email, password);
   const uid = credential.user.uid;
+  if (!options.unverified) await setEmailVerified(uid);
   const userName = options.userName ?? (options.admin ? 'admin-tester' : 'user-tester');
 
   await setDoc(`users/${uid}`, {
@@ -366,25 +385,29 @@ test('public signup, mailing list, and client-error callables write server-owned
 
 test('account callables create, update, sync, and remove owned user data', async ({ request }) => {
   const email = uniqueEmail('created-account');
-  const password = 'secret123';
-  const created = await callFunction<{ uid: string }>(request, 'createAccount', {
+  const password = 'secret1234567';
+  const clientAuth = createClientAuth();
+  const credential = await createUserWithEmailAndPassword(clientAuth, email, password);
+  const created = await callFunction<{ uid: string }>(request, 'initializeAccountProfile', {
     name: 'Callable Account',
     userName: 'Callable Account',
-    email,
-    password,
-  });
+  }, await credential.user.getIdToken());
+  await setEmailVerified(created.uid);
 
   await tokenFor(email, password);
   await expectDocExists(`users/${created.uid}`, true);
   await expectDocExists('userNames/callable-account', true);
 
   const token = await tokenFor(email, password);
-  await expectCallableError(request, 'createAccount', {
+  const duplicateAuth = createClientAuth();
+  const duplicateCredential = await createUserWithEmailAndPassword(duplicateAuth, uniqueEmail('duplicate-user-name'), password);
+  await expectCallableError(request, 'initializeAccountProfile', {
     name: 'Duplicate Username',
     userName: 'Callable Account',
-    email: uniqueEmail('duplicate-user-name'),
-    password,
-  }, undefined, /user name is already taken/i);
+  }, await duplicateCredential.user.getIdToken(), /user name is already taken/i);
+  await expectCallableError(request, 'createAccount', {
+    name: 'Old Client', email: uniqueEmail('old-client'), password,
+  }, undefined, /update the app/i);
 
   await createSignedInUser({ name: 'Taken Account', userName: 'taken-account' });
   await expectCallableError(request, 'updateAccountProfile', {
@@ -404,6 +427,8 @@ test('account callables create, update, sync, and remove owned user data', async
     author: 'Updated Account',
     authorId: created.uid,
     authorUserName: 'updated-account',
+    title: 'Personal title',
+    content: 'Personal post body',
     replies: [{
       id: 'reply-1',
       author: 'Updated Account',
@@ -412,9 +437,34 @@ test('account callables create, update, sync, and remove owned user data', async
       text: 'Please remove me.',
     }],
   });
+  await setDoc('forumPendingReplies/owned-pending', {
+    authorId: created.uid,
+    reply: { author: 'Updated Account', authorId: created.uid, text: 'Personal pending reply' },
+  });
   await setDoc('rsvps/owned-rsvp', { userId: created.uid, eventId: 'event-1' });
   await setDoc('documents/owned-doc', { userId: created.uid, storagePath: `documents/${created.uid}/file.pdf` });
+  const storageAuth = createClientAuth();
+  await signInWithEmailAndPassword(storageAuth, email, password);
+  const ownedStorage = getClientStorage(storageAuth.app);
+  connectStorageEmulator(ownedStorage, emulatorHost, storagePort);
+  const orphanTicket = await callFunction<{ storagePath: string; ticketId: string }>(request, 'createDocumentUploadTicket', {
+    name: 'orphan.pdf', contentType: 'application/pdf', sizeBytes: 4, wantsThumbnail: false,
+  }, token);
+  const orphanPath = orphanTicket.storagePath;
+  await uploadStorageBytes(storageRef(ownedStorage, orphanPath), new Uint8Array([37, 80, 68, 70]), {
+    contentType: 'application/pdf',
+    customMetadata: { published: 'false', ticketId: orphanTicket.ticketId, role: 'document' },
+  });
   await setDoc('mailingList/owned-mail', { email });
+  await setDoc('volunteers/owned-volunteer', { email, name: 'Updated Account' });
+  await setDoc('profileMessages/owned-message', { userId: created.uid, userEmail: email, message: 'Personal support text' });
+  await setDoc('pollVotes/owned-vote', { userId: created.uid, voterKey: `u:${created.uid}`, optionId: 'choice' });
+  await setDoc('errorLogs/owned-error', { uid: created.uid, message: 'Personal error context' });
+  await setDoc(`rateLimits/forumPost:${created.uid}`, { count: 1 });
+  await setDoc('eventComments/owned-comment', { authorId: created.uid, authorName: 'Updated Account', body: 'Personal comment' });
+  await setDoc('eventCommentReports/owned-report', { reporterId: created.uid, targetAuthorId: 'other-user', reporterEmail: email });
+  await setDoc('eventCommentReports/target-report', { reporterId: 'other-user', targetAuthorId: created.uid, excerpt: 'Personal comment' });
+  await setDoc('overlayUploads/owned-upload', { uploadedBy: created.uid, uploadedByEmail: email });
   await setDoc('forumReports/reporter-owned', {
     reporterId: created.uid,
     targetAuthorId: 'other-user',
@@ -434,17 +484,63 @@ test('account callables create, update, sync, and remove owned user data', async
   await expectDocExists('userNames/updated-account', false);
   await expectDocExists('rsvps/owned-rsvp', false);
   await expectDocExists('documents/owned-doc', false);
+  await withAdminStorage(async bucket => {
+    const [exists] = await bucket.file(orphanPath).exists();
+    expect(exists).toBe(false);
+  });
   await expectDocExists('mailingList/owned-mail', false);
+  await expectDocExists('volunteers/owned-volunteer', false);
+  await expectDocExists('profileMessages/owned-message', false);
+  await expectDocExists('pollVotes/owned-vote', false);
+  await expectDocExists('errorLogs/owned-error', false);
+  await expectDocExists(`rateLimits/forumPost:${created.uid}`, false);
+  await expectDocExists('eventComments/owned-comment', false);
+  await expectDocExists('eventCommentReports/owned-report', false);
+  await expectDocExists('eventCommentReports/target-report', false);
+  await expectDocExists('overlayUploads/owned-upload', false);
   await expectDocExists('forumReports/reporter-owned', false);
 
   const post = await getDocData('forumPosts/owned-post');
   expect(post?.authorId).toBe('deleted');
+  expect(post?.content).toBe('[Removed after account deletion]');
+  expect(post?.replies[0].text).toBe('[Removed after account deletion]');
   expect(post?.replies[0].authorId).toBe('deleted');
+  expect(await getDocData('forumPendingReplies/owned-pending')).toMatchObject({
+    authorId: 'deleted', reply: { text: '[Removed after account deletion]' },
+  });
   expect(await getDocData('forumReports/target-owned')).toMatchObject({
     targetAuthorId: 'deleted',
     targetAuthorName: '[Deleted User]',
     targetAuthorUserName: 'deleted-user',
   });
+});
+
+test('unverified members cannot publish, vote, RSVP, report, or upload', async ({ request }) => {
+  const user = await createSignedInUser({ unverified: true, name: 'Unverified User', userName: 'unverified-user' });
+  await setDoc('polls/verification-poll', {
+    question: 'Which day?', status: 'published', audience: 'members',
+    options: [{ id: 'saturday', label: 'Saturday' }], tallies: { saturday: 0 }, totalVotes: 0,
+  });
+
+  const gated: Array<[string, Record<string, unknown>]> = [
+    ['submitForumPost', { title: 'Unverified', content: 'Should be blocked.' }],
+    ['submitReply', { postId: 'any', text: 'Should be blocked.' }],
+    ['castVote', { postId: 'any', type: 'up' }],
+    ['flagContent', { postId: 'any', reason: 'spam', details: 'Should be blocked.' }],
+    ['submitEventComment', { eventId: 'any', body: 'Should be blocked.' }],
+    ['editEventComment', { commentId: 'any', body: 'Should be blocked.' }],
+    ['reportEventComment', { commentId: 'any', reason: 'spam', details: 'Should be blocked.' }],
+    ['castPollVote', { pollId: 'verification-poll', optionId: 'saturday' }],
+    ['submitRsvp', { eventId: 'any', name: 'Unverified', email: user.email }],
+    ['createDocumentUploadTicket', { name: 'blocked.pdf', contentType: 'application/pdf', sizeBytes: 4 }],
+    ['createDocumentRecord', { ticketId: 'none', title: 'Blocked' }],
+  ];
+  for (const [name, data] of gated) {
+    await expectCallableError(request, name, data, user.token, /verify your email address/i);
+  }
+  expect(await collectionData('pollVotes')).toHaveLength(0);
+  expect(await collectionData('forumPosts')).toHaveLength(0);
+  expect(await collectionData('eventComments')).toHaveLength(0);
 });
 
 test('profile message callable requires auth and stores contact submissions', async ({ request }) => {
@@ -810,6 +906,9 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
   await setDoc('rsvps/managed-rsvp', { userId: user.uid });
   await setDoc('documents/managed-doc', { userId: user.uid });
   await setDoc('mailingList/managed-mail', { email: user.email });
+  await setDoc('profileMessages/managed-message', { userId: user.uid, userEmail: user.email });
+  await setDoc('eventComments/managed-comment', { authorId: user.uid, body: 'Personal comment' });
+  await setDoc('pollVotes/managed-vote', { userId: user.uid, voterKey: `u:${user.uid}` });
   await callFunction(request, 'adminDeleteUserData', { uid: user.uid, email: user.email }, admin.token);
   await expect(tokenFor(user.email, user.password)).rejects.toThrow();
   await expectDocExists(`users/${user.uid}`, false);
@@ -817,6 +916,9 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
   await expectDocExists('rsvps/managed-rsvp', false);
   await expectDocExists('documents/managed-doc', false);
   await expectDocExists('mailingList/managed-mail', false);
+  await expectDocExists('profileMessages/managed-message', false);
+  await expectDocExists('eventComments/managed-comment', false);
+  await expectDocExists('pollVotes/managed-vote', false);
 });
 
 test('admin forum and overlay moderation callables publish, reject, and delete records', async ({ request }) => {

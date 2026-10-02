@@ -2,14 +2,13 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
-import { db, adminAuth, adminStorage } from '../lib/firebaseAdmin';
+import { db, adminStorage } from '../lib/firebaseAdmin';
 import {
   anonymizeForumPosts,
   anonymizeForumReportsForTarget,
   anonymizePendingForumReplies,
   deleteByQuery,
-  deleteForumReportsForReporter,
-  deleteUserDocuments,
+  deleteAccountData,
 } from '../lib/userData';
 import {
   detectMalicious,
@@ -313,38 +312,12 @@ export const adminAnonymizeForumPosts = onCall(callableOptions, async (request) 
   return { changed: changedPosts + changedReports + changedPendingReplies };
 });
 
-export const adminDeleteUserData = onCall(callableOptions, async (request) => {
+export const adminDeleteUserData = onCall({ ...callableOptions, timeoutSeconds: 540 }, async (request) => {
   const { uid: adminUid } = requireAdmin(request);
   const uid = requireId(request.data?.uid, 'user id');
   if (uid === adminUid) throw new HttpsError('failed-precondition', 'You cannot delete your own admin account here.');
-  const userSnap = await db.collection('users').doc(uid).get();
-  const email = sanitizeEmail(request.data?.email) || sanitizeEmail(userSnap.data()?.email);
-  const userName = sanitizeUserName(userSnap.data()?.userName || '');
-  const failures: string[] = [];
-
-  // Fail closed before any long-running cleanup begins. Existing ID tokens
-  // can remain usable briefly after Auth deletion, so content callables also
-  // reject this profile state immediately.
-  if (userSnap.exists) {
-    try { await userSnap.ref.update({ accountStatus: 'deleting', moderated: true }); }
-    catch { failures.push('account lock'); }
-  }
-  try { await adminAuth.deleteUser(uid); }
-  catch (err: any) {
-    if (err?.code !== 'auth/user-not-found') failures.push('login account');
-  }
-
-  try { await anonymizeForumPosts(uid); await anonymizeForumReportsForTarget(uid); await anonymizePendingForumReplies(uid); } catch { failures.push('forum posts'); }
-  try { await deleteForumReportsForReporter(uid); } catch { failures.push('forum reports'); }
-  try { await deleteByQuery(db.collection('rsvps').where('userId', '==', uid)); } catch { failures.push('RSVPs'); }
-  try { await deleteUserDocuments(uid); } catch { failures.push('documents'); }
-  try { if (email) await deleteByQuery(db.collection('mailingList').where('email', '==', email)); } catch { failures.push('mailing list'); }
-  try { if (userName) await db.collection('userNames').doc(userName).delete(); } catch { failures.push('user name reservation'); }
-  try { await db.collection('users').doc(uid).delete(); } catch { failures.push('user profile'); }
-
-  if (failures.length) {
-    throw new HttpsError('internal', `Some data could not be removed: ${failures.join(', ')}.`);
-  }
+  try { await deleteAccountData(uid, sanitizeEmail(request.data?.email)); }
+  catch (err: any) { throw new HttpsError('internal', err?.message || 'Account deletion failed.'); }
   return { ok: true };
 });
 

@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
-import { clientIp, requireAdmin, requireAuth } from '../lib/guards';
+import { clientIp, requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import { requireActiveUserProfile } from '../lib/userProfile';
@@ -140,7 +140,7 @@ export const listEventComments = onCall(callableOptions, async (request) => {
 });
 
 export const submitEventComment = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `eventComment:${uid}`, max: 20, windowSeconds: 3600 });
 
   const eventId = requireEventId(request.data?.eventId);
@@ -175,7 +175,7 @@ export const submitEventComment = onCall(callableOptions, async (request) => {
 });
 
 export const editEventComment = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `eventCommentEdit:${uid}`, max: 40, windowSeconds: 3600 });
   const userData = await requireActiveUserProfile(uid);
 
@@ -239,7 +239,7 @@ export const deleteEventComment = onCall(callableOptions, async (request) => {
 
 // Same flag -> dialog -> report record flow the forum already uses.
 export const reportEventComment = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `eventCommentReport:${uid}`, max: 20, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
 

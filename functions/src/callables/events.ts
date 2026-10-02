@@ -1,13 +1,13 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
-import { requireAuth } from '../lib/guards';
+import { requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import { sanitizeRsvpForm, detectMalicious } from '../shared';
 
 export const submitRsvp = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `rsvp:${uid}`, max: 20, windowSeconds: 3600 });
 
   const eventId = request.data?.eventId;

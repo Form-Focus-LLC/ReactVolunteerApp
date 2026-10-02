@@ -45,5 +45,5 @@ export class CleanupPartialError extends AccountError {
 }
 
 export class PasswordTooWeakError extends AccountError {
-  constructor() { super('account/weak-password', 'Password must be at least 6 characters.'); this.name = 'PasswordTooWeakError'; }
+  constructor() { super('account/weak-password', 'Password must be at least 12 characters.'); this.name = 'PasswordTooWeakError'; }
 }

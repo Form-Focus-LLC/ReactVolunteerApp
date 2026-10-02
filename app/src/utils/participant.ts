@@ -1,7 +1,6 @@
-// Stable, non-identifying browser id used to enforce "one vote per person"
-// for guest poll voters. The raw value never leaves the browser in a readable
-// form: the callable hashes it together with a server-side salt and the poll
-// id before it is used as the vote document key.
+// Stable browser id used to limit repeat guest votes from one browser. The
+// client sends it to the callable, which hashes it with a server-side secret
+// and the poll id before storing the vote key. It is not proof of one person.
 
 const STORAGE_KEY = 'watershed:pollParticipantId';
 

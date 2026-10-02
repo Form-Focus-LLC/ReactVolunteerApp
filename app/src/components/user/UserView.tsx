@@ -21,6 +21,7 @@ import ReportContentModal from '../modals/ReportContentModal';
 import AboutMe from './AboutMe';
 import AccountMenu from '../shared/AccountMenu';
 import AppLink from '../shared/AppLink';
+import VerifyEmailBanner from './VerifyEmailBanner';
 import { pathForPage } from '../../router/routes';
 
 const EventMapModal = lazy(() => import('../modals/EventMapModal'));
@@ -84,6 +85,8 @@ export default function UserView() {
           </div>
         </div>
       </header>
+
+      <VerifyEmailBanner />
 
       <main className="p-6 sm:p-8 overflow-auto">
         <div>

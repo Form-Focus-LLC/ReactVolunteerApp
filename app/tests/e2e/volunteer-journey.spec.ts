@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp, type App as AdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -13,9 +15,12 @@ const firestorePort = Number.isInteger(requestedFirestorePort)
   ? requestedFirestorePort
   : 8080;
 let testEnv;
+let adminApp: AdminApp;
 
 test.beforeAll(async () => {
   process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${firestorePort}`;
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${Number(process.env.E2E_AUTH_PORT || 9099)}`;
+  adminApp = initializeAdminApp({ projectId }, 'volunteer-journey-e2e');
   testEnv = await initializeTestEnvironment({
     projectId,
     firestore: {
@@ -28,6 +33,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await testEnv?.cleanup();
+  if (adminApp) await deleteAdminApp(adminApp);
 });
 
 test.beforeEach(async () => {
@@ -137,10 +143,21 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await signupDialog.getByPlaceholder('Full Name').fill('E2E Tester');
   await signupDialog.getByPlaceholder('User Name').fill(`e2e-tester-${suffix}`);
   await signupDialog.getByPlaceholder('Email').fill(`e2e_${suffix}@example.test`);
-  await signupDialog.getByPlaceholder('Password', { exact: true }).fill('secret123');
-  await signupDialog.getByPlaceholder('Confirm Password').fill('secret123');
+  await signupDialog.getByPlaceholder('Password', { exact: true }).fill('secret1234567');
+  await signupDialog.getByPlaceholder('Confirm Password').fill('secret1234567');
   await signupDialog.getByRole('button', { name: /create account/i }).click();
   await expect(page.getByRole('button', { name: /account menu/i })).toBeVisible();
+  await expect(signupDialog).toHaveCount(0);
+  const email = `e2e_${suffix}@example.test`;
+  const authPort = Number(process.env.E2E_AUTH_PORT || 9099);
+  const uid = (await getAdminAuth(adminApp).getUserByEmail(email)).uid;
+  const verification = await page.request.post(`http://127.0.0.1:${authPort}/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-api-key`, {
+    headers: { Authorization: 'Bearer owner' },
+    data: { localId: uid, emailVerified: true },
+  });
+  expect(verification.ok()).toBe(true);
+  await page.getByRole('button', { name: /i verified my email/i }).click();
+  await expect(page.getByText(/verify your email address before posting/i)).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await page.getByRole('button', { name: /rsvp/i }).click();

@@ -3,7 +3,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
 import { callableOptions } from '../lib/options';
-import { clientIp, requireAdmin, requireAppCheck, requireAuth } from '../lib/guards';
+import { clientIp, requireAdmin, requireAppCheck, requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import {
@@ -485,6 +485,7 @@ export const castPollVote = onCall(pollCallableOptions, async (request) => {
     );
   }
   if (audience === 'members' && !uid) requireAuth(request);
+  if (uid) requireVerifiedEmail(request);
 
   const state = pollWindowState(
     { status: poll.status, opensAt: millis(poll.opensAt), closesAt: millis(poll.closesAt) },

@@ -74,12 +74,12 @@ export default function ChangePasswordModal({ open, onClose }) {
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">New password</label>
-              <input type="password" name="newPassword" autoComplete="new-password" required minLength={6} value={newPassword} onChange={e => setNewPassword(e.target.value)}
+              <input type="password" name="newPassword" autoComplete="new-password" required minLength={12} value={newPassword} onChange={e => setNewPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Confirm new password</label>
-              <input type="password" name="confirmPassword" autoComplete="new-password" required minLength={6} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
+              <input type="password" name="confirmPassword" autoComplete="new-password" required minLength={12} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </div>
 

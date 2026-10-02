@@ -12,10 +12,10 @@ vi.mock('firebase/firestore', async (orig) => ({
   onSnapshot: vi.fn(() => () => {}), serverTimestamp: vi.fn(), query: vi.fn(() => ({})),
   orderBy: vi.fn(), where: vi.fn(), getDoc: vi.fn(() => Promise.resolve({ exists: () => false })),
 }));
-vi.mock('firebase/auth', () => ({ onAuthStateChanged: vi.fn(() => () => {}), signOut: vi.fn() }));
+vi.mock('firebase/auth', () => ({ onIdTokenChanged: vi.fn(() => () => {}), signOut: vi.fn() }));
 vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {}, functions: {} }));
 vi.mock('../../src/libs/callables', () => ({
-  createAccountFn: vi.fn(),
+  initializeAccountProfileFn: vi.fn(),
   submitVolunteerSignupFn: vi.fn(),
   subscribeMailingListFn,
   submitRsvpFn: vi.fn(),
