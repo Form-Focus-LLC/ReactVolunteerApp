@@ -39,7 +39,7 @@ export default function HomePage() {
   return (
     <div className="mx-auto grid max-w-[1600px] items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-6">
-        <div className="bg-gradient-to-r from-teal-600 via-cyan-600 to-emerald-600 text-white rounded-2xl p-8 text-center">
+        <div className="bg-gradient-to-r from-slate-800 via-teal-700 to-amber-700 text-white rounded-2xl p-8 text-center shadow-sm">
           <Droplets size={40} className="mx-auto mb-3 opacity-80" />
           <h1 className="text-3xl font-bold mb-2">Creek &amp; Watershed Clean-Up</h1>
           <p className="text-teal-100">Protecting our local waterways together</p>

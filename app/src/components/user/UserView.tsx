@@ -62,8 +62,8 @@ export default function UserView() {
   }, [page, route.path, viewingDoc?.title]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-cyan-50 to-emerald-50">
-      <header className="sticky top-0 z-[1800] bg-white/95 backdrop-blur border-b border-teal-100 shadow-sm">
+    <div className="public-site-theme min-h-screen bg-gradient-to-br from-gray-100 via-amber-50 to-teal-50 text-gray-800">
+      <header className="sticky top-0 z-[1800] bg-white/95 backdrop-blur border-b border-gray-200 shadow-sm">
         <div className="px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2 mr-2">
             <Droplets className="text-teal-600" size={28} />

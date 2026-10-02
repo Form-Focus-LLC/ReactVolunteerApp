@@ -18,7 +18,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center text-center p-8 bg-gradient-to-br from-teal-50 to-emerald-50">
+        <div className="public-site-theme min-h-screen flex items-center justify-center text-center p-8 bg-gradient-to-br from-gray-100 via-amber-50 to-teal-50">
           <div>
             <h1 className="text-2xl font-bold text-gray-800 mb-2">Something went wrong.</h1>
             <p className="text-gray-500 mb-6">The team has been notified. Please reload the page.</p>

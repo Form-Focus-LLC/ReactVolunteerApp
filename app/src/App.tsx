@@ -8,7 +8,7 @@ const AdminView = lazy(() => import('./components/admin/AdminView'));
 
 function LoadingScreen({ message = 'Loading...' }: { message?: string }) {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-teal-50 to-emerald-50 flex items-center justify-center" role="status">
+    <div className="public-site-theme min-h-screen bg-gradient-to-br from-gray-100 via-amber-50 to-teal-50 flex items-center justify-center" role="status">
       <div className="text-center"><Droplets size={48} className="text-teal-600 mx-auto mb-4 animate-pulse" /><p className="text-gray-500 text-lg">{message}</p></div>
     </div>
   );
