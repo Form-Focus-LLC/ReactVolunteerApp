@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
-import { requireAdmin, requireAuth } from '../lib/guards';
+import { requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminStorage } from '../lib/firebaseAdmin';
 import { randomId } from '../lib/ids';
@@ -250,7 +250,7 @@ export const listPublicDocuments = onCall(callableOptions, async () => {
 // Reserves the only Storage paths a member may create. Quota state is updated
 // in the same transaction, preventing parallel requests from racing the cap.
 export const createDocumentUploadTicket = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await requireActiveUserProfile(uid);
   await enforceRateLimit({ key: `documentTicketHour:${uid}`, max: 12, windowSeconds: 3600 });
   await enforceRateLimit({ key: `documentTicketDay:${uid}`, max: 30, windowSeconds: 24 * 3600 });
@@ -328,7 +328,7 @@ export const createDocumentUploadTicket = onCall(callableOptions, async (request
 });
 
 async function finalizeDocument(request: any, adminUpload: boolean): Promise<{ id: string }> {
-  const auth = adminUpload ? requireAdmin(request) : requireAuth(request);
+  const auth = adminUpload ? requireAdmin(request) : requireVerifiedEmail(request);
   const { uid } = auth;
   const profile = await requireActiveUserProfile(uid);
   await enforceRateLimit({ key: `documentFinalize:${uid}`, max: 30, windowSeconds: 3600 });

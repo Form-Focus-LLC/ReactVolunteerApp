@@ -17,7 +17,7 @@ vi.mock('firebase/firestore', async (orig) => ({
 }));
 
 vi.mock('firebase/auth', () => ({
-  onAuthStateChanged: vi.fn(() => () => {}),
+  onIdTokenChanged: vi.fn(() => () => {}),
   signOut: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
@@ -31,7 +31,7 @@ vi.mock('firebase/auth', () => ({
 
 vi.mock('../../src/firebase', () => ({ auth: {}, db: {}, storage: {}, functions: {} }));
 vi.mock('../../src/libs/callables', () => ({
-  createAccountFn: vi.fn(),
+  initializeAccountProfileFn: vi.fn(),
   submitVolunteerSignupFn: vi.fn(),
   subscribeMailingListFn: vi.fn(),
   submitRsvpFn: vi.fn(),

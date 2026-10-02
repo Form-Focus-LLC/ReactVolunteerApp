@@ -1,6 +1,6 @@
 // hooks/useAuth.js
 import { useState, useEffect } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onIdTokenChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { logError } from '../utils/logError';
@@ -13,7 +13,7 @@ export function useAuth() {
   const [userVotes, setUserVotes] = useState({});
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    const unsub = onIdTokenChanged(auth, async (user) => {
       try {
         if (user) {
           const token = await user.getIdTokenResult();
@@ -27,6 +27,7 @@ export function useAuth() {
             name: data.name || user.displayName || '',
             userName: data.userName || '',
             email: user.email || data.email || '',
+            emailVerified: user.emailVerified === true,
             moderated: data.moderated === true,
             reportedContent: data.reportedContent || {},
           });

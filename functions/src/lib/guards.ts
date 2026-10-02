@@ -8,6 +8,14 @@ export function requireAuth(request: CallableRequest) {
   return { uid: request.auth.uid, token: request.auth.token };
 }
 
+export function requireVerifiedEmail(request: CallableRequest) {
+  const auth = requireAuth(request);
+  if (auth.token.email_verified !== true) {
+    throw new HttpsError('permission-denied', 'Verify your email address before participating.');
+  }
+  return auth;
+}
+
 export function requireAdmin(request: CallableRequest) {
   const auth = requireAuth(request);
   if (auth.token.admin !== true) {

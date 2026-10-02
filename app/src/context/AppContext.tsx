@@ -1,7 +1,7 @@
 // context/AppContext.jsx
 import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { deleteObject, ref, uploadBytes } from 'firebase/storage';
 import { auth, storage } from '../firebase';
 import {
@@ -31,7 +31,7 @@ import { requestPasswordReset } from '../services/accountService';
 import BackendProgressOverlay from '../components/shared/BackendProgressOverlay';
 
 import {
-  createAccountFn, submitVolunteerSignupFn, subscribeMailingListFn, submitProfileMessageFn,
+  initializeAccountProfileFn, submitVolunteerSignupFn, subscribeMailingListFn, submitProfileMessageFn,
   submitRsvpFn, cancelRsvpFn, submitForumPostFn, submitReplyFn, castVoteFn, flagContentFn,
   callableErrorMessage,
   createDocumentUploadTicketFn, createDocumentRecordFn, createAdminDocumentRecordFn, setDocumentStatusFn,
@@ -204,14 +204,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
   if (!cleanUserName) { setAuthError('Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.'); return; }
   if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
-  if (authForm.password.length < 6) { setAuthError('Password must be at least 6 characters.'); return; }
+  if (authForm.password.length < 12) { setAuthError('Password must be at least 12 characters.'); return; }
   if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
   const { blocked, reason } = detectMalicious(cleanName);
   if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
   try {
     await runBackendTask('Creating your account...', async () => {
-      await createAccountFn({ name: cleanName, userName: cleanUserName, email: cleanEmail, password: authForm.password });
-      await signInWithEmailAndPassword(auth, cleanEmail, authForm.password); // auth listener populates currentUser
+      const existing = auth.currentUser;
+      const user = existing?.email === cleanEmail && !currentUser?.userName
+        ? existing
+        : (await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password)).user;
+      await initializeAccountProfileFn({ name: cleanName, userName: cleanUserName });
+      setCurrentUser({
+        id: user.uid, name: cleanName, userName: cleanUserName,
+        email: cleanEmail, emailVerified: user.emailVerified === true,
+        moderated: false, reportedContent: {},
+      });
+      if (!user.emailVerified) {
+        try { await sendEmailVerification(user); }
+        catch (error) { logError(error, 'sendEmailVerification'); }
+      }
     });
     setShowAuthModal(false);
     setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });

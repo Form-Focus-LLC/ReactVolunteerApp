@@ -1,4 +1,4 @@
-export { createAccount, deleteOwnAccountData, updateAccountProfile, syncUserEmail } from './callables/auth';
+export { createAccount, initializeAccountProfile, deleteOwnAccountData, updateAccountProfile, syncUserEmail } from './callables/auth';
 export { submitVolunteerSignup, subscribeMailingList, submitProfileMessage } from './callables/public';
 export { submitRsvp, cancelRsvp } from './callables/events';
 export { submitForumPost, submitReply, castVote, flagContent } from './callables/forum';

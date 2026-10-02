@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   deleteDoc: vi.fn(),
   getDocs: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
+  sendEmailVerification: vi.fn(),
   updateProfile: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
   signOut: vi.fn(),
@@ -21,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   uploadBytes: vi.fn(),
   getDownloadURL: vi.fn(),
   logError: vi.fn(),
-  createAccountFn: vi.fn(),
+  initializeAccountProfileFn: vi.fn(),
   submitVolunteerSignupFn: vi.fn(),
   subscribeMailingListFn: vi.fn(),
   submitProfileMessageFn: vi.fn(),
@@ -97,6 +98,7 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('firebase/auth', () => ({
   createUserWithEmailAndPassword: mocks.createUserWithEmailAndPassword,
+  sendEmailVerification: mocks.sendEmailVerification,
   updateProfile: mocks.updateProfile,
   signInWithEmailAndPassword: mocks.signInWithEmailAndPassword,
   signOut: mocks.signOut,
@@ -126,7 +128,7 @@ vi.mock('../../src/libs/callables', () => {
   // updating this list for every new callable.
   const stubs = new Map();
   const defined = {
-  createAccountFn: mocks.createAccountFn,
+  initializeAccountProfileFn: mocks.initializeAccountProfileFn,
   submitVolunteerSignupFn: mocks.submitVolunteerSignupFn,
   subscribeMailingListFn: mocks.subscribeMailingListFn,
   submitProfileMessageFn: mocks.submitProfileMessageFn,
@@ -300,7 +302,8 @@ beforeEach(() => {
   mocks.updateDoc.mockResolvedValue(undefined);
   mocks.deleteDoc.mockResolvedValue(undefined);
   mocks.getDocs.mockResolvedValue({ docs: [] });
-  mocks.createUserWithEmailAndPassword.mockResolvedValue({ user: { uid: 'new-user' } });
+  mocks.createUserWithEmailAndPassword.mockResolvedValue({ user: { uid: 'new-user', emailVerified: false } });
+  mocks.sendEmailVerification.mockResolvedValue(undefined);
   mocks.updateProfile.mockResolvedValue(undefined);
   mocks.signInWithEmailAndPassword.mockResolvedValue({ user: { uid: 'signed-in-user' } });
   mocks.signOut.mockResolvedValue(undefined);
@@ -312,7 +315,7 @@ beforeEach(() => {
   mocks.getBlob.mockResolvedValue(new Blob(['ok'], { type: 'application/pdf' }));
   mocks.uploadBytes.mockResolvedValue({});
   mocks.getDownloadURL.mockResolvedValue('https://example.test/document.pdf');
-  mocks.createAccountFn.mockResolvedValue({ data: { uid: 'new-user' } });
+  mocks.initializeAccountProfileFn.mockResolvedValue({ data: { uid: 'new-user' } });
   mocks.submitVolunteerSignupFn.mockResolvedValue({ data: { ok: true } });
   mocks.subscribeMailingListFn.mockResolvedValue({ data: { ok: true } });
   mocks.submitProfileMessageFn.mockResolvedValue({ data: { ok: true } });
@@ -528,7 +531,7 @@ describe('authentication flows', () => {
     expect(screen.queryByPlaceholderText('Confirm Password')).not.toBeInTheDocument();
   });
 
-  it('creates an account through the callable and signs in', async () => {
+  it('creates an account in Firebase Auth, initializes its profile, and sends verification', async () => {
     renderWithProvider(<AuthHarness mode="signup" />);
     const user = userEvent.setup();
 
@@ -536,17 +539,16 @@ describe('authentication flows', () => {
     await user.type(screen.getByPlaceholderText('Full Name'), 'Jane Walker');
     await user.type(screen.getByPlaceholderText('User Name'), 'jane-walker');
     await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
-    await user.type(screen.getByPlaceholderText('Password'), 'secret123');
-    await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret123');
+    await user.type(screen.getByPlaceholderText('Password'), 'secret1234567');
+    await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret1234567');
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
-    await waitFor(() => expect(mocks.createAccountFn).toHaveBeenCalledWith({
+    await waitFor(() => expect(mocks.initializeAccountProfileFn).toHaveBeenCalledWith({
       name: 'Jane Walker',
       userName: 'jane-walker',
-      email: 'jane@example.com',
-      password: 'secret123',
     }));
-    expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith({}, 'jane@example.com', 'secret123');
+    expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith({}, 'jane@example.com', 'secret1234567');
+    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(expect.objectContaining({ uid: 'new-user' }));
   });
 
   it('keeps the sign-in modal open with a friendly error on auth failure', async () => {

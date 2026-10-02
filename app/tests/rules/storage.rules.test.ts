@@ -27,7 +27,8 @@ beforeAll(async () => {
 afterAll(() => env.cleanup());
 
 const adminStorage = () => env.authenticatedContext('admin1', { admin: true }).storage();
-const userStorage = () => env.authenticatedContext('user1').storage();
+const userStorage = () => env.authenticatedContext('user1', { email_verified: true }).storage();
+const unverifiedStorage = () => env.authenticatedContext('user1', { email_verified: false }).storage();
 const otherStorage = () => env.authenticatedContext('user2').storage();
 const anonStorage = () => env.unauthenticatedContext().storage();
 
@@ -78,6 +79,10 @@ describe('document storage rules', () => {
       customMetadata: { published: 'false' },
     }));
     await assertFails(anonStorage().ref(`documents/user1/${ticketId}.pdf`).put(pdf, {
+      contentType: 'application/pdf',
+      customMetadata: { published: 'false', ticketId, role: 'document' },
+    }));
+    await assertFails(unverifiedStorage().ref(`documents/user1/${ticketId}.pdf`).put(pdf, {
       contentType: 'application/pdf',
       customMetadata: { published: 'false', ticketId, role: 'document' },
     }));

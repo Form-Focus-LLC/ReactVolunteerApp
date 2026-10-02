@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
-import { requireAuth } from '../lib/guards';
+import { requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import { randomId } from '../lib/ids';
@@ -32,7 +32,7 @@ function reportExcerpt(value: unknown): string {
 }
 
 export const submitForumPost = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `forumPost:${uid}`, max: 10, windowSeconds: 3600 });
 
   const { title, content } = request.data ?? {};
@@ -69,7 +69,7 @@ export const submitForumPost = onCall(callableOptions, async (request) => {
 });
 
 export const submitReply = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `reply:${uid}`, max: 30, windowSeconds: 3600 });
 
   const postId = request.data?.postId;
@@ -123,7 +123,7 @@ export const submitReply = onCall(callableOptions, async (request) => {
 });
 
 export const castVote = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `vote:${uid}`, max: 120, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
 
@@ -178,7 +178,7 @@ export const castVote = onCall(callableOptions, async (request) => {
 });
 
 export const flagContent = onCall(callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `flag:${uid}`, max: 30, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
 

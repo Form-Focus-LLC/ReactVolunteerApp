@@ -37,9 +37,12 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'firebase'],
   },
   server: {
+    host: '127.0.0.1',
     port: 5173,
     strictPort: true,
-    fs: { allow: [path.resolve(__dirname, '..')] },
+    fs: {
+      allow: [path.resolve(__dirname), appSrc, path.resolve(__dirname, '../shared'), path.resolve(__dirname, '../node_modules')],
+    },
   },
   build: { outDir: 'dist', emptyOutDir: true },
 });

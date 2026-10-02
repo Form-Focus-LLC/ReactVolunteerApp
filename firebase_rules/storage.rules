@@ -10,6 +10,9 @@ service firebase.storage {
         && request.auth.token.admin == true;
     }
     function isOwner(userId) { return signedIn() && request.auth.uid == userId; }
+    function isVerifiedOwner(userId) {
+      return isOwner(userId) && request.auth.token.email_verified == true;
+    }
     function isAllowedDocumentType() {
       return request.resource.contentType.matches('application/pdf|image/jpeg|image/png');
     }
@@ -84,7 +87,7 @@ service firebase.storage {
       // A callable reserves the exact file name, owner, type, size, and expiry
       // in Firestore. This makes per-account quotas enforceable and prevents
       // clients from manufacturing unlimited object paths.
-      allow create: if isOwner(userId)
+      allow create: if isVerifiedOwner(userId)
                     && hasValidDocumentUploadTicket(userId, fileName);
 
       allow update: if isAdmin()

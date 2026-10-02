@@ -13,7 +13,10 @@ export default {
     dedupe: ['react', 'react-dom', 'firebase'],
   },
   server: {
-    fs: { allow: ['..'] },
+    host: '127.0.0.1',
+    fs: {
+      allow: [path.resolve(__dirname), path.resolve(__dirname, '../app'), path.resolve(__dirname, '../shared'), path.resolve(__dirname, '../node_modules')],
+    },
   },
   plugins: [
     react(),

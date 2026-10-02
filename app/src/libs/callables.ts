@@ -1,7 +1,7 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '@runtime/firebase';
-export const createAccountFn = httpsCallable(functions, 'createAccount');
-export const deleteOwnAccountDataFn = httpsCallable(functions, 'deleteOwnAccountData');
+export const initializeAccountProfileFn = httpsCallable(functions, 'initializeAccountProfile');
+export const deleteOwnAccountDataFn = httpsCallable(functions, 'deleteOwnAccountData', { timeout: 540_000 });
 export const submitVolunteerSignupFn = httpsCallable(functions, 'submitVolunteerSignup');
 export const subscribeMailingListFn = httpsCallable(functions, 'subscribeMailingList');
 export const submitProfileMessageFn = httpsCallable(functions, 'submitProfileMessage');
@@ -42,7 +42,7 @@ export const deleteOverlayUploadFn = httpsCallable(functions, 'deleteOverlayUplo
 export const toggleUserModerationFn = httpsCallable(functions, 'toggleUserModeration');
 export const saveAdminUserProfileFn = httpsCallable(functions, 'saveAdminUserProfile');
 export const adminAnonymizeForumPostsFn = httpsCallable(functions, 'adminAnonymizeForumPosts');
-export const adminDeleteUserDataFn = httpsCallable(functions, 'adminDeleteUserData');
+export const adminDeleteUserDataFn = httpsCallable(functions, 'adminDeleteUserData', { timeout: 540_000 });
 export const replyToProfileMessageFn = httpsCallable(functions, 'replyToProfileMessage');
 export const saveSiteContentFn = httpsCallable(functions, 'saveSiteContent');
 

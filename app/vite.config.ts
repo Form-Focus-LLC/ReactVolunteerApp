@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
+import path from 'node:path'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -35,6 +36,13 @@ export default defineConfig({
     },
   },
   server: {
-    fs: { allow: ['..'] }, // allows importing ../../firebase.config.json
+    host: '127.0.0.1',
+    fs: {
+      allow: [
+        path.dirname(fileURLToPath(import.meta.url)),
+        fileURLToPath(new URL('../shared/', import.meta.url)),
+        fileURLToPath(new URL('../node_modules/', import.meta.url)),
+      ],
+    },
   }
 })

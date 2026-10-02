@@ -34,7 +34,7 @@ export default function PollsPage() {
           <BarChart3 className="text-teal-600" aria-hidden="true" />Neighborhood polls
         </h2>
         <p className="mt-1 text-sm text-gray-500">
-          Quick questions from the crew. Every poll counts one response per person.
+          Quick questions from the crew. Voting is limited by account or browser, not verified as one response per person.
         </p>
       </div>
 

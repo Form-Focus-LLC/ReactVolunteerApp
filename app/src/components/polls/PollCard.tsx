@@ -50,8 +50,9 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
   const membersOnly = poll.audience === 'members';
   const guestsOnly = poll.audience === 'guests';
   const needsSignIn = membersOnly && !currentUser;
+  const needsVerification = currentUser?.emailVerified === false;
   const blockedGuestOnly = guestsOnly && !!currentUser;
-  const canVote = poll.state === 'open' && !needsSignIn && !blockedGuestOnly
+  const canVote = poll.state === 'open' && !needsSignIn && !needsVerification && !blockedGuestOnly
     && (!poll.hasVoted || poll.allowVoteChange);
   const groupName = `poll-${poll.id}`;
 
@@ -118,6 +119,9 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
             <Lock size={12} aria-hidden="true" /> Members only
           </span>
         )}
+        {!membersOnly && (
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">Informal survey</span>
+        )}
         {!poll.privateVotes && (
           <span className="flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
             <Eye size={12} aria-hidden="true" /> Responses are public
@@ -136,6 +140,7 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
           : poll.question}
       </h3>
       {poll.description && <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">{poll.description}</p>}
+      {!membersOnly && <p className="mt-1 text-xs text-gray-500">Guest votes identify a browser, not a person. Results should not be used for binding decisions.</p>}
       {poll.notes && <p className="mt-1 whitespace-pre-wrap text-xs text-gray-400">{poll.notes}</p>}
 
       {(poll.opensAt || poll.closesAt) && (
@@ -198,6 +203,7 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
           </button>
         )}
         {blockedGuestOnly && <p className="text-sm text-gray-500">This poll is for neighbors without an account.</p>}
+        {needsVerification && <p className="text-sm text-amber-700">Verify your email address before voting.</p>}
         {!poll.privateVotes && (
           <p className="text-xs text-blue-700">
             {currentUser

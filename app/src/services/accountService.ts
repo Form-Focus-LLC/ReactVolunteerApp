@@ -132,7 +132,7 @@ export async function updateDisplayName(newName: string): Promise<void> {
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw new AccountNotSignedInError();
-  if (newPassword.length < 6) throw new PasswordTooWeakError();
+  if (newPassword.length < 12) throw new PasswordTooWeakError();
 
   await reauthenticate(currentPassword);
 
