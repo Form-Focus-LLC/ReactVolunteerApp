@@ -20,8 +20,10 @@ const apply = process.argv.includes('--apply');
 const account = cliAuth.getGlobalDefaultAccount();
 assert.ok(account?.tokens?.refresh_token, 'Run firebase login first');
 const client = new OAuth2Client(cliApi.clientId(), cliApi.clientSecret());
-// Tokens remain in memory and are never logged, passed as shell arguments, or saved.
-client.setCredentials(account.tokens);
+// Refresh in memory instead of using the CLI's cached access token. The CLI's
+// expires_at field is not the OAuth client's expiry_date field.
+// Tokens are never logged, passed as shell arguments, or saved.
+client.setCredentials({ refresh_token: account.tokens.refresh_token });
 
 async function request(url, method = 'GET', data) {
   try {

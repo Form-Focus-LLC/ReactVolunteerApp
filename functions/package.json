@@ -1,9 +1,9 @@
 {
   "name": "functions",
   "scripts": {
-    "lint": "node ../node_modules/typescript/bin/tsc --noEmit",
-    "typecheck": "node ../node_modules/typescript/bin/tsc --noEmit",
-    "build": "node ../scripts/sync-config-to-functions.mjs && node ../node_modules/typescript/bin/tsc",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "build": "node ../scripts/sync-config-to-functions.mjs && tsc",
     "serve": "npm run build && firebase emulators:start --only functions",
     "deploy": "firebase deploy --only functions"
   },
@@ -19,6 +19,7 @@
     "typescript": "^6.0.3"
   },
   "overrides": {
+    "@fastify/busboy": "3.2.2",
     "qs": "6.16.0",
     "gaxios": "7.3.1",
     "protobufjs": "7.6.6",

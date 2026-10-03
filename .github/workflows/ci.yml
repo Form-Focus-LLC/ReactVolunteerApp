@@ -40,7 +40,17 @@ jobs:
           java-version: '21'
 
       - name: Install locked dependencies
-        run: npm ci
+        run: npm ci --no-audit
+
+      - name: Audit root production dependencies
+        run: npm audit --omit=dev
+
+      - name: Install, audit, and build standalone Functions deployment dependencies
+        working-directory: functions
+        run: |
+          npm ci --workspaces=false --no-audit
+          npm audit --omit=dev --workspaces=false
+          npm run build --workspaces=false
 
       - name: Verify Firebase/runtime configuration
         run: npm run verify:config
