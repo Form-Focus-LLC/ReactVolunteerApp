@@ -2,6 +2,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions/v2';
 import { adminStorage } from '../lib/firebaseAdmin';
 import { runtimeConfig } from '../generatedConfig';
+import { runtimeIdentity } from '../lib/runtimeIdentity';
 import { isEventImagePath } from '../shared';
 
 function imagePaths(data: FirebaseFirestore.DocumentData | undefined, eventId: string): string[] {
@@ -21,7 +22,7 @@ function imagePaths(data: FirebaseFirestore.DocumentData | undefined, eventId: s
 // admin panel, the object itself is deleted here. Deleting the whole event
 // clears the entire `events/{eventId}/` prefix so nothing is left behind.
 export const cleanupEventImages = onDocumentWritten(
-  { document: 'events/{eventId}', region: runtimeConfig.region },
+  { document: 'events/{eventId}', region: runtimeConfig.region, serviceAccount: runtimeIdentity.media },
   async (event) => {
     const eventId = event.params.eventId;
     const before = event.data?.before;

@@ -2,13 +2,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FirebaseError } from 'firebase/app';
 import { Droplets } from 'lucide-react';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
-import { auth, DesktopAppCheckError, initDesktopAppCheck } from '../firebase';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { auth, DesktopAppCheckError, initDesktopAppCheck, signInFromBrowser } from '../firebase';
 
 type GateState = 'loading' | 'signedOut' | 'notAdmin' | 'ready';
 
 function authErrorMessage(error: unknown): string {
-  if (!(error instanceof FirebaseError)) return 'Sign-in failed unexpectedly. Please try again.';
+  if (!(error instanceof FirebaseError)) return error instanceof Error ? error.message : 'Browser sign-in failed. Please try again.';
 
   switch (error.code) {
     case 'auth/invalid-credential':
@@ -43,8 +43,6 @@ function errorSummary(error: unknown): { code?: string; message: string } {
 export default function AdminGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<GateState>('loading');
   const [user, setUser] = useState<User | null>(null);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => onAuthStateChanged(auth, async (u) => {
@@ -112,7 +110,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
           onSubmit={async (e) => {
             e.preventDefault(); setError(''); setState('loading');
             try {
-              await signInWithEmailAndPassword(auth, email.trim(), password);
+              await signInFromBrowser();
             } catch (err) {
               console.error('[desktop-auth] Firebase sign-in failed.', errorSummary(err));
               setState('signedOut');
@@ -122,26 +120,16 @@ export default function AdminGate({ children }: { children: ReactNode }) {
         >
           <div>
             <h1 className="font-display text-2xl text-gray-900">Sign in</h1>
-            <p className="mt-1 text-sm text-gray-500">Use your administrator account.</p>
+            <p className="mt-1 text-sm text-gray-500">Continue in your browser using your administrator account, then return here.</p>
           </div>
           {state === 'notAdmin' && (
             <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
               This account does not have admin access.
             </p>
           )}
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-gray-700">Email</span>
-            <input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100" />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-gray-700">Password</span>
-            <input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100" />
-          </label>
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <button className="w-full rounded-xl bg-teal-600 py-2.5 font-semibold text-white hover:bg-teal-700">
-            Sign in
+            Sign in with browser
           </button>
         </form>
       </div>

@@ -1,6 +1,6 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
-import { callableOptions } from '../lib/options';
+import { callableOptions, identityCallableOptions, mediaCallableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
 import { db, adminStorage } from '../lib/firebaseAdmin';
 import {
@@ -212,7 +212,7 @@ export const toggleOverlayPublished = onCall(callableOptions, async (request) =>
   return { published: next };
 });
 
-export const approveOverlayUpload = onCall(callableOptions, async (request) => {
+export const approveOverlayUpload = onCall(mediaCallableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const uploadId = requireId(request.data?.uploadId, 'overlay upload id');
   const uploadRef = db.collection('overlayUploads').doc(uploadId);
@@ -243,7 +243,7 @@ export const approveOverlayUpload = onCall(callableOptions, async (request) => {
   return { id: overlayRef.id };
 });
 
-export const rejectOverlayUpload = onCall(callableOptions, async (request) => {
+export const rejectOverlayUpload = onCall(mediaCallableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const note = enforceLimit(sanitizeMultiline(request.data?.note), LIMITS.comment);
   await db.collection('overlayUploads').doc(requireId(request.data?.uploadId, 'overlay upload id')).update({
@@ -255,7 +255,7 @@ export const rejectOverlayUpload = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const deleteOverlayUpload = onCall(callableOptions, async (request) => {
+export const deleteOverlayUpload = onCall(mediaCallableOptions, async (request) => {
   requireAdmin(request);
   await db.collection('overlayUploads').doc(requireId(request.data?.uploadId, 'overlay upload id')).delete();
   return { ok: true };
@@ -312,7 +312,7 @@ export const adminAnonymizeForumPosts = onCall(callableOptions, async (request) 
   return { changed: changedPosts + changedReports + changedPendingReplies };
 });
 
-export const adminDeleteUserData = onCall({ ...callableOptions, timeoutSeconds: 540 }, async (request) => {
+export const adminDeleteUserData = onCall({ ...identityCallableOptions, timeoutSeconds: 540 }, async (request) => {
   const { uid: adminUid } = requireAdmin(request);
   const uid = requireId(request.data?.uid, 'user id');
   if (uid === adminUid) throw new HttpsError('failed-precondition', 'You cannot delete your own admin account here.');

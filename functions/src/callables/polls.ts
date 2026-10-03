@@ -1,5 +1,6 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
+import { runtimeIdentity } from '../lib/runtimeIdentity';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
 import { callableOptions } from '../lib/options';
@@ -27,7 +28,7 @@ const POLLS = 'polls';
 const VOTES = 'pollVotes';
 const PARTICIPANT_PATTERN = /^[A-Za-z0-9_-]{16,100}$/;
 const pollVoteSalt = defineSecret('POLL_VOTE_SALT');
-const pollCallableOptions = { ...callableOptions, secrets: [pollVoteSalt] };
+const pollCallableOptions = { ...callableOptions, serviceAccount: runtimeIdentity.polls, secrets: [pollVoteSalt] };
 
 function pollVoteSaltValue(): string {
   if (process.env.FUNCTIONS_EMULATOR === 'true') {

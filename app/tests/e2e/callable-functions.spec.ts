@@ -344,6 +344,24 @@ test.afterEach(async () => {
   await Promise.all(clientApps.splice(0).map((app) => deleteApp(app).catch(() => undefined)));
 });
 
+test('desktop browser handoff rejects members and signs only an authenticated administrator', async ({ request }) => {
+  const user = await createSignedInUser();
+  const denied = await request.post(`${callableBaseUrl}/issueDesktopSignInToken`, {
+    headers: { Authorization: `Bearer ${user.token}` }, data: { data: null },
+  });
+  expect(denied.status()).toBe(403);
+  const admin = await createSignedInUser({ admin: true });
+  const { customToken } = await callFunction<{ customToken: string }>(request, 'issueDesktopSignInToken', null, admin.token);
+  const signedIn = await request.post(`${authEmulatorUrl}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo-api-key`, {
+    data: { token: customToken, returnSecureToken: true },
+  });
+  expect(signedIn.ok()).toBe(true);
+  const result = await signedIn.json();
+  const claims = JSON.parse(Buffer.from(result.idToken.split('.')[1], 'base64url').toString('utf8'));
+  expect(claims.sub).toBe(admin.uid);
+  expect(claims.admin).toBe(true);
+});
+
 test('public signup, mailing list, and client-error callables write server-owned records', async ({ request }) => {
   await callFunction(request, 'submitVolunteerSignup', {
     name: ' Public Volunteer ',

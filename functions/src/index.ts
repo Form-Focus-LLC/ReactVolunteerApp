@@ -3,7 +3,7 @@ export { submitVolunteerSignup, subscribeMailingList, submitProfileMessage } fro
 export { submitRsvp, cancelRsvp } from './callables/events';
 export { submitForumPost, submitReply, castVote, flagContent } from './callables/forum';
 export { logClientError } from './callables/clientError';
-export { issueDesktopAppCheckToken } from './callables/desktopAppCheck';
+export { issueDesktopAppCheckToken, issueDesktopSignInToken } from './callables/desktopAppCheck';
 export {
   listPublicDocuments,
   createDocumentUploadTicket,

@@ -1,6 +1,6 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { callableOptions } from '../lib/options';
+import { mediaCallableOptions as callableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminStorage } from '../lib/firebaseAdmin';

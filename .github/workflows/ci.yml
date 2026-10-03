@@ -56,6 +56,9 @@ jobs:
       - name: Build app and Firebase Functions
         run: npm run build
 
+      - name: Verify explicit Function identities and secret isolation
+        run: npm run verify:runtime-identities
+
       - name: Run Firestore and Storage rules tests
         env:
           FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
@@ -63,6 +66,11 @@ jobs:
 
       - name: Install Chromium for browser tests
         run: npx playwright install --with-deps chromium
+
+      - name: Verify desktop authentication and build
+        run: |
+          npm run test --workspace @watershed/desktop
+          npm run build:renderer --workspace @watershed/desktop
 
       - name: Run browser and callable integration tests
         env:

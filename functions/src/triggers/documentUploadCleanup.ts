@@ -2,6 +2,7 @@ import { logger } from 'firebase-functions/v2';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { Timestamp } from 'firebase-admin/firestore';
 import { runtimeConfig } from '../generatedConfig';
+import { runtimeIdentity } from '../lib/runtimeIdentity';
 import { db } from '../lib/firebaseAdmin';
 import { cleanupDocumentUploadTicket } from '../callables/documents';
 
@@ -9,6 +10,7 @@ export const cleanupDocumentUploadOrphans = onSchedule(
   {
     schedule: 'every 60 minutes',
     region: runtimeConfig.region,
+    serviceAccount: runtimeIdentity.media,
     retryCount: 3,
   },
   async () => {

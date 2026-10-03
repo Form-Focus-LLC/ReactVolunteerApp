@@ -1,6 +1,7 @@
 // desktop/electron/main.ts
-import { app, BrowserWindow, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron';
 import path from 'node:path';
+import { browserSignIn } from './browserSignIn';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const APP_SCHEME = 'app';
@@ -65,6 +66,20 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  let signInPending = false;
+  ipcMain.handle('desktop:sign-in', async (event) => {
+    const frame = event.senderFrame;
+    const expectedOrigin = DEV_URL ? new URL(DEV_URL).origin : `${APP_SCHEME}://${APP_HOST}`;
+    const frameUrl = frame ? new URL(frame.url) : null;
+    const frameOrigin = frameUrl ? `${frameUrl.protocol}//${frameUrl.host}` : '';
+    if (!frame || frame !== event.sender.mainFrame || frameOrigin !== expectedOrigin || signInPending) {
+      throw new Error('Browser sign-in is unavailable.');
+    }
+    signInPending = true;
+    try {
+      return await browserSignIn(process.env.DESKTOP_SIGN_IN_URL || 'https://tillerystreettrail.web.app/desktop-sign-in', url => shell.openExternal(url));
+    } finally { signInPending = false; }
+  });
   // Serve built renderer files under app://admin-desktop/ so callables see a
   // stable Origin that matches the CORS allowlist.
   protocol.registerFileProtocol(APP_SCHEME, (request, callback) => {

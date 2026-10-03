@@ -61,5 +61,6 @@ if (import.meta.env.DEV && appCheck) {
 }
 
 
-export const analytics = useEmulators ? null : getAnalytics(app);
+// The credential handoff page intentionally has no analytics or third-party tracking.
+export const analytics = useEmulators || window.location.pathname === '/desktop-sign-in' ? null : getAnalytics(app);
 export default app;

@@ -1,5 +1,6 @@
 import type { CallableOptions } from 'firebase-functions/v2/https';
 import { runtimeConfig } from '../generatedConfig';
+import { runtimeIdentity } from './runtimeIdentity';
 
 const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
 
@@ -14,6 +15,17 @@ const allowedOrigins: (string | RegExp)[] = [
 
 export const callableOptions: CallableOptions = {
   region: runtimeConfig.region,
+  serviceAccount: runtimeIdentity.data,
   enforceAppCheck: !isEmulator, // hard-enforced in prod, relaxed for local/CI
   cors: allowedOrigins,
+};
+
+export const identityCallableOptions: CallableOptions = {
+  ...callableOptions,
+  serviceAccount: runtimeIdentity.identity,
+};
+
+export const mediaCallableOptions: CallableOptions = {
+  ...callableOptions,
+  serviceAccount: runtimeIdentity.media,
 };

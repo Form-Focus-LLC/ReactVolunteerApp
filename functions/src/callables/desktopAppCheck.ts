@@ -1,10 +1,24 @@
 // functions/src/callables/desktopAppCheck.ts
-import { onRequest } from 'firebase-functions/v2/https';
+import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 import { getAppCheck } from 'firebase-admin/app-check';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebaseAdmin';
 import { runtimeConfig } from '../generatedConfig';
+import { runtimeIdentity } from '../lib/runtimeIdentity';
+import { callableOptions } from '../lib/options';
+import { requireAdmin } from '../lib/guards';
+
+export const issueDesktopSignInToken = onCall(
+  { ...callableOptions, serviceAccount: runtimeIdentity.appCheck },
+  async request => {
+    const { uid } = requireAdmin(request);
+    const token = request.rawRequest.headers.authorization?.replace(/^Bearer /, '');
+    const decoded = await adminAuth.verifyIdToken(token || '', true);
+    if (decoded.admin !== true || decoded.uid !== uid) throw new HttpsError('permission-denied', 'Administrator access is required.');
+    return { customToken: await adminAuth.createCustomToken(uid) };
+  },
+);
 
 // The desktop client reuses the existing web app registration. Only a signed-in
 // administrator can mint a short-lived token for that app id.
@@ -25,9 +39,18 @@ function errorDetails(error: unknown): { code?: string; message: string } {
 }
 
 export const issueDesktopAppCheckToken = onRequest(
-  { region: runtimeConfig.region, cors: allowedOrigins },
+  { region: runtimeConfig.region, cors: allowedOrigins, serviceAccount: runtimeIdentity.appCheck },
   async (req, res) => {
     if (req.method !== 'POST') { res.status(405).end(); return; }
+
+    const attestation = req.headers['x-firebase-appcheck'];
+    if (typeof attestation !== 'string') { res.status(401).json({ error: 'missing-app-check' }); return; }
+    try {
+      const verified = await getAppCheck().verifyToken(attestation);
+      if (verified.appId !== DESKTOP_APP_ID) { res.status(403).json({ error: 'wrong-app' }); return; }
+    } catch {
+      res.status(401).json({ error: 'invalid-app-check' }); return;
+    }
 
     const header = String(req.headers.authorization || '');
     const idToken = header.startsWith('Bearer ') ? header.slice(7) : '';

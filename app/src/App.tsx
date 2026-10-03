@@ -5,6 +5,7 @@ import UserView from './components/user/UserView';
 import ErrorBoundary from './components/ErrorBoundary';
 
 const AdminView = lazy(() => import('./components/admin/AdminView'));
+const DesktopSignIn = lazy(() => import('./components/DesktopSignIn'));
 
 function LoadingScreen({ message = 'Loading...' }: { message?: string }) {
   return (
@@ -22,6 +23,9 @@ function Shell() {
 }
 
 export default function App() {
+  if (window.location.pathname === '/desktop-sign-in') {
+    return <Suspense fallback={<LoadingScreen />}><DesktopSignIn /></Suspense>;
+  }
   return (
     <ErrorBoundary>
       <AppProvider><Shell /></AppProvider>

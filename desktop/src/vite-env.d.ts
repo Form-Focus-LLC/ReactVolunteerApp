@@ -2,6 +2,7 @@
 
 interface Window {
   desktop: {
-    appVersion: string;
+    getVersion: () => Promise<string>;
+    signIn: () => Promise<{ customToken: string; appCheckToken: string; expiresAt: number }>;
   };
 }
