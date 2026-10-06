@@ -49,7 +49,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
     if (!u) { setState('signedOut'); setUser(null); return; }
     try {
       const { claims } = await u.getIdTokenResult(true);
-      if (claims.admin !== true) {
+      if (claims.admin !== true || claims.email_verified !== true || claims.desktop_admin_mfa !== true) {
         setUser(null);
         await signOut(auth);
         setState('notAdmin');
@@ -124,7 +124,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
           </div>
           {state === 'notAdmin' && (
             <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-              This account does not have admin access.
+              This session does not have verified two-step administrator access.
             </p>
           )}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}

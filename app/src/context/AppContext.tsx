@@ -29,6 +29,11 @@ import { useRoute } from '../hooks/useRoute';
 import { pathForAdminTab, pathForPage } from '../router/routes';
 import { requestPasswordReset } from '../services/accountService';
 import BackendProgressOverlay from '../components/shared/BackendProgressOverlay';
+import {
+  resolveTotpChallenge,
+  totpChallengeFromError,
+  type TotpSignInChallenge,
+} from '../auth/adminMfa';
 
 import {
   initializeAccountProfileFn, submitVolunteerSignupFn, subscribeMailingListFn, submitProfileMessageFn,
@@ -54,7 +59,17 @@ async function generateThumbnail(file: File): Promise<Blob | null> {
 export const useApp = () => useContext(AppContext);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const { currentUser, setCurrentUser, isAdmin, authLoading, userVotes, setUserVotes } = useAuth();
+  const {
+    currentUser,
+    setCurrentUser,
+    isAdmin,
+    hasAdminClaim,
+    hasAdminMfaSession,
+    adminEnrollmentRequired,
+    authLoading,
+    userVotes,
+    setUserVotes,
+  } = useAuth();
   const { events, forumPosts, publicDocs, overlayGroups } = usePublicData(isAdmin);
   const { rsvps, myMessages } = useUserData(currentUser);
   const {
@@ -127,6 +142,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [submitted, setSubmitted] = useState(false);
   const [mailSubmitted, setMailSubmitted] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [mfaChallenge, setMfaChallenge] = useState<TotpSignInChallenge | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [uploadLoading, setUploadLoading] = useState(false);
   const [profileMessageError, setProfileMessageError] = useState('');
@@ -475,9 +492,39 @@ const submitReport = async (e) => {
       setShowAuthModal(false);
       setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
     } catch (err) {
+      const challenge = totpChallengeFromError(auth, err);
+      if (challenge) {
+        setMfaChallenge(challenge);
+        setMfaCode('');
+        setAuthForm({ ...authForm, password: '' });
+        return;
+      }
       setAuthError('Invalid email or password.');
       logError(err, 'handleSignIn');
     }
+  };
+
+  const handleMfaSignIn = async (e) => {
+    e.preventDefault();
+    if (!mfaChallenge) return;
+    setAuthError('');
+    try {
+      await runBackendTask('Verifying your authenticator code...', () => resolveTotpChallenge(mfaChallenge, mfaCode));
+      setMfaChallenge(null);
+      setMfaCode('');
+      setShowAuthModal(false);
+      setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
+    } catch (err) {
+      setMfaCode('');
+      setAuthError('That authenticator code was not accepted. Wait for a new code and try again.');
+      logError(err, 'handleMfaSignIn');
+    }
+  };
+
+  const cancelMfaSignIn = () => {
+    setMfaChallenge(null);
+    setMfaCode('');
+    setAuthError('');
   };
 
   const handleSignOut = async () => {
@@ -1033,6 +1080,9 @@ const submitReport = async (e) => {
     currentUser,
     setCurrentUser,
     isAdmin,
+    hasAdminClaim,
+    hasAdminMfaSession,
+    adminEnrollmentRequired,
     authLoading,
     userVotes,
     setUserVotes,
@@ -1143,6 +1193,9 @@ const submitReport = async (e) => {
     setMailSubmitted,
     authError,
     setAuthError,
+    mfaChallenge,
+    mfaCode,
+    setMfaCode,
     uploadError,
     setUploadError,
     uploadLoading,
@@ -1191,6 +1244,8 @@ const submitReport = async (e) => {
     toggleOverlayPublished,
     handleCreateAccount,
     handleSignIn,
+    handleMfaSignIn,
+    cancelMfaSignIn,
     handleSignOut,
     handleSignup,
     handleMailingList,

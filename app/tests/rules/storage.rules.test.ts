@@ -26,7 +26,16 @@ beforeAll(async () => {
 
 afterAll(() => env.cleanup());
 
-const adminStorage = () => env.authenticatedContext('admin1', { admin: true }).storage();
+const adminClaims = {
+  admin: true,
+  email_verified: true,
+  firebase: { sign_in_second_factor: 'totp' },
+};
+const adminStorage = () => env.authenticatedContext('admin1', adminClaims).storage();
+const passwordOnlyAdminStorage = () => env.authenticatedContext('admin-password-only', {
+  admin: true,
+  email_verified: true,
+}).storage();
 const userStorage = () => env.authenticatedContext('user1', { email_verified: true }).storage();
 const unverifiedStorage = () => env.authenticatedContext('user1', { email_verified: false }).storage();
 const otherStorage = () => env.authenticatedContext('user2').storage();
@@ -147,6 +156,7 @@ describe('document storage rules', () => {
 
     await assertSucceeds(userStorage().ref('documents/user1/private.pdf').getMetadata());
     await assertSucceeds(adminStorage().ref('documents/user1/private.pdf').getMetadata());
+    await assertFails(passwordOnlyAdminStorage().ref('documents/user1/private.pdf').getMetadata());
     await assertFails(otherStorage().ref('documents/user1/private.pdf').getMetadata());
     await assertSucceeds(anonStorage().ref('documents/user1/public.pdf').getMetadata());
   });

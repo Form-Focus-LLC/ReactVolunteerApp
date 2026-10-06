@@ -6,6 +6,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 
 const AdminView = lazy(() => import('./components/admin/AdminView'));
 const DesktopSignIn = lazy(() => import('./components/DesktopSignIn'));
+const AdminMfaEnrollment = lazy(() => import('./components/AdminMfaEnrollment'));
 
 function LoadingScreen({ message = 'Loading...' }: { message?: string }) {
   return (
@@ -16,8 +17,11 @@ function LoadingScreen({ message = 'Loading...' }: { message?: string }) {
 }
 
 function Shell() {
-  const { authLoading, view, isAdmin } = useApp();
+  const { authLoading, view, isAdmin, adminEnrollmentRequired } = useApp();
   if (authLoading) return <LoadingScreen />;
+  if (adminEnrollmentRequired) {
+    return <Suspense fallback={<LoadingScreen message="Loading account protection..." />}><AdminMfaEnrollment /></Suspense>;
+  }
   if (view === 'user' || !isAdmin) return <UserView />;
   return <Suspense fallback={<LoadingScreen message="Loading admin tools..." />}><AdminView /></Suspense>;
 }

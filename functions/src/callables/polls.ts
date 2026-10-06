@@ -4,7 +4,7 @@ import { runtimeIdentity } from '../lib/runtimeIdentity';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { createHash } from 'node:crypto';
 import { callableOptions } from '../lib/options';
-import { clientIp, requireAdmin, requireAppCheck, requireAuth, requireVerifiedEmail } from '../lib/guards';
+import { clientIp, isMfaAdmin, requireAdmin, requireAppCheck, requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import {
@@ -331,7 +331,7 @@ export const listPollVotes = onCall(callableOptions, async (request) => {
 
 export const listPolls = onCall(pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
-  const isAdmin = request.auth?.token.admin === true;
+  const isAdmin = isMfaAdmin(request);
   await enforceRateLimit({ key: `pollList:${uid || clientIp(request)}`, max: 600, windowSeconds: 3600 });
 
   const participantId = request.data?.participantId;
@@ -353,7 +353,7 @@ export const listPolls = onCall(pollCallableOptions, async (request) => {
 
 export const getPoll = onCall(pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
-  const isAdmin = request.auth?.token.admin === true;
+  const isAdmin = isMfaAdmin(request);
   const pollId = requirePollId(request.data?.pollId ?? request.data?.id);
   await enforceRateLimit({ key: `pollGet:${uid || clientIp(request)}`, max: 600, windowSeconds: 3600 });
 
@@ -374,7 +374,7 @@ export const getPoll = onCall(pollCallableOptions, async (request) => {
 // tallies, and it re-checks the visibility rules on every call.
 export const getPollResults = onCall(pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
-  const isAdmin = request.auth?.token.admin === true;
+  const isAdmin = isMfaAdmin(request);
   const pollId = requirePollId(request.data?.pollId);
   await enforceRateLimit({ key: `pollResults:${uid || clientIp(request)}`, max: 600, windowSeconds: 3600 });
 
@@ -406,7 +406,7 @@ export const getPollResults = onCall(pollCallableOptions, async (request) => {
 export const listPublicPollVotes = onCall(pollCallableOptions, async (request) => {
   requireAppCheck(request);
   const uid = request.auth?.uid ?? null;
-  const isAdmin = request.auth?.token.admin === true;
+  const isAdmin = isMfaAdmin(request);
   const pollId = requirePollId(request.data?.pollId);
   await enforceRateLimit({ key: `pollPublicVotes:${uid || clientIp(request)}`, max: 300, windowSeconds: 3600 });
 
@@ -468,7 +468,7 @@ export const listPublicPollVotes = onCall(pollCallableOptions, async (request) =
 export const castPollVote = onCall(pollCallableOptions, async (request) => {
   requireAppCheck(request);
   const uid = request.auth?.uid ?? null;
-  const isAdmin = request.auth?.token.admin === true;
+  const isAdmin = isMfaAdmin(request);
   const pollId = requirePollId(request.data?.pollId);
   const optionId = String(request.data?.optionId || '').trim();
   if (!optionId) throw new HttpsError('invalid-argument', 'Please choose an option.');

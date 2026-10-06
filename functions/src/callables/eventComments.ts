@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
-import { clientIp, requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
+import { clientIp, isMfaAdmin, requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import { requireActiveUserProfile } from '../lib/userProfile';
@@ -86,7 +86,7 @@ function shapeComment(
 
 async function loadViewer(request: { auth?: { uid: string; token: Record<string, unknown> } | undefined }): Promise<ViewerContext> {
   const uid = request.auth?.uid ?? null;
-  const isAdmin = request.auth?.token?.admin === true;
+  const isAdmin = isMfaAdmin(request);
   if (!uid) return { uid: null, isAdmin: false, reported: {} };
   const userSnap = await db.collection('users').doc(uid).get();
   const reported = (userSnap.data()?.reportedContent ?? {}) as Record<string, boolean>;
@@ -170,7 +170,7 @@ export const submitEventComment = onCall(callableOptions, async (request) => {
   });
 
   const snap = await ref.get();
-  const viewer: ViewerContext = { uid, isAdmin: request.auth?.token.admin === true, reported: {} };
+  const viewer: ViewerContext = { uid, isAdmin: isMfaAdmin(request), reported: {} };
   return { comment: shapeComment(snap, viewer), status: moderated ? 'pending' : 'approved' };
 });
 
@@ -206,14 +206,14 @@ export const editEventComment = onCall(callableOptions, async (request) => {
 });
 
 export const deleteEventComment = onCall(callableOptions, async (request) => {
-  const { uid, token } = requireAuth(request);
+  const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `eventCommentDelete:${uid}`, max: 60, windowSeconds: 3600 });
 
   const commentId = requireCommentId(request.data?.commentId);
   const ref = db.collection(COMMENTS).doc(commentId);
   const snap = await ref.get();
   if (!snap.exists) return { ok: true };
-  const isAdmin = token.admin === true;
+  const isAdmin = isMfaAdmin(request);
   if (!isAdmin && snap.data()?.authorId !== uid) {
     throw new HttpsError('permission-denied', 'You can only delete your own comment.');
   }

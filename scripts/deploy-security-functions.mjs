@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const project = process.env.FIREBASE_PROJECT_ID || 'tillerystreettrail';
 const functions = require('../functions/lib/functions/src/index.js');
 const names = Object.keys(functions);
 const batches = Array.from({ length: Math.ceil(names.length / 10) }, (_, i) => names.slice(i * 10, (i + 1) * 10));
@@ -18,7 +19,7 @@ assert.ok(Number.isInteger(stop) && stop >= start && stop <= batches.length, 'In
 assert.equal(names.length, 71, 'Review the inventory before deployment');
 const cli = path.join(root, 'node_modules/firebase-tools/lib/bin/firebase.js');
 for (let i = start - 1; i < stop; i++) {
-  const args = [cli, 'deploy', '--project', 'tillerystreettrail', '--only', batches[i].map(name => `functions:${name}`).join(','), '--non-interactive'];
+  const args = [cli, 'deploy', '--project', project, '--only', batches[i].map(name => `functions:${name}`).join(','), '--non-interactive'];
   console.log(`Batch ${i + 1}/${batches.length}: ${batches[i].join(', ')}`);
   if (!process.argv.includes('--apply')) continue;
   await new Promise((resolve, reject) => {

@@ -21,7 +21,11 @@ afterAll(async () => {
 });
 
 function adminDb() {
-  return testEnv.authenticatedContext('admin1', { admin: true }).firestore();
+  return testEnv.authenticatedContext('admin1', {
+    admin: true,
+    email_verified: true,
+    firebase: { sign_in_second_factor: 'totp' },
+  }).firestore();
 }
 function userDb() {
   return testEnv.authenticatedContext('user1', {}).firestore();

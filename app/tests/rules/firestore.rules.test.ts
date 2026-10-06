@@ -20,7 +20,16 @@ beforeAll(async () => {
 
 afterAll(() => env.cleanup());
 
-const admin = () => env.authenticatedContext('admin1', { admin: true }).firestore();
+const adminClaims = {
+  admin: true,
+  email_verified: true,
+  firebase: { sign_in_second_factor: 'totp' },
+};
+const admin = () => env.authenticatedContext('admin1', adminClaims).firestore();
+const passwordOnlyAdmin = () => env.authenticatedContext('admin-password-only', {
+  admin: true,
+  email_verified: true,
+}).firestore();
 const user = () => env.authenticatedContext('user1').firestore();
 const other = () => env.authenticatedContext('user2').firestore();
 const anon = () => env.unauthenticatedContext().firestore();
@@ -178,6 +187,7 @@ describe('read access', () => {
 
     await assertSucceeds(user().doc('users/user1').get());
     await assertSucceeds(admin().doc('users/user1').get());
+    await assertFails(passwordOnlyAdmin().doc('users/user1').get());
     await assertFails(other().doc('users/user1').get());
 
     await assertSucceeds(user().doc('rsvps/r1').get());

@@ -1,6 +1,28 @@
 import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
 import { trustedClientIp } from '../shared';
 
+type AuthClaims = Record<string, unknown>;
+
+export function hasDirectTotpMfa(token: AuthClaims): boolean {
+  const firebase = token.firebase;
+  return Boolean(
+    firebase
+      && typeof firebase === 'object'
+      && 'sign_in_second_factor' in firebase
+      && firebase.sign_in_second_factor === 'totp',
+  );
+}
+
+export function hasAdminMfaClaims(token: AuthClaims): boolean {
+  return hasDirectTotpMfa(token) || token.desktop_admin_mfa === true;
+}
+
+export function isMfaAdmin(request: { auth?: { token: AuthClaims } | undefined }): boolean {
+  return request.auth?.token.admin === true
+    && request.auth.token.email_verified === true
+    && hasAdminMfaClaims(request.auth.token);
+}
+
 export function requireAuth(request: CallableRequest) {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'You must be signed in.');
@@ -18,8 +40,11 @@ export function requireVerifiedEmail(request: CallableRequest) {
 
 export function requireAdmin(request: CallableRequest) {
   const auth = requireAuth(request);
-  if (auth.token.admin !== true) {
+  if (auth.token.admin !== true || auth.token.email_verified !== true) {
     throw new HttpsError('permission-denied', 'Admin access is required.');
+  }
+  if (!hasAdminMfaClaims(auth.token)) {
+    throw new HttpsError('permission-denied', 'Two-step verification is required for administrator access.');
   }
   return auth;
 }

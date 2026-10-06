@@ -215,6 +215,7 @@ async function createSignedInUser(options: {
   name?: string;
   userName?: string;
   admin?: boolean;
+  adminMfa?: boolean;
   unverified?: boolean;
 } = {}): Promise<TestUser> {
   const password = options.password ?? 'secret123';
@@ -242,7 +243,10 @@ async function createSignedInUser(options: {
   });
 
   if (options.admin) {
-    await setCustomClaims(uid, { admin: true });
+    await setCustomClaims(uid, {
+      admin: true,
+      ...(options.adminMfa === false ? {} : { desktop_admin_mfa: true }),
+    });
     await signOut(auth);
     await signInWithEmailAndPassword(auth, email, password);
   }
@@ -350,6 +354,15 @@ test('desktop browser handoff rejects members and signs only an authenticated ad
     headers: { Authorization: `Bearer ${user.token}` }, data: { data: null },
   });
   expect(denied.status()).toBe(403);
+  const passwordOnlyAdmin = await createSignedInUser({ admin: true, adminMfa: false });
+  const passwordOnlyDenied = await request.post(`${callableBaseUrl}/issueDesktopSignInToken`, {
+    headers: { Authorization: `Bearer ${passwordOnlyAdmin.token}` }, data: { data: null },
+  });
+  expect(passwordOnlyDenied.status()).toBe(403);
+  const adminCallableDenied = await request.post(`${callableBaseUrl}/deleteVolunteer`, {
+    headers: { Authorization: `Bearer ${passwordOnlyAdmin.token}` }, data: { data: { id: 'not-used' } },
+  });
+  expect(adminCallableDenied.status()).toBe(403);
   const admin = await createSignedInUser({ admin: true });
   const { customToken } = await callFunction<{ customToken: string }>(request, 'issueDesktopSignInToken', null, admin.token);
   const signedIn = await request.post(`${authEmulatorUrl}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo-api-key`, {
@@ -360,6 +373,7 @@ test('desktop browser handoff rejects members and signs only an authenticated ad
   const claims = JSON.parse(Buffer.from(result.idToken.split('.')[1], 'base64url').toString('utf8'));
   expect(claims.sub).toBe(admin.uid);
   expect(claims.admin).toBe(true);
+  expect(claims.desktop_admin_mfa).toBe(true);
 });
 
 test('public signup, mailing list, and client-error callables write server-owned records', async ({ request }) => {

@@ -14,8 +14,15 @@ initializeApp({ credential: applicationDefault() });
 try {
   const auth = getAuth();
   const user = await auth.getUserByEmail(email);
-  await auth.setCustomUserClaims(user.uid, { ...user.customClaims, admin: true });
-  console.log(`Admin access granted to ${email}. The user must sign out and back in.`);
+  if (!user.emailVerified) {
+    throw new Error('Refusing to grant administrator access until the account email is verified.');
+  }
+  const durableClaims = { ...(user.customClaims || {}) };
+  delete durableClaims.desktop_admin_mfa;
+  await auth.setCustomUserClaims(user.uid, { ...durableClaims, admin: true });
+  await auth.revokeRefreshTokens(user.uid);
+  console.log(`Administrator enrollment enabled for ${email}.`);
+  console.log('The user must sign in, enroll an authenticator, sign out, and complete a fresh two-step sign-in before admin tools unlock.');
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

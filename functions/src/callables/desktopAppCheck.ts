@@ -7,16 +7,28 @@ import { adminAuth } from '../lib/firebaseAdmin';
 import { runtimeConfig } from '../generatedConfig';
 import { runtimeIdentity } from '../lib/runtimeIdentity';
 import { callableOptions } from '../lib/options';
-import { requireAdmin } from '../lib/guards';
+import { hasAdminMfaClaims, hasDirectTotpMfa, requireAuth } from '../lib/guards';
 
 export const issueDesktopSignInToken = onCall(
   { ...callableOptions, serviceAccount: runtimeIdentity.appCheck },
   async request => {
-    const { uid } = requireAdmin(request);
+    const { uid } = requireAuth(request);
     const token = request.rawRequest.headers.authorization?.replace(/^Bearer /, '');
     const decoded = await adminAuth.verifyIdToken(token || '', true);
-    if (decoded.admin !== true || decoded.uid !== uid) throw new HttpsError('permission-denied', 'Administrator access is required.');
-    return { customToken: await adminAuth.createCustomToken(uid) };
+    const directTotp = hasDirectTotpMfa(decoded);
+    // The Auth emulator cannot mint a genuine TOTP sign-in token. Its explicit
+    // marker keeps integration tests representative without relaxing production.
+    const emulatorTotp = process.env.FUNCTIONS_EMULATOR === 'true'
+      && decoded.desktop_admin_mfa === true;
+    if (decoded.admin !== true
+      || decoded.email_verified !== true
+      || decoded.uid !== uid
+      || (!directTotp && !emulatorTotp)) {
+      throw new HttpsError('permission-denied', 'Two-step administrator verification is required.');
+    }
+    return {
+      customToken: await adminAuth.createCustomToken(uid, { desktop_admin_mfa: true }),
+    };
   },
 );
 
@@ -65,7 +77,12 @@ export const issueDesktopAppCheckToken = onRequest(
       return;
     }
 
-    if (decoded.admin !== true) { res.status(403).json({ error: 'not-admin' }); return; }
+    if (decoded.admin !== true
+      || decoded.email_verified !== true
+      || !hasAdminMfaClaims(decoded)) {
+      res.status(403).json({ error: 'admin-mfa-required' });
+      return;
+    }
 
     try {
       const result = await getAppCheck().createToken(DESKTOP_APP_ID, { ttlMillis: 30 * 60 * 1000 });
