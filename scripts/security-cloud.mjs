@@ -167,6 +167,8 @@ async function retireEditor() {
   console.log('Removed Editor, obsolete event/invocation roles, and poll-secret access from the default Compute build account; verified dedicated cleanup delivery and poll access.');
 }
 async function password() {
+  const minPasswordLength = 15;
+  const maxPasswordLength = 25;
   const config = await request(authUrl);
   const existing = config.passwordPolicyConfig || {};
   const strength = existing.passwordPolicyVersions?.[0]?.customStrengthOptions || {};
@@ -174,12 +176,14 @@ async function password() {
     passwordPolicyEnforcementState: 'ENFORCE',
     // Preserve existing sign-in behavior; enforce the new policy for new/changed passwords.
     forceUpgradeOnSignin: existing.forceUpgradeOnSignin || false,
-    passwordPolicyVersions: [{ customStrengthOptions: { ...strength, minPasswordLength: Math.max(12, strength.minPasswordLength || 0) } }],
+    passwordPolicyVersions: [{ customStrengthOptions: { ...strength, minPasswordLength, maxPasswordLength } }],
   };
   const result = await request(`${authUrl}?updateMask=passwordPolicyConfig`, 'PATCH', { passwordPolicyConfig });
   assert.equal(result.passwordPolicyConfig.passwordPolicyEnforcementState, 'ENFORCE');
-  assert.ok(result.passwordPolicyConfig.passwordPolicyVersions[0].customStrengthOptions.minPasswordLength >= 12);
-  console.log('Verified enforced server password minimum of at least 12 characters.');
+  const updatedStrength = result.passwordPolicyConfig.passwordPolicyVersions[0].customStrengthOptions;
+  assert.equal(updatedStrength.minPasswordLength, minPasswordLength);
+  assert.equal(updatedStrength.maxPasswordLength, maxPasswordLength);
+  console.log(`Verified enforced server password length of ${minPasswordLength}-${maxPasswordLength} characters.`);
 }
 async function domains() {
   const channels = await request(`https://firebasehosting.googleapis.com/v1beta1/projects/${project}/sites/${project}/channels`);

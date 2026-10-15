@@ -143,8 +143,8 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await signupDialog.getByPlaceholder('Full Name').fill('E2E Tester');
   await signupDialog.getByPlaceholder('User Name').fill(`e2e-tester-${suffix}`);
   await signupDialog.getByPlaceholder('Email').fill(`e2e_${suffix}@example.test`);
-  await signupDialog.getByPlaceholder('Password', { exact: true }).fill('secret1234567');
-  await signupDialog.getByPlaceholder('Confirm Password').fill('secret1234567');
+  await signupDialog.getByPlaceholder('Password', { exact: true }).fill('secret123456789');
+  await signupDialog.getByPlaceholder('Confirm Password').fill('secret123456789');
   await signupDialog.getByRole('button', { name: /create account/i }).click();
   await expect(page.getByRole('button', { name: /account menu/i })).toBeVisible();
   await expect(signupDialog).toHaveCount(0);
@@ -179,6 +179,74 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await unsafeDialog.getByPlaceholder("What's on your mind?").fill('<script>alert(1)</script>');
   await unsafeDialog.getByRole('button', { name: /^create post$/i }).click();
   await expect(page.getByText(/post blocked/i)).toBeVisible();
+});
+
+test('account auth enforces password limits and supports reset, change, and fresh sign-in', async ({ page }) => {
+  test.slow();
+  const suffix = Date.now();
+  const email = `auth_${suffix}@example.test`;
+  const originalPassword = 'secret123456789';
+  const updatedPassword = 'updated12345678';
+
+  await page.goto('/');
+  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('dialog', { name: /sign in/i }).getByRole('button', { name: /sign up/i }).click();
+  const signupDialog = page.getByRole('dialog', { name: /create account/i });
+  const password = signupDialog.getByPlaceholder('Password', { exact: true });
+  const confirmPassword = signupDialog.getByPlaceholder('Confirm Password');
+
+  await expect(password).toHaveAttribute('minlength', '15');
+  await expect(password).toHaveAttribute('maxlength', '25');
+  await expect(confirmPassword).toHaveAttribute('minlength', '15');
+  await expect(confirmPassword).toHaveAttribute('maxlength', '25');
+
+  await signupDialog.getByPlaceholder('Full Name').fill('Auth Tester');
+  await signupDialog.getByPlaceholder('User Name').fill(`auth-tester-${suffix}`);
+  await signupDialog.getByPlaceholder('Email').fill(email);
+  await password.pressSequentially('x'.repeat(26));
+  await expect(password).toHaveValue('x'.repeat(25));
+  await password.fill('x'.repeat(14));
+  await confirmPassword.fill('x'.repeat(14));
+  expect(await password.evaluate(input => (input as HTMLInputElement).validity.tooShort)).toBe(true);
+  await signupDialog.getByRole('button', { name: /create account/i }).click();
+  await expect(signupDialog).toBeVisible();
+  await expect(page.getByRole('button', { name: /account menu/i })).toHaveCount(0);
+
+  await password.fill(originalPassword);
+  await confirmPassword.fill(originalPassword);
+  await signupDialog.getByRole('button', { name: /create account/i }).click();
+  await expect(page.getByRole('button', { name: /account menu/i })).toBeVisible();
+
+  await page.getByRole('button', { name: /account menu/i }).click();
+  await page.getByRole('button', { name: /my profile/i }).click();
+  await expect(page.getByRole('heading', { name: /account settings/i })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(page.getByText(/reset email sent\. check your inbox/i)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Change', exact: true }).last().click();
+  await expect(page.getByRole('heading', { name: /change password/i })).toBeVisible();
+  await page.locator('input[name="currentPassword"]').fill(originalPassword);
+  await page.locator('input[name="newPassword"]').fill(updatedPassword);
+  await page.locator('input[name="confirmPassword"]').fill(updatedPassword);
+  await page.getByRole('button', { name: /save password/i }).click();
+  await expect(page.getByRole('heading', { name: /password updated/i })).toBeVisible();
+  await page.getByRole('button', { name: /done/i }).click();
+
+  await page.getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
+
+  await page.getByRole('button', { name: /sign in/i }).click();
+  const signInDialog = page.getByRole('dialog', { name: /sign in/i });
+  await signInDialog.getByPlaceholder('Email').fill(email);
+  await signInDialog.getByPlaceholder('Password').fill(originalPassword);
+  await signInDialog.getByRole('button', { name: /^sign in$/i }).click();
+  await expect(signInDialog.getByText(/invalid email or password/i)).toBeVisible();
+
+  await signInDialog.getByPlaceholder('Password').fill(updatedPassword);
+  await signInDialog.getByRole('button', { name: /^sign in$/i }).click();
+  await expect(page.getByRole('button', { name: /account menu/i })).toBeVisible();
+  await expect(signInDialog).toHaveCount(0);
 });
 
 test('home shows current activity and supports voting and RSVP on desktop and mobile', async ({ page }, testInfo) => {

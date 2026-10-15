@@ -4,6 +4,7 @@ import { changePassword } from '../../services/accountService';
 import { AccountError } from '../../services/accountErrors';
 import { logError } from '../../utils/logError';
 import { useApp } from '../../context/AppContext';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../auth/passwordPolicy';
 
 export default function ChangePasswordModal({ open, onClose }) {
   const { runBackendTask } = useApp();
@@ -74,12 +75,13 @@ export default function ChangePasswordModal({ open, onClose }) {
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">New password</label>
-              <input type="password" name="newPassword" autoComplete="new-password" required minLength={12} value={newPassword} onChange={e => setNewPassword(e.target.value)}
+              <input type="password" name="newPassword" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={newPassword} onChange={e => setNewPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+              <p className="mt-1 text-xs text-gray-500">Use {PASSWORD_MIN_LENGTH}–{PASSWORD_MAX_LENGTH} characters.</p>
             </div>
             <div>
               <label className="text-xs text-gray-500 mb-1 block">Confirm new password</label>
-              <input type="password" name="confirmPassword" autoComplete="new-password" required minLength={12} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
+              <input type="password" name="confirmPassword" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </div>
 

@@ -22,6 +22,7 @@ import {
   PasswordTooWeakError,
   AccountError,
 } from './accountErrors';
+import { passwordLengthError } from '../auth/passwordPolicy';
 
 function mapAuthCode(code: string): AccountError {
   switch (code) {
@@ -32,7 +33,9 @@ function mapAuthCode(code: string): AccountError {
     case 'auth/invalid-email':          return new InvalidEmailError();
     case 'auth/user-not-found':         return new UserNotFoundError();
     case 'auth/too-many-requests':      return new TooManyRequestsError();
-    case 'auth/weak-password':          return new PasswordTooWeakError();
+    case 'auth/weak-password':
+    case 'auth/password-does-not-meet-requirements':
+      return new PasswordTooWeakError();
     default:                            return new AccountError(`account/${code}`, 'An unexpected error occurred.');
   }
 }
@@ -132,7 +135,8 @@ export async function updateDisplayName(newName: string): Promise<void> {
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw new AccountNotSignedInError();
-  if (newPassword.length < 12) throw new PasswordTooWeakError();
+  const lengthError = passwordLengthError(newPassword);
+  if (lengthError) throw new PasswordTooWeakError(lengthError);
 
   await reauthenticate(currentPassword);
 

@@ -1,3 +1,5 @@
+import { PASSWORD_REQUIREMENTS_MESSAGE } from '../auth/passwordPolicy';
+
 export class AccountError extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
@@ -45,5 +47,5 @@ export class CleanupPartialError extends AccountError {
 }
 
 export class PasswordTooWeakError extends AccountError {
-  constructor() { super('account/weak-password', 'Password must be at least 12 characters.'); this.name = 'PasswordTooWeakError'; }
+  constructor(message = PASSWORD_REQUIREMENTS_MESSAGE) { super('account/weak-password', message); this.name = 'PasswordTooWeakError'; }
 }

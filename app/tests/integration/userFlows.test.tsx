@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   reauthenticateWithCredential: vi.fn(),
   updatePassword: vi.fn(),
   deleteUser: vi.fn(),
+  getMultiFactorResolver: vi.fn(),
+  resolveMfaSignIn: vi.fn(),
+  assertionForSignIn: vi.fn(),
   getBlob: vi.fn(),
   uploadBytes: vi.fn(),
   getDownloadURL: vi.fn(),
@@ -108,6 +111,11 @@ vi.mock('firebase/auth', () => ({
   updatePassword: mocks.updatePassword,
   deleteUser: mocks.deleteUser,
   EmailAuthProvider: { credential: vi.fn(() => ({ credential: true })) },
+  getMultiFactorResolver: mocks.getMultiFactorResolver,
+  TotpMultiFactorGenerator: {
+    FACTOR_ID: 'totp',
+    assertionForSignIn: mocks.assertionForSignIn,
+  },
 }));
 
 vi.mock('firebase/storage', () => ({
@@ -312,6 +320,12 @@ beforeEach(() => {
   mocks.reauthenticateWithCredential.mockResolvedValue(undefined);
   mocks.updatePassword.mockResolvedValue(undefined);
   mocks.deleteUser.mockResolvedValue(undefined);
+  mocks.resolveMfaSignIn.mockResolvedValue({ user: { uid: 'mfa-user' } });
+  mocks.assertionForSignIn.mockImplementation((enrollmentId, code) => ({ enrollmentId, code }));
+  mocks.getMultiFactorResolver.mockReturnValue({
+    hints: [{ factorId: 'totp', uid: 'totp-enrollment' }],
+    resolveSignIn: mocks.resolveMfaSignIn,
+  });
   mocks.getBlob.mockResolvedValue(new Blob(['ok'], { type: 'application/pdf' }));
   mocks.uploadBytes.mockResolvedValue({});
   mocks.getDownloadURL.mockResolvedValue('https://example.test/document.pdf');
@@ -524,7 +538,11 @@ describe('authentication flows', () => {
     expect(screen.getByPlaceholderText('User Name')).toHaveAttribute('autocomplete', 'nickname');
     expect(screen.getByPlaceholderText('Email')).toHaveAttribute('autocomplete', 'username');
     expect(screen.getByPlaceholderText('Password')).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByPlaceholderText('Password')).toHaveAttribute('minlength', '15');
+    expect(screen.getByPlaceholderText('Password')).toHaveAttribute('maxlength', '25');
     expect(screen.getByPlaceholderText('Confirm Password')).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByPlaceholderText('Confirm Password')).toHaveAttribute('minlength', '15');
+    expect(screen.getByPlaceholderText('Confirm Password')).toHaveAttribute('maxlength', '25');
 
     await user.click(screen.getByRole('button', { name: /already have an account/i }));
     expect(screen.getByPlaceholderText('Password')).toHaveAttribute('autocomplete', 'current-password');
@@ -539,15 +557,15 @@ describe('authentication flows', () => {
     await user.type(screen.getByPlaceholderText('Full Name'), 'Jane Walker');
     await user.type(screen.getByPlaceholderText('User Name'), 'jane-walker');
     await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
-    await user.type(screen.getByPlaceholderText('Password'), 'secret1234567');
-    await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret1234567');
+    await user.type(screen.getByPlaceholderText('Password'), 'secret123456789');
+    await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret123456789');
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
     await waitFor(() => expect(mocks.initializeAccountProfileFn).toHaveBeenCalledWith({
       name: 'Jane Walker',
       userName: 'jane-walker',
     }));
-    expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith({}, 'jane@example.com', 'secret1234567');
+    expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith({}, 'jane@example.com', 'secret123456789');
     expect(mocks.sendEmailVerification).toHaveBeenCalledWith(expect.objectContaining({ uid: 'new-user' }));
   });
 
@@ -564,6 +582,53 @@ describe('authentication flows', () => {
     expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /sign in/i })).toBeInTheDocument();
   });
+
+  it('completes a TOTP challenge when Firebase requires a second factor', async () => {
+    mocks.signInWithEmailAndPassword.mockRejectedValueOnce({ code: 'auth/multi-factor-auth-required' });
+    renderWithProvider(<AuthHarness />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('open auth'));
+    await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com');
+    await user.type(screen.getByPlaceholderText('Password'), 'current-password');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    expect(await screen.findByRole('heading', { name: /two-step verification/i })).toBeInTheDocument();
+    const code = screen.getByRole('textbox', { name: /authenticator code/i });
+    expect(code).toHaveAttribute('autocomplete', 'one-time-code');
+    expect(code).toHaveAttribute('pattern', '[0-9]{6}');
+    await user.type(code, '12a34567');
+    expect(code).toHaveValue('123456');
+    await user.click(screen.getByRole('button', { name: /verify and sign in/i }));
+
+    await waitFor(() => expect(mocks.resolveMfaSignIn).toHaveBeenCalledWith({
+      enrollmentId: 'totp-enrollment',
+      code: '123456',
+    }));
+    expect(mocks.assertionForSignIn).toHaveBeenCalledWith('totp-enrollment', '123456');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps a failed TOTP challenge recoverable and lets the user change accounts', async () => {
+    mocks.signInWithEmailAndPassword.mockRejectedValueOnce({ code: 'auth/multi-factor-auth-required' });
+    mocks.resolveMfaSignIn.mockRejectedValueOnce({ code: 'auth/invalid-verification-code' });
+    renderWithProvider(<AuthHarness />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText('open auth'));
+    await user.type(screen.getByPlaceholderText('Email'), 'admin@example.com');
+    await user.type(screen.getByPlaceholderText('Password'), 'current-password');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+    const code = await screen.findByRole('textbox', { name: /authenticator code/i });
+    await user.type(code, '654321');
+    await user.click(screen.getByRole('button', { name: /verify and sign in/i }));
+
+    expect(await screen.findByText(/authenticator code was not accepted/i)).toBeInTheDocument();
+    expect(code).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: /use a different account/i }));
+    expect(screen.getByRole('heading', { name: /^sign in$/i })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Password')).toHaveAttribute('autocomplete', 'current-password');
+  });
 });
 
 describe('account form autocomplete', () => {
@@ -571,7 +636,11 @@ describe('account form autocomplete', () => {
     const { container } = renderWithProvider(<ChangePasswordModal open onClose={vi.fn()} />);
     expect(container.querySelector('input[name="currentPassword"]')).toHaveAttribute('autocomplete', 'current-password');
     expect(container.querySelector('input[name="newPassword"]')).toHaveAttribute('autocomplete', 'new-password');
+    expect(container.querySelector('input[name="newPassword"]')).toHaveAttribute('minlength', '15');
+    expect(container.querySelector('input[name="newPassword"]')).toHaveAttribute('maxlength', '25');
     expect(container.querySelector('input[name="confirmPassword"]')).toHaveAttribute('autocomplete', 'new-password');
+    expect(container.querySelector('input[name="confirmPassword"]')).toHaveAttribute('minlength', '15');
+    expect(container.querySelector('input[name="confirmPassword"]')).toHaveAttribute('maxlength', '25');
   });
 
   it('identifies the new email and existing password when changing email', () => {

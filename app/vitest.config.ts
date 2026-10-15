@@ -23,8 +23,11 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'html'],
       include: [
+        'src/auth/**',
         'src/utils/**',
         'src/context/**',
+        'src/components/AdminMfaEnrollment.tsx',
+        'src/components/DesktopSignIn.tsx',
         'src/components/user/pages/HomePage.tsx',
         'src/components/user/HomeActivity.tsx',
         'src/components/OverlayPanel.tsx',

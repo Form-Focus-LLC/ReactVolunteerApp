@@ -1,6 +1,7 @@
 // components/modals/AuthModal.jsx
 import { X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../auth/passwordPolicy';
 
 export default function AuthModal() {
   const {
@@ -61,11 +62,14 @@ export default function AuthModal() {
           <input type="email" name="email" autoComplete="username" placeholder="Email" required value={authForm.email}
             onChange={e => setAuthForm({ ...authForm, email: e.target.value })}
             className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <input type="password" name="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Password" required minLength={authMode === 'signup' ? 12 : undefined} value={authForm.password}
+          <input type="password" name="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Password" required minLength={authMode === 'signup' ? PASSWORD_MIN_LENGTH : undefined} maxLength={authMode === 'signup' ? PASSWORD_MAX_LENGTH : undefined} value={authForm.password}
             onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
             className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           {authMode === 'signup' && (
-            <input type="password" name="confirmPassword" autoComplete="new-password" placeholder="Confirm Password" required minLength={12} value={authForm.confirmPassword}
+            <p className="text-xs text-gray-500 px-1">Use {PASSWORD_MIN_LENGTH}–{PASSWORD_MAX_LENGTH} characters.</p>
+          )}
+          {authMode === 'signup' && (
+            <input type="password" name="confirmPassword" autoComplete="new-password" placeholder="Confirm Password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={authForm.confirmPassword}
               onChange={e => setAuthForm({ ...authForm, confirmPassword: e.target.value })}
               className={`w-full px-4 py-3 rounded-xl border-2 outline-none transition-colors ${
                 authForm.confirmPassword && authForm.password !== authForm.confirmPassword

@@ -34,6 +34,7 @@ import {
   totpChallengeFromError,
   type TotpSignInChallenge,
 } from '../auth/adminMfa';
+import { passwordLengthError } from '../auth/passwordPolicy';
 
 import {
   initializeAccountProfileFn, submitVolunteerSignupFn, subscribeMailingListFn, submitProfileMessageFn,
@@ -221,7 +222,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
   if (!cleanUserName) { setAuthError('Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.'); return; }
   if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
-  if (authForm.password.length < 12) { setAuthError('Password must be at least 12 characters.'); return; }
+  const passwordError = passwordLengthError(authForm.password);
+  if (passwordError) { setAuthError(passwordError); return; }
   if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
   const { blocked, reason } = detectMalicious(cleanName);
   if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }

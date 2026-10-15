@@ -5,7 +5,7 @@ import { useApp } from '@runtime/app-context';
 export default function AccountMenu({ embedded = false, adminOnly = false }: { embedded?: boolean; adminOnly?: boolean }) {
   const {
     currentUser, isAdmin, view, setView, setPage, setSelectedPost,
-    accountMenuOpen, setAccountMenuOpen, handleSignOut, setShowAuthModal,
+    accountMenuOpen, setAccountMenuOpen, handleSignOut, setAuthMode, setShowAuthModal,
   } = useApp();
   const firstName = (currentUser?.name || currentUser?.userName || 'there').trim().split(/\s+/)[0] || 'there';
 
@@ -59,7 +59,7 @@ export default function AccountMenu({ embedded = false, adminOnly = false }: { e
         </div>
       ) : !adminOnly ? (
         <button
-          onClick={() => setShowAuthModal(true)}
+          onClick={() => { setAuthMode('signin'); setShowAuthModal(true); }}
           aria-label="Sign In"
           className={embedded
             ? 'w-11 h-11 rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center justify-center shadow-lg ring-2 ring-white'
