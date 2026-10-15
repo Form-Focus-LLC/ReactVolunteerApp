@@ -1,5 +1,5 @@
 // components/admin/AdminView.jsx
-import { Droplets, Shield, Home, Users, UserCog, Calendar, Layers, FileText, MessageSquare, Mail, Edit2, BarChart3 } from 'lucide-react';
+import { Droplets, Shield, Home, Users, UserCog, Calendar, Layers, FileText, MessageSquare, Mail, Edit2, BarChart3, ScrollText } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
 import TabBadge from '../shared/TabBadge';
 import AdminDashboard from './AdminDashboard';
@@ -12,6 +12,7 @@ import AdminDocuments from './AdminDocuments';
 import AdminForum from './AdminForum';
 import AdminMailing from './AdminMailing';
 import AdminContent from './AdminContent';
+import AdminLogs from './AdminLogs';
 import EventFormModal from '../modals/EventFormModal';
 import ImportOverlayModal from '../modals/ImportOverlayModal';
 import UserProfileModal from '../modals/UserProfileModal';
@@ -28,6 +29,7 @@ const adminTabs = [
   { id: 'documents', icon: FileText, label: 'Documents' },
   { id: 'forum', icon: MessageSquare, label: 'Forum' },
   { id: 'mailing', icon: Mail, label: 'Mailing' },
+  { id: 'logs', icon: ScrollText, label: 'Logs' },
 ];
 
 export default function AdminView({ standalone = false }: { standalone?: boolean }) {
@@ -71,6 +73,7 @@ export default function AdminView({ standalone = false }: { standalone?: boolean
         {adminTab === 'documents' && <AdminDocuments />}
         {adminTab === 'forum' && <AdminForum />}
         {adminTab === 'mailing' && <AdminMailing />}
+        {adminTab === 'logs' && <AdminLogs />}
       </div>
       {showEventModal && <EventFormModal />}
       {showImportModal && <ImportOverlayModal />}

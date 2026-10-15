@@ -226,14 +226,17 @@ export default function AdminDashboard() {
       </div>
 
       <div className="bg-white rounded-2xl p-5 shadow-sm">
-        <h3 className="font-bold text-gray-800 mb-3">Error Log (latest 50)</h3>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h3 className="font-bold text-gray-800">Recent Errors</h3>
+          <button type="button" onClick={() => setAdminTab('logs')} className="text-sm font-medium text-teal-700 hover:underline">View all logs</button>
+        </div>
         <div className="text-xs font-mono max-h-80 overflow-auto space-y-1">
           {errorLogs.length === 0
             ? <p className="text-gray-400 font-sans">No errors logged 🎉</p>
             : errorLogs.map(l => (
                 <div key={l.id} className="border-b py-1">
                   <span className="text-gray-400">
-                    {l.at?.toDate?.()?.toLocaleString() || '—'}
+                    {(l.createdAt || l.at)?.toDate?.()?.toLocaleString() || '—'}
                   </span>{' '}
                   <span className="text-red-600">{l.context || 'unknown'}</span>:{' '}
                   <span className="text-gray-700">{l.message || JSON.stringify(l)}</span>

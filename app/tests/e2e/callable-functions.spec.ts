@@ -406,11 +406,15 @@ test('public signup, mailing list, and client-error callables write server-owned
   const logs = await collectionData('errorLogs');
   expect(logs).toHaveLength(1);
   expect(logs[0]).toMatchObject({
+    type: 'error',
     context: 'e2e-client-error',
     message: 'Something broke at https://example.test/file',
     stack: 'stack line access_token=[redacted]',
     url: `${appOrigin}/documents`,
     uid: null,
+    actorUid: null,
+    surface: 'web',
+    tags: ['error', 'e2e-client-error', 'web'],
     extra: { feature: 'crash' },
   });
 });
@@ -890,8 +894,19 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
     description: 'Updated event.',
   }, admin.token);
   expect(await getDocData(`events/${savedEvent.id}`)).toMatchObject({ title: 'Updated Admin Cleanup' });
-  await callFunction(request, 'deleteEvent', { id: savedEvent.id }, admin.token);
+  await setDoc('rsvps/event-rsvp', { eventId: savedEvent.id, userId: 'event-user' });
+  await setDoc('eventComments/event-comment', { eventId: savedEvent.id, authorId: 'event-user', body: 'Comment' });
+  await setDoc('eventCommentReports/event-report', { eventId: savedEvent.id, commentId: 'event-comment', status: 'new' });
+  await setDoc('polls/event-poll', { eventId: savedEvent.id, question: 'Linked poll' });
+  const deletedEvent = await callFunction<{
+    removedRsvps: number; removedComments: number; removedReports: number; unlinkedPolls: number;
+  }>(request, 'deleteEvent', { id: savedEvent.id }, admin.token);
+  expect(deletedEvent).toMatchObject({ removedRsvps: 1, removedComments: 1, removedReports: 1, unlinkedPolls: 1 });
   await expectDocExists(`events/${savedEvent.id}`, false);
+  await expectDocExists('rsvps/event-rsvp', false);
+  await expectDocExists('eventComments/event-comment', false);
+  await expectDocExists('eventCommentReports/event-report', false);
+  expect(await getDocData('polls/event-poll')).toMatchObject({ eventId: '' });
 
   await callFunction(request, 'saveSiteContent', {
     mission: '**Mission** text',
@@ -951,6 +966,44 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
   await expectDocExists('profileMessages/managed-message', false);
   await expectDocExists('eventComments/managed-comment', false);
   await expectDocExists('pollVotes/managed-vote', false);
+
+  const auditLogs = await collectionData('adminAuditLogs');
+  const eventDeletion = auditLogs.find(log => log.action === 'event.delete');
+  expect(eventDeletion).toMatchObject({
+    type: 'admin-action',
+    actorUid: admin.uid,
+    actorEmail: admin.email,
+    resourceType: 'event',
+    resourceId: savedEvent.id,
+    surface: 'desktop',
+    status: 'succeeded',
+    details: { removedRsvps: 1, removedComments: 1, removedReports: 1, unlinkedPolls: 1 },
+  });
+  expect(eventDeletion.tags).toEqual(expect.arrayContaining(['admin-action', 'action:event.delete', 'event', 'delete', 'desktop']));
+
+  await callFunction(request, 'recordAdminLogsExport', {}, admin.token);
+  expect((await collectionData('adminAuditLogs')).some(log => (
+    log.action === 'admin-log.export' && log.actorUid === admin.uid
+  ))).toBe(true);
+});
+
+test('administrator audit logs distinguish the verified account that performed each action', async ({ request }) => {
+  const first = await createSignedInUser({ admin: true, name: 'First Admin', userName: 'first-admin' });
+  const second = await createSignedInUser({ admin: true, name: 'Second Admin', userName: 'second-admin' });
+
+  await callFunction(request, 'saveEvent', {
+    title: 'First event', date: '2026-09-01', time: '8:00 AM', location: 'North gate', description: '',
+  }, first.token);
+  await callFunction(request, 'saveEvent', {
+    title: 'Second event', date: '2026-09-02', time: '9:00 AM', location: 'South gate', description: '',
+  }, second.token);
+
+  const creates = (await collectionData('adminAuditLogs')).filter(log => log.action === 'event.create');
+  expect(creates).toHaveLength(2);
+  expect(creates.map(log => ({ uid: log.actorUid, email: log.actorEmail }))).toEqual(expect.arrayContaining([
+    { uid: first.uid, email: first.email },
+    { uid: second.uid, email: second.email },
+  ]));
 });
 
 test('admin forum and overlay moderation callables publish, reject, and delete records', async ({ request }) => {

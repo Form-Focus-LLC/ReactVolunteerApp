@@ -24,6 +24,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
+import { countOpenEventReports } from '@watershed/shared';
 import { useUserData } from '../hooks/useUserData';
 import { useRoute } from '../hooks/useRoute';
 import { pathForAdminTab, pathForPage } from '../router/routes';
@@ -74,7 +75,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const { events, forumPosts, publicDocs, overlayGroups } = usePublicData(isAdmin);
   const { rsvps, myMessages } = useUserData(currentUser);
   const {
-    allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList,
+    allUsers, adminRsvps, errorLogs, adminAuditLogs = [], volunteers, allUserDocs, mailingList,
     profileMessages, forumReports, pendingForumReplies = [], overlayUploads,
     // Older mocks/tests may not provide every collection; default defensively.
     eventCommentReports = [],
@@ -464,7 +465,7 @@ const submitReport = async (e) => {
     0
   );
     
-  const openCommentReportsCount = (eventCommentReports || []).filter(r => r.status !== 'resolved').length;
+  const openCommentReportsCount = countOpenEventReports(events || [], eventCommentReports || []);
 
   const adminBadges = {
     dashboard: 0,
@@ -472,6 +473,7 @@ const submitReport = async (e) => {
     forum: flaggedPostsCount + flaggedRepliesCount + pendingForumReplies.length,
     overlays: pendingUploadsCount,
     events: openCommentReportsCount,
+    logs: 0,
   };
 
   const getAllUserComments = (authorId) => {
@@ -1097,6 +1099,7 @@ const submitReport = async (e) => {
     allUsers,
     adminRsvps,
     errorLogs,
+    adminAuditLogs,
     volunteers,
     allUserDocs,
     mailingList,

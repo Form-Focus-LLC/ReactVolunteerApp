@@ -5,6 +5,7 @@ import { requireAdmin } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminStorage } from '../lib/firebaseAdmin';
 import { randomId } from '../lib/ids';
+import { recordAdminAction } from '../lib/adminAudit';
 import {
   EVENT_IMAGE_MAX_BYTES,
   EVENT_IMAGE_MAX_PER_EVENT,
@@ -229,6 +230,10 @@ export const attachEventImage = onCall(callableOptions, async (request) => {
     throw err;
   }
 
+  await recordAdminAction(request, {
+    action: 'event-image.attach', summary: 'Attached image to event', resourceType: 'event-image', resourceId: imageId,
+    details: { eventId, makeCover },
+  });
   return { ok: true, imageId, storagePath, ...saved };
 });
 
@@ -266,6 +271,10 @@ export const updateEventImage = onCall(callableOptions, async (request) => {
     return { images: next, coverImageId };
   });
 
+  await recordAdminAction(request, {
+    action: 'event-image.update', summary: 'Updated event image', resourceType: 'event-image', resourceId: imageId,
+    details: { eventId, makeCover },
+  });
   return { ok: true, ...saved };
 });
 
@@ -295,5 +304,9 @@ export const deleteEventImage = onCall(callableOptions, async (request) => {
     return { images: next, coverImageId };
   });
 
+  await recordAdminAction(request, {
+    action: 'event-image.delete', summary: 'Deleted event image', resourceType: 'event-image', resourceId: imageId,
+    details: { eventId },
+  });
   return { ok: true, ...saved };
 });

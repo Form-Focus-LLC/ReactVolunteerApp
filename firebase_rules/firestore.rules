@@ -17,7 +17,8 @@ service cloud.firestore {
     //   projections for members preserve anonymous-author confidentiality.
     // polls/pollVotes: admin direct read; callable-only public projections
     //   enforce result timing, privacy, and omit organizer notes/voter keys.
-    // mailingList, volunteers, errorLogs, uploads and reports: admin read.
+    // mailingList, volunteers, errorLogs, adminAuditLogs, uploads and reports:
+    //   MFA-admin read only; writes remain server-owned.
     // All document mutations are server-owned callable/trigger operations;
     // client writes are denied, so create/update validators live server-side.
     // A final recursive match keeps every unspecified path default-denied.
@@ -167,6 +168,11 @@ service cloud.firestore {
     }
 
     match /errorLogs/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /adminAuditLogs/{id} {
       allow read: if isAdmin();
       allow write: if false;
     }

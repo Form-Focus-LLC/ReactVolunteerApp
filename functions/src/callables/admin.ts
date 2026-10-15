@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions, identityCallableOptions, mediaCallableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
 import { db, adminStorage } from '../lib/firebaseAdmin';
+import { recordAdminAction } from '../lib/adminAudit';
 import {
   anonymizeForumPosts,
   anonymizeForumReportsForTarget,
@@ -54,9 +55,28 @@ async function deleteStorageFile(path: unknown): Promise<void> {
   await adminStorage.bucket().file(cleanPath).delete().catch(() => {});
 }
 
+async function unlinkEventPolls(eventId: string): Promise<number> {
+  let changed = 0;
+  while (true) {
+    const snap = await db.collection('polls').where('eventId', '==', eventId).limit(400).get();
+    if (snap.empty) return changed;
+    const batch = db.batch();
+    snap.forEach(poll => batch.update(poll.ref, {
+      eventId: '',
+      updatedAt: FieldValue.serverTimestamp(),
+    }));
+    await batch.commit();
+    changed += snap.size;
+  }
+}
+
 export const deleteVolunteer = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('volunteers').doc(requireId(request.data?.id, 'volunteer id')).delete();
+  const id = requireId(request.data?.id, 'volunteer id');
+  await db.collection('volunteers').doc(id).delete();
+  await recordAdminAction(request, {
+    action: 'volunteer.delete', summary: 'Deleted volunteer signup', resourceType: 'volunteer', resourceId: id,
+  });
   return { ok: true };
 });
 
@@ -67,12 +87,19 @@ export const updateVolunteer = onCall(callableOptions, async (request) => {
   if (!clean.name || !clean.email) throw new HttpsError('invalid-argument', 'Please enter a valid name and email.');
   assertCleanText('Name', clean.name);
   await db.collection('volunteers').doc(id).update(clean);
+  await recordAdminAction(request, {
+    action: 'volunteer.update', summary: 'Updated volunteer signup', resourceType: 'volunteer', resourceId: id,
+  });
   return clean;
 });
 
 export const removeMailingListEntry = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('mailingList').doc(requireId(request.data?.id, 'mailing list id')).delete();
+  const id = requireId(request.data?.id, 'mailing list id');
+  await db.collection('mailingList').doc(id).delete();
+  await recordAdminAction(request, {
+    action: 'mailing-list.remove', summary: 'Removed mailing-list subscriber', resourceType: 'mailing-list', resourceId: id,
+  });
   return { ok: true };
 });
 
@@ -87,21 +114,51 @@ export const saveEvent = onCall(callableOptions, async (request) => {
   const eventId = typeof request.data?.id === 'string' && request.data.id ? request.data.id : null;
   if (eventId) {
     await db.collection('events').doc(eventId).update(clean);
+    await recordAdminAction(request, {
+      action: 'event.update', summary: 'Updated event', resourceType: 'event', resourceId: eventId,
+    });
     return { id: eventId };
   }
   const ref = await db.collection('events').add({ ...clean, createdAt: FieldValue.serverTimestamp() });
+  await recordAdminAction(request, {
+    action: 'event.create', summary: 'Created event', resourceType: 'event', resourceId: ref.id,
+  });
   return { id: ref.id };
 });
 
 export const deleteEvent = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('events').doc(requireId(request.data?.id, 'event id')).delete();
-  return { ok: true };
+  const id = requireId(request.data?.id, 'event id');
+  const eventRef = db.collection('events').doc(id);
+  const event = await eventRef.get();
+  if (!event.exists) throw new HttpsError('not-found', 'Event not found.');
+
+  // Remove dependent records before the public event disappears. This keeps
+  // navigation badges and admin queues from retaining orphaned work items.
+  const [removedRsvps, removedComments, removedReports, unlinkedPolls] = await Promise.all([
+    deleteByQuery(db.collection('rsvps').where('eventId', '==', id)),
+    deleteByQuery(db.collection('eventComments').where('eventId', '==', id)),
+    deleteByQuery(db.collection('eventCommentReports').where('eventId', '==', id)),
+    unlinkEventPolls(id),
+  ]);
+  await eventRef.delete();
+  await recordAdminAction(request, {
+    action: 'event.delete',
+    summary: 'Deleted event and related activity',
+    resourceType: 'event',
+    resourceId: id,
+    details: { removedRsvps, removedComments, removedReports, unlinkedPolls },
+  });
+  return { ok: true, removedRsvps, removedComments, removedReports, unlinkedPolls };
 });
 
 export const approveForumPost = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('forumPosts').doc(requireId(request.data?.id, 'post id')).update({ status: 'approved', flagged: false });
+  const id = requireId(request.data?.id, 'post id');
+  await db.collection('forumPosts').doc(id).update({ status: 'approved', flagged: false });
+  await recordAdminAction(request, {
+    action: 'forum-post.approve', summary: 'Approved forum post', resourceType: 'forum-post', resourceId: id,
+  });
   return { ok: true };
 });
 
@@ -109,7 +166,11 @@ export const deleteForumPost = onCall(callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'post id');
   await db.collection('forumPosts').doc(id).delete();
-  await deleteByQuery(db.collection('forumPendingReplies').where('postId', '==', id));
+  const removedPendingReplies = await deleteByQuery(db.collection('forumPendingReplies').where('postId', '==', id));
+  await recordAdminAction(request, {
+    action: 'forum-post.delete', summary: 'Deleted forum post', resourceType: 'forum-post', resourceId: id,
+    details: { removedPendingReplies },
+  });
   return { ok: true };
 });
 
@@ -117,7 +178,7 @@ export const approvePendingForumReply = onCall(callableOptions, async (request) 
   requireAdmin(request);
   const replyId = requireId(request.data?.replyId, 'reply id');
   const pendingRef = db.collection('forumPendingReplies').doc(replyId);
-  await db.runTransaction(async (tx) => {
+  const outcome = await db.runTransaction(async (tx) => {
     const pendingSnap = await tx.get(pendingRef);
     if (!pendingSnap.exists) throw new HttpsError('not-found', 'Pending reply not found.');
     const pending = pendingSnap.data() ?? {};
@@ -126,7 +187,7 @@ export const approvePendingForumReply = onCall(callableOptions, async (request) 
     const postSnap = await tx.get(postRef);
     if (!postSnap.exists) {
       tx.delete(pendingRef);
-      return;
+      return { postId, discarded: true };
     }
     const replies = Array.isArray(postSnap.data()?.replies) ? postSnap.data()?.replies : [];
     if (replies.length >= 500) throw new HttpsError('resource-exhausted', 'This thread has reached its reply limit.');
@@ -136,13 +197,25 @@ export const approvePendingForumReply = onCall(callableOptions, async (request) 
     }
     tx.update(postRef, { replies: [...replies, { ...reply, status: 'approved' }] });
     tx.delete(pendingRef);
+    return { postId, discarded: false };
+  });
+  await recordAdminAction(request, {
+    action: outcome.discarded ? 'forum-reply.discard-orphan' : 'forum-reply.approve',
+    summary: outcome.discarded ? 'Discarded reply whose forum post no longer exists' : 'Approved forum reply',
+    resourceType: 'forum-reply',
+    resourceId: replyId,
+    details: { postId: outcome.postId },
   });
   return { ok: true };
 });
 
 export const deletePendingForumReply = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('forumPendingReplies').doc(requireId(request.data?.replyId, 'reply id')).delete();
+  const replyId = requireId(request.data?.replyId, 'reply id');
+  await db.collection('forumPendingReplies').doc(replyId).delete();
+  await recordAdminAction(request, {
+    action: 'forum-reply.reject', summary: 'Rejected pending forum reply', resourceType: 'forum-reply', resourceId: replyId,
+  });
   return { ok: true };
 });
 
@@ -157,6 +230,10 @@ export const deleteForumReply = onCall(callableOptions, async (request) => {
     const replies = Array.isArray(snap.data()?.replies) ? snap.data()?.replies : [];
     tx.update(ref, { replies: replies.filter((reply: any) => reply?.id !== replyId) });
   });
+  await recordAdminAction(request, {
+    action: 'forum-reply.delete', summary: 'Deleted forum reply', resourceType: 'forum-reply', resourceId: replyId,
+    details: { postId },
+  });
   return { ok: true };
 });
 
@@ -170,6 +247,10 @@ export const unflagForumReply = onCall(callableOptions, async (request) => {
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
     const replies = Array.isArray(snap.data()?.replies) ? snap.data()?.replies : [];
     tx.update(ref, { replies: replies.map((reply: any) => (reply?.id === replyId ? { ...reply, flagged: false } : reply)) });
+  });
+  await recordAdminAction(request, {
+    action: 'forum-reply.unflag', summary: 'Cleared flag from forum reply', resourceType: 'forum-reply', resourceId: replyId,
+    details: { postId },
   });
   return { ok: true };
 });
@@ -192,12 +273,20 @@ export const importOverlay = onCall(callableOptions, async (request) => {
     createdAt: FieldValue.serverTimestamp(),
     published: true,
   });
+  await recordAdminAction(request, {
+    action: 'overlay.import', summary: 'Imported map overlay', resourceType: 'overlay', resourceId: ref.id,
+    details: { featureCount: cleanGeojson.features.length },
+  });
   return { id: ref.id };
 });
 
 export const deleteOverlay = onCall(callableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('overlays').doc(requireId(request.data?.id, 'overlay id')).delete();
+  const id = requireId(request.data?.id, 'overlay id');
+  await db.collection('overlays').doc(id).delete();
+  await recordAdminAction(request, {
+    action: 'overlay.delete', summary: 'Deleted map overlay', resourceType: 'overlay', resourceId: id,
+  });
   return { ok: true };
 });
 
@@ -209,6 +298,12 @@ export const toggleOverlayPublished = onCall(callableOptions, async (request) =>
   if (!snap.exists) throw new HttpsError('not-found', 'Overlay not found.');
   const next = snap.data()?.published === false;
   await ref.update({ published: next });
+  await recordAdminAction(request, {
+    action: next ? 'overlay.publish' : 'overlay.unpublish',
+    summary: next ? 'Published map overlay' : 'Unpublished map overlay',
+    resourceType: 'overlay',
+    resourceId: id,
+  });
   return { published: next };
 });
 
@@ -240,24 +335,36 @@ export const approveOverlayUpload = onCall(mediaCallableOptions, async (request)
     reviewedAt: FieldValue.serverTimestamp(),
   });
   await batch.commit();
+  await recordAdminAction(request, {
+    action: 'overlay-upload.approve', summary: 'Approved uploaded map overlay', resourceType: 'overlay-upload', resourceId: uploadId,
+    details: { overlayId: overlayRef.id },
+  });
   return { id: overlayRef.id };
 });
 
 export const rejectOverlayUpload = onCall(mediaCallableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const note = enforceLimit(sanitizeMultiline(request.data?.note), LIMITS.comment);
-  await db.collection('overlayUploads').doc(requireId(request.data?.uploadId, 'overlay upload id')).update({
+  const uploadId = requireId(request.data?.uploadId, 'overlay upload id');
+  await db.collection('overlayUploads').doc(uploadId).update({
     status: 'rejected',
     reviewedBy: uid,
     reviewedAt: FieldValue.serverTimestamp(),
     ...(note ? { reviewNote: note } : {}),
+  });
+  await recordAdminAction(request, {
+    action: 'overlay-upload.reject', summary: 'Rejected uploaded map overlay', resourceType: 'overlay-upload', resourceId: uploadId,
   });
   return { ok: true };
 });
 
 export const deleteOverlayUpload = onCall(mediaCallableOptions, async (request) => {
   requireAdmin(request);
-  await db.collection('overlayUploads').doc(requireId(request.data?.uploadId, 'overlay upload id')).delete();
+  const uploadId = requireId(request.data?.uploadId, 'overlay upload id');
+  await db.collection('overlayUploads').doc(uploadId).delete();
+  await recordAdminAction(request, {
+    action: 'overlay-upload.delete', summary: 'Deleted uploaded map overlay', resourceType: 'overlay-upload', resourceId: uploadId,
+  });
   return { ok: true };
 });
 
@@ -271,6 +378,12 @@ export const toggleUserModeration = onCall(callableOptions, async (request) => {
     ? request.data.moderated
     : snap.data()?.moderated !== true;
   await userRef.update({ moderated });
+  await recordAdminAction(request, {
+    action: moderated ? 'user.moderate' : 'user.unmoderate',
+    summary: moderated ? 'Placed user in moderated mode' : 'Removed user from moderated mode',
+    resourceType: 'user',
+    resourceId: uid,
+  });
   return { moderated };
 });
 
@@ -298,6 +411,9 @@ export const saveAdminUserProfile = onCall(callableOptions, async (request) => {
 
   if (volunteerId) {
     await db.collection('volunteers').doc(volunteerId).update({ name: cleanName, email: cleanEmail, phone: cleanPhone });
+    await recordAdminAction(request, {
+      action: 'volunteer.update-profile', summary: 'Updated volunteer profile', resourceType: 'volunteer', resourceId: volunteerId,
+    });
   }
 
   return saved;
@@ -309,6 +425,10 @@ export const adminAnonymizeForumPosts = onCall(callableOptions, async (request) 
   const changedPosts = await anonymizeForumPosts(uid);
   const changedReports = await anonymizeForumReportsForTarget(uid);
   const changedPendingReplies = await anonymizePendingForumReplies(uid);
+  await recordAdminAction(request, {
+    action: 'user.anonymize-forum', summary: 'Anonymized user forum activity', resourceType: 'user', resourceId: uid,
+    details: { changedPosts, changedReports, changedPendingReplies },
+  });
   return { changed: changedPosts + changedReports + changedPendingReplies };
 });
 
@@ -318,6 +438,9 @@ export const adminDeleteUserData = onCall({ ...identityCallableOptions, timeoutS
   if (uid === adminUid) throw new HttpsError('failed-precondition', 'You cannot delete your own admin account here.');
   try { await deleteAccountData(uid, sanitizeEmail(request.data?.email)); }
   catch (err: any) { throw new HttpsError('internal', err?.message || 'Account deletion failed.'); }
+  await recordAdminAction(request, {
+    action: 'user.delete-data', summary: 'Deleted user account data', resourceType: 'user', resourceId: uid,
+  });
   return { ok: true };
 });
 
@@ -345,6 +468,9 @@ export const replyToProfileMessage = onCall(callableOptions, async (request) => 
     adminReplyAt: FieldValue.serverTimestamp(),
     status: 'replied',
     updatedAt: FieldValue.serverTimestamp(),
+  });
+  await recordAdminAction(request, {
+    action: 'profile-message.reply', summary: 'Replied to member message', resourceType: 'profile-message', resourceId: id,
   });
   return { ok: true, status: 'replied' };
 });
@@ -375,5 +501,16 @@ export const saveSiteContent = onCall(callableOptions, async (request) => {
   }, { merge: true });
 
   if (oldPath && oldPath !== newPath) await deleteStorageFile(oldPath);
+  await recordAdminAction(request, {
+    action: 'site-content.update', summary: 'Updated public site content', resourceType: 'site-content', resourceId: 'main',
+  });
+  return { ok: true };
+});
+
+export const recordAdminLogsExport = onCall(callableOptions, async (request) => {
+  requireAdmin(request);
+  await recordAdminAction(request, {
+    action: 'admin-log.export', summary: 'Requested complete administrator log export', resourceType: 'admin-log',
+  });
   return { ok: true };
 });

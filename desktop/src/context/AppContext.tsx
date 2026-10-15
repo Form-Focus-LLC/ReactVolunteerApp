@@ -1,7 +1,7 @@
 import type { FormEvent, ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { collection, doc, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { deleteObject, ref, uploadBytes } from 'firebase/storage';
 import { auth, db, storage } from '../firebase';
 import {
@@ -15,6 +15,7 @@ import {
   sanitizeVolunteerForm,
 } from '@app/utils/sanitize';
 import { sanitizeGeoJSON } from '@app/utils/geojson';
+import { adminLogTimestampMillis, countOpenEventReports } from '@watershed/shared';
 import { logError } from '@app/utils/logError';
 import { requestPasswordReset } from '@app/services/accountService';
 import BackendProgressOverlay from '@app/components/shared/BackendProgressOverlay';
@@ -83,6 +84,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [allUsers, setAllUsers] = useState<any[]>([]);
   const [adminRsvps, setAdminRsvps] = useState<any[]>([]);
   const [errorLogs, setErrorLogs] = useState<any[]>([]);
+  const [adminAuditLogs, setAdminAuditLogs] = useState<any[]>([]);
   const [volunteers, setVolunteers] = useState<any[]>([]);
   const [allUserDocs, setAllUserDocs] = useState<any[]>([]);
   const [mailingList, setMailingList] = useState<any[]>([]);
@@ -156,6 +158,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let currentErrors: any[] = [];
+    let legacyErrors: any[] = [];
+    const updateErrors = () => {
+      const merged = new Map<string, any>();
+      [...currentErrors, ...legacyErrors].forEach(item => merged.set(item.id, item));
+      setErrorLogs([...merged.values()]
+        .sort((a, b) => adminLogTimestampMillis(b.createdAt ?? b.at) - adminLogTimestampMillis(a.createdAt ?? a.at))
+        .slice(0, 100));
+    };
     const subscriptions = [
       onSnapshot(query(collection(db, 'events'), orderBy('date', 'asc')),
         snapshot => setEvents(snapshotRows(snapshot)), error => logError(error, 'desktop-events-listener')),
@@ -171,8 +182,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         snapshot => setAllUsers(snapshotRows(snapshot)), error => logError(error, 'desktop-users-listener')),
       onSnapshot(query(collection(db, 'rsvps'), orderBy('createdAt', 'desc')),
         snapshot => setAdminRsvps(snapshotRows(snapshot)), error => logError(error, 'desktop-rsvps-listener')),
-      onSnapshot(query(collection(db, 'errorLogs'), orderBy('at', 'desc')),
-        snapshot => setErrorLogs(snapshotRows(snapshot).slice(0, 50)), error => logError(error, 'desktop-errors-listener')),
+      onSnapshot(query(collection(db, 'errorLogs'), orderBy('createdAt', 'desc'), limit(100)),
+        snapshot => { currentErrors = snapshotRows(snapshot); updateErrors(); }, error => logError(error, 'desktop-errors-current-listener')),
+      onSnapshot(query(collection(db, 'errorLogs'), orderBy('at', 'desc'), limit(100)),
+        snapshot => { legacyErrors = snapshotRows(snapshot); updateErrors(); }, error => logError(error, 'desktop-errors-legacy-listener')),
+      onSnapshot(query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(100)),
+        snapshot => setAdminAuditLogs(snapshotRows(snapshot)), error => logError(error, 'desktop-admin-audit-listener')),
       onSnapshot(query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
         snapshot => setVolunteers(snapshotRows(snapshot)), error => logError(error, 'desktop-volunteers-listener')),
       onSnapshot(query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
@@ -220,7 +235,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     documents: pendingDocsCount,
     forum: flaggedPostsCount + flaggedRepliesCount + pendingForumReplies.length,
     overlays: overlayUploads.filter(item => item.status === 'pending').length,
-    events: eventCommentReports.filter(item => item.status !== 'resolved').length,
+    events: countOpenEventReports(events, eventCommentReports),
+    logs: 0,
   };
   const effectiveVisibleIds = useMemo(
     () => overlayGroups.filter(item => !hiddenGroupIds.includes(item.id)).map(item => item.id),
@@ -502,7 +518,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const activeTask = backendTasks.at(-1);
   const value = {
     currentUser, setCurrentUser, isAdmin,
-    events, forumPosts, overlayGroups, allUsers, adminRsvps, errorLogs, volunteers,
+    events, forumPosts, overlayGroups, allUsers, adminRsvps, errorLogs, adminAuditLogs, volunteers,
     allUserDocs, mailingList, profileMessages, forumReports, pendingForumReplies,
     overlayUploads, eventCommentReports, siteContent,
     adminTab, setAdminTab, adminViewThread, setAdminViewThread, adminViewUser, setAdminViewUser,

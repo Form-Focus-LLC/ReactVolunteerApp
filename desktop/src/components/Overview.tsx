@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
 import { LIMITS } from '@app/utils/sanitize';
+import { countOpenEventReports } from '@watershed/shared';
 import { logError } from '@app/utils/logError';
 import ActivityChart from './ActivityChart';
 import StatTile from './StatTile';
@@ -164,7 +165,7 @@ export default function Overview() {
     { id: 'forum', label: 'Forum posts flagged or pending', count: flaggedPostsCount + flaggedRepliesCount, icon: Flag, tab: 'forum' },
     { id: 'replies', label: 'Replies awaiting approval', count: pendingForumReplies.length, icon: MessageSquare, tab: 'forum' },
     { id: 'overlays', label: 'Map overlays to approve', count: overlayUploads.filter((item: any) => item.status === 'pending').length, icon: Layers, tab: 'overlays' },
-    { id: 'reports', label: 'Reported event comments', count: eventCommentReports.filter((item: any) => item.status !== 'resolved').length, icon: Calendar, tab: 'events' },
+    { id: 'reports', label: 'Reported event comments', count: countOpenEventReports(events, eventCommentReports), icon: Calendar, tab: 'events' },
     { id: 'messages', label: 'Messages awaiting a reply', count: awaitingReply, icon: Inbox, tab: null },
   ].filter(item => item.count > 0);
 
@@ -345,12 +346,14 @@ export default function Overview() {
         </SectionCard>
       </div>
 
-      <SectionCard title={`Error log${errorLogs.length ? ` (latest ${errorLogs.length})` : ''}`} icon={Bug}>
+      <SectionCard title={`Recent errors${errorLogs.length ? ` (${errorLogs.length})` : ''}`} icon={Bug} action={(
+        <button type="button" onClick={() => setAdminTab('logs')} className="text-xs font-semibold text-teal-700 hover:underline">View all logs</button>
+      )}>
         {errorLogs.length === 0 ? <Empty>No client errors logged.</Empty> : (
           <div className="max-h-72 space-y-1 overflow-auto font-mono text-xs">
             {errorLogs.map((log: any) => (
               <div key={log.id} className="border-b border-gray-100 py-1.5 last:border-0">
-                <span className="text-gray-400">{dateLabel(log.at) || '—'}</span>{' '}
+                <span className="text-gray-400">{dateLabel(log.createdAt || log.at) || '—'}</span>{' '}
                 <span className="text-red-700">{log.context || 'unknown'}</span>:{' '}
                 <span className="text-gray-700">{log.message || JSON.stringify(log)}</span>
               </div>

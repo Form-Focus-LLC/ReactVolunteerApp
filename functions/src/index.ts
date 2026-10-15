@@ -67,4 +67,5 @@ export {
   adminDeleteUserData,
   replyToProfileMessage,
   saveSiteContent,
+  recordAdminLogsExport,
 } from './callables/admin';

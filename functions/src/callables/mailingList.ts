@@ -4,6 +4,7 @@ import { callableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
+import { recordAdminAction } from '../lib/adminAudit';
 import {
   buildMailingListCsv,
   mailingListCsvFileName,
@@ -53,6 +54,10 @@ export const exportMailingListCsv = onCall(callableOptions, async (request) => {
     .sort((a, b) => (a.subscribedAt < b.subscribedAt ? 1 : a.subscribedAt > b.subscribedAt ? -1 : 0));
 
   const generatedAt = new Date();
+  await recordAdminAction(request, {
+    action: 'mailing-list.export', summary: 'Exported mailing list', resourceType: 'mailing-list',
+    details: { count: rows.length, truncated: snap.size >= EXPORT_LIMIT },
+  });
   return {
     csv: buildMailingListCsv(rows),
     filename: mailingListCsvFileName(generatedAt),

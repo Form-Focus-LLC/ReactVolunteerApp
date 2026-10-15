@@ -4,7 +4,7 @@
 import { useMemo, useSyncExternalStore, type ComponentType } from 'react';
 import {
   BarChart3, Calendar, Droplets, ExternalLink, FileText, Layers, LayoutDashboard, LogOut, Mail, MessageSquare,
-  PenLine, UserCog, Users,
+  PenLine, ScrollText, UserCog, Users,
 } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
 import AdminUsers from '@app/components/admin/AdminUsers';
@@ -16,6 +16,7 @@ import AdminDocuments from '@app/components/admin/AdminDocuments';
 import AdminForum from '@app/components/admin/AdminForum';
 import AdminMailing from '@app/components/admin/AdminMailing';
 import AdminContent from '@app/components/admin/AdminContent';
+import AdminLogs from '@app/components/admin/AdminLogs';
 import EventFormModal from '@app/components/modals/EventFormModal';
 import ImportOverlayModal from '@app/components/modals/ImportOverlayModal';
 import UserProfileModal from '@app/components/modals/UserProfileModal';
@@ -26,6 +27,7 @@ type NavItem = { id: string; label: string; icon: any; description: string; comp
 const NAV: Array<{ heading: string; items: NavItem[] }> = [
   { heading: 'Home', items: [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, description: 'What needs attention and how the community is doing', component: Overview },
+    { id: 'logs', label: 'Logs', icon: ScrollText, description: 'Administrator actions and client errors', component: AdminLogs },
   ] },
   { heading: 'Community', items: [
     { id: 'users', label: 'Users', icon: UserCog, description: 'Registered accounts and moderation', component: AdminUsers },

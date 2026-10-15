@@ -26,6 +26,11 @@ const adminClaims = {
   firebase: { sign_in_second_factor: 'totp' },
 };
 const admin = () => env.authenticatedContext('admin1', adminClaims).firestore();
+const desktopAdmin = () => env.authenticatedContext('desktop-admin', {
+  admin: true,
+  email_verified: true,
+  desktop_admin_mfa: true,
+}).firestore();
 const passwordOnlyAdmin = () => env.authenticatedContext('admin-password-only', {
   admin: true,
   email_verified: true,
@@ -139,6 +144,34 @@ describe('callable-owned write surface', () => {
     await assertFails(admin().doc('overlayUploads/u1').set({ name: 'Upload' }));
     await assertFails(admin().doc('userNames/jane-walker').set({ uid: 'user1' }));
     await assertFails(admin().doc('forumReports/r1').set({ postId: 'p1', reporterId: 'user1' }));
+    await assertFails(admin().doc('adminAuditLogs/a1').set({ action: 'event.delete' }));
+  });
+});
+
+describe('administrator audit logs', () => {
+  beforeAll(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc('adminAuditLogs/a1').set({
+        type: 'admin-action',
+        action: 'event.delete',
+        actorUid: 'admin1',
+        actorEmail: 'admin@example.com',
+        tags: ['admin-action', 'event', 'action:event.delete'],
+        createdAt: new Date(),
+      });
+    });
+  });
+
+  it('allows TOTP and desktop-MFA admins to read audit logs', async () => {
+    await assertSucceeds(admin().doc('adminAuditLogs/a1').get());
+    await assertSucceeds(desktopAdmin().doc('adminAuditLogs/a1').get());
+    await assertSucceeds(admin().collection('adminAuditLogs').get());
+  });
+
+  it('denies audit-log reads without an MFA admin session', async () => {
+    await assertFails(passwordOnlyAdmin().doc('adminAuditLogs/a1').get());
+    await assertFails(user().doc('adminAuditLogs/a1').get());
+    await assertFails(anon().doc('adminAuditLogs/a1').get());
   });
 });
 

@@ -40,6 +40,7 @@ const ADMIN_TAB_SLUGS: Record<string, string> = {
   documents: 'documents',
   forum: 'forum',
   mailing: 'mailing-list',
+  logs: 'logs',
 };
 
 const ADMIN_SLUG_TABS: Record<string, string> = Object.fromEntries(

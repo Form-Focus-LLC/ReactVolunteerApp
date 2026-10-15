@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, pathForPage } from '../../src/router/routes';
+import { parseRoute, pathForAdminTab, pathForPage } from '../../src/router/routes';
 
 describe('clean URL routes', () => {
   it('parses collection and detail pages without hashes', () => {
@@ -16,5 +16,10 @@ describe('clean URL routes', () => {
   it('builds encoded-free app paths only for safe record ids', () => {
     expect(pathForPage('documentDetail', { documentId: 'doc_123' })).toBe('/documents/doc_123');
     expect(parseRoute('/documents/%E0%A4%A')).toMatchObject({ page: 'documents', params: {} });
+  });
+
+  it('routes administrators directly to the combined logs panel', () => {
+    expect(pathForAdminTab('logs')).toBe('/admin/logs');
+    expect(parseRoute('/admin/logs')).toMatchObject({ view: 'admin', adminTab: 'logs', path: '/admin/logs' });
   });
 });

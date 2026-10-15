@@ -6,6 +6,7 @@ import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminStorage } from '../lib/firebaseAdmin';
 import { randomId } from '../lib/ids';
 import { requireActiveUserProfile } from '../lib/userProfile';
+import { recordAdminAction } from '../lib/adminAudit';
 import { detectMalicious, enforceLimit, LIMITS, sanitizeMultiline, sanitizeText } from '../shared';
 
 const PUBLIC_DOCUMENT_LIMIT = 100;
@@ -421,6 +422,12 @@ async function finalizeDocument(request: any, adminUpload: boolean): Promise<{ i
     ]);
     await docRef.update({ published: true });
   }
+  if (adminUpload) {
+    await recordAdminAction(request, {
+      action: 'document.create', summary: 'Uploaded administrator document', resourceType: 'document', resourceId: docRef.id,
+      details: { published: data.publish === true },
+    });
+  }
   return { id: docRef.id };
 }
 
@@ -446,10 +453,16 @@ export const setDocumentStatus = onCall(callableOptions, async (request) => {
       updatePublishedMetadata(data.thumbnailPath, false),
     ]);
     await ref.update({ status: 'rejected', published: false });
+    await recordAdminAction(request, {
+      action: 'document.reject', summary: 'Rejected document', resourceType: 'document', resourceId: id,
+    });
     return { ok: true, status: 'rejected', published: false };
   }
 
   await ref.update({ status: 'approved' });
+  await recordAdminAction(request, {
+    action: 'document.approve', summary: 'Approved document', resourceType: 'document', resourceId: id,
+  });
   return { ok: true, status: 'approved', published: data.published === true };
 });
 
@@ -474,6 +487,12 @@ export const toggleDocumentPublished = onCall(callableOptions, async (request) =
     updatePublishedMetadata(data.thumbnailPath, next),
   ]);
   await ref.update({ published: next });
+  await recordAdminAction(request, {
+    action: next ? 'document.publish' : 'document.unpublish',
+    summary: next ? 'Published document' : 'Unpublished document',
+    resourceType: 'document',
+    resourceId: id,
+  });
   return { published: next };
 });
 
@@ -481,6 +500,9 @@ export const deleteDocumentRecord = onCall(callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'document id');
   await releaseStoredQuotaAndDelete(db.collection('documents').doc(id));
+  await recordAdminAction(request, {
+    action: 'document.delete', summary: 'Deleted document', resourceType: 'document', resourceId: id,
+  });
   return { ok: true };
 });
 

@@ -5,6 +5,7 @@ import { clientIp, isMfaAdmin, requireAdmin, requireAuth, requireVerifiedEmail }
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import { requireActiveUserProfile } from '../lib/userProfile';
+import { recordAdminAction } from '../lib/adminAudit';
 import {
   COMMENT_REPORT_REASONS,
   LIMITS,
@@ -234,6 +235,12 @@ export const deleteEventComment = onCall(callableOptions, async (request) => {
   }
 
   await ref.delete();
+  if (isAdmin) {
+    await recordAdminAction(request, {
+      action: 'event-comment.delete', summary: 'Deleted event comment', resourceType: 'event-comment', resourceId: commentId,
+      details: { removedReports },
+    });
+  }
   return { ok: true, removedReports };
 });
 
@@ -324,6 +331,7 @@ export const moderateEventComment = onCall(callableOptions, async (request) => {
 
   // Close every report tied to the moderated comment. Use bounded batches so
   // report cleanup cannot exceed Firestore's 500-write transaction limit.
+  let resolvedReports = 0;
   while (true) {
     const reports = await db.collection(REPORTS)
       .where('commentId', '==', commentId)
@@ -340,7 +348,15 @@ export const moderateEventComment = onCall(callableOptions, async (request) => {
       updatedAt: FieldValue.serverTimestamp(),
     }));
     await batch.commit();
+    resolvedReports += reports.size;
   }
 
+  await recordAdminAction(request, {
+    action: `event-comment.${action}`,
+    summary: action === 'approve' ? 'Approved event comment' : 'Removed event comment',
+    resourceType: 'event-comment',
+    resourceId: commentId,
+    details: { resolvedReports },
+  });
   return { ok: true, status };
 });

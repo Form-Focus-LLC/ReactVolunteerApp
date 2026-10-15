@@ -84,13 +84,15 @@ export async function deleteForumReportsForReporter(uid: string): Promise<void> 
   await deleteByQuery(db.collection('forumReports').where('reporterId', '==', uid));
 }
 
-export async function deleteByQuery(q: Query): Promise<void> {
+export async function deleteByQuery(q: Query): Promise<number> {
+  let deleted = 0;
   while (true) {
     const snap = await q.limit(400).get();
-    if (snap.empty) return;
+    if (snap.empty) return deleted;
     const batch = db.batch();
     snap.forEach((d) => batch.delete(d.ref));
     await batch.commit();
+    deleted += snap.size;
   }
 }
 

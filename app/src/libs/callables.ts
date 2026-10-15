@@ -45,6 +45,7 @@ export const adminAnonymizeForumPostsFn = httpsCallable(functions, 'adminAnonymi
 export const adminDeleteUserDataFn = httpsCallable(functions, 'adminDeleteUserData', { timeout: 540_000 });
 export const replyToProfileMessageFn = httpsCallable(functions, 'replyToProfileMessage');
 export const saveSiteContentFn = httpsCallable(functions, 'saveSiteContent');
+export const recordAdminLogsExportFn = httpsCallable(functions, 'recordAdminLogsExport');
 
 // Event images (admin only, enforced server-side).
 export const createEventImageUploadTicketFn = httpsCallable(functions, 'createEventImageUploadTicket');

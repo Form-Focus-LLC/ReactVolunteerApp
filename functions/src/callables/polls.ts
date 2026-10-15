@@ -7,6 +7,7 @@ import { callableOptions } from '../lib/options';
 import { clientIp, isMfaAdmin, requireAdmin, requireAppCheck, requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
+import { recordAdminAction } from '../lib/adminAudit';
 import {
   LIMITS,
   POLL_STATUSES,
@@ -213,6 +214,9 @@ export const savePoll = onCall(callableOptions, async (request) => {
       createdAt: FieldValue.serverTimestamp(),
       createdBy: uid,
     });
+    await recordAdminAction(request, {
+      action: 'poll.create', summary: 'Created poll', resourceType: 'poll', resourceId: ref.id,
+    });
     return { id: ref.id };
   }
 
@@ -242,6 +246,9 @@ export const savePoll = onCall(callableOptions, async (request) => {
   for (const option of poll.options) tallies[option.id] = Number(previous[option.id] || 0);
 
   await ref.update({ ...payload, tallies });
+  await recordAdminAction(request, {
+    action: 'poll.update', summary: 'Updated poll', resourceType: 'poll', resourceId: pollId,
+  });
   return { id: pollId };
 });
 
@@ -270,6 +277,9 @@ export const setPollStatus = onCall(callableOptions, async (request) => {
   if (status === 'archived') stamps.archivedAt = FieldValue.serverTimestamp();
 
   await ref.update(stamps);
+  await recordAdminAction(request, {
+    action: `poll.${status}`, summary: `Set poll status to ${status}`, resourceType: 'poll', resourceId: pollId,
+  });
   return { ok: true, status };
 });
 
@@ -291,6 +301,10 @@ export const deletePoll = onCall(callableOptions, async (request) => {
   }
 
   await db.collection(POLLS).doc(pollId).delete();
+  await recordAdminAction(request, {
+    action: 'poll.delete', summary: 'Deleted poll', resourceType: 'poll', resourceId: pollId,
+    details: { removedVotes },
+  });
   return { ok: true, removedVotes };
 });
 
