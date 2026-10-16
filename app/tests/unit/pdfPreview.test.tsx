@@ -56,7 +56,7 @@ describe('PdfPreview rendering', () => {
     clientWidthSpy.mockRestore();
   });
 
-  it('isolates interrupted page renders and only publishes the current completed page', async () => {
+  it('locks navigation while rendering and atomically swaps fresh page canvases', async () => {
     const tasks = [deferredRender(), deferredRender(), deferredRender()];
     const renderedCanvases: HTMLCanvasElement[] = [];
     let renderIndex = 0;
@@ -78,33 +78,38 @@ describe('PdfPreview rendering', () => {
     render(<PdfPreview blob={blob} docId="doc-1" title="Restoration plan" />);
 
     await waitFor(() => expect(renderedCanvases).toHaveLength(1));
+    expect(screen.getByRole('status')).toHaveTextContent(/rendering page 1/i);
+    expect(screen.getByRole('group', { name: /pdf page display/i })).toHaveClass('p-6', 'sm:p-8');
     await act(async () => { tasks[0].resolve(); await tasks[0].promise; });
 
-    const visibleCanvas = document.querySelector('canvas');
-    expect(visibleCanvas).toBeInstanceOf(HTMLCanvasElement);
-    const visibleContext = contexts.get(visibleCanvas as HTMLCanvasElement);
-    await waitFor(() => expect(visibleContext.drawImage).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+    expect(screen.getByRole('img', { name: /page 1 of restoration plan/i })).toBe(tasks[0].canvas);
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /next pdf page/i }));
     await waitFor(() => expect(renderedCanvases).toHaveLength(2));
     expect(screen.getByText(/page 2 of 2/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/rendering page 2/i);
+    expect(screen.getByRole('button', { name: /previous pdf page/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /next pdf page/i })).toBeDisabled();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+
+    // A click during rendering is ignored, so two PDF.js page renders can
+    // never overlap because of rapid next/previous navigation.
+    await user.click(screen.getByRole('button', { name: /previous pdf page/i }));
+    expect(renderedCanvases).toHaveLength(2);
+
+    await act(async () => { tasks[1].resolve(); await tasks[1].promise; });
+    await waitFor(() => expect(screen.getByRole('img', { name: /page 2 of restoration plan/i })).toBe(tasks[1].canvas));
 
     await user.click(screen.getByRole('button', { name: /previous pdf page/i }));
     await waitFor(() => expect(renderedCanvases).toHaveLength(3));
-    expect(tasks[1].cancel).toHaveBeenCalledOnce();
-
     await act(async () => { tasks[2].resolve(); await tasks[2].promise; });
-    await waitFor(() => expect(visibleContext.drawImage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByRole('img', { name: /page 1 of restoration plan/i })).toBe(tasks[2].canvas));
 
-    // Even if the cancelled page finishes late, it must not overwrite the
-    // page selected after the user navigated back.
-    await act(async () => { tasks[1].resolve(); await tasks[1].promise; });
-    expect(visibleContext.drawImage).toHaveBeenCalledTimes(2);
-    expect(visibleContext.drawImage.mock.calls.map(call => call[0])).toEqual([
-      tasks[0].canvas,
-      tasks[2].canvas,
-    ]);
+    expect(tasks[0].canvas?.isConnected).toBe(false);
+    expect(tasks[1].canvas?.isConnected).toBe(false);
+    expect(tasks[2].canvas?.isConnected).toBe(true);
     expect(new Set(renderedCanvases).size).toBe(3);
   });
 });
