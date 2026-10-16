@@ -1,4 +1,5 @@
 // components/user/pages/ForumPage.jsx
+import { useEffect } from 'react';
 import { MessageSquare, User, ArrowLeft, Plus, Flag, Send } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
@@ -15,6 +16,16 @@ export default function ForumPage() {
   } = useApp();
 
   const approved = forumPosts.filter(p => p.status === 'approved');
+
+  // Notification links open a thread directly: /forum?post=<id>.
+  const linkedPostId = new URLSearchParams(window.location.search).get('post');
+  const linkedPostReady = !!linkedPostId && approved.some(p => p.id === linkedPostId);
+  useEffect(() => {
+    if (!linkedPostReady || !linkedPostId) return;
+    setSelectedPost(approved.find(p => p.id === linkedPostId));
+    window.history.replaceState(window.history.state, '', '/forum');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedPostReady, linkedPostId]);
   const reportButton = (target) => {
     if (!currentUser || currentUser.id === target.authorId) return null;
     const reported = hasReportedContent(target.postId, target.replyId || null);

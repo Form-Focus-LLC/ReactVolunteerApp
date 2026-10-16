@@ -82,6 +82,7 @@ Set the following Environment variables where applicable:
 - `VITE_FIREBASE_APP_ID`
 - `VITE_FIREBASE_MEASUREMENT_ID`
 - `VITE_RECAPTCHA_SITE_KEY`
+- `VITE_FIREBASE_VAPID_KEY` (optional; enables browser push notifications, see `docs/NOTIFICATIONS.md`)
 
 Use GitHub OIDC/Google Workload Identity Federation; do not store a service-account JSON key in GitHub. Use separate deployment service accounts for Hosting and backend environments when possible, granting each only its required deploy roles.
 

@@ -77,6 +77,16 @@ export const castPollVoteFn = httpsCallable(functions, 'castPollVote');
 
 // Mailing list CSV export (admin only).
 export const exportMailingListCsvFn = httpsCallable(functions, 'exportMailingListCsv');
+
+// Opt-in push notifications and the daily email digest.
+export const getNotificationSettingsFn = httpsCallable(functions, 'getNotificationSettings');
+export const saveNotificationSettingsFn = httpsCallable(functions, 'saveNotificationSettings');
+export const registerPushTokenFn = httpsCallable(functions, 'registerPushToken');
+export const unregisterPushTokenFn = httpsCallable(functions, 'unregisterPushToken');
+export const getEmailDeliverySettingsFn = httpsCallable(functions, 'getEmailDeliverySettings');
+export const saveEmailDeliverySettingsFn = httpsCallable(functions, 'saveEmailDeliverySettings');
+export const sendTestEmailFn = httpsCallable(functions, 'sendTestEmail');
+
 // FunctionsError.message carries the server-side HttpsError message.
 export function callableErrorMessage(err: unknown, fallback: string): string {
   const code = (err as { code?: unknown })?.code;

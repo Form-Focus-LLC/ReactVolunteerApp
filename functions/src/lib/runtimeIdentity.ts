@@ -7,4 +7,5 @@ export const runtimeIdentity = {
   media: `tsv-media@${domain}`,
   polls: `tsv-polls@${domain}`,
   appCheck: `tsv-appcheck@${domain}`,
+  notify: `tsv-notify@${domain}`,
 } as const;
