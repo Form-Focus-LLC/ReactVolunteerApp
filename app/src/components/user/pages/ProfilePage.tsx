@@ -4,6 +4,7 @@ import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
 import StorageImage from '../../shared/StorageImage';
 import AccountSettings from '../AccountSettings';
+import NotificationSettings from '../NotificationSettings';
 import { PUBLIC_DOCUMENTS_ENABLED } from '../../../features';
 
 function messageDateLabel(value) {
@@ -45,6 +46,7 @@ export default function ProfilePage() {
   return (
     <div className="space-y-6">
       <AccountSettings />
+      <NotificationSettings />
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <div className="flex items-center gap-4 mb-6">
           <div className="w-16 h-16 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={32} /></div>

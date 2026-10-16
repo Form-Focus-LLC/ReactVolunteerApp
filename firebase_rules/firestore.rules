@@ -24,6 +24,9 @@ service cloud.firestore {
     //   enforce result timing, privacy, and omit organizer notes/voter keys.
     // mailingList, volunteers, errorLogs, adminAuditLogs, uploads and reports:
     //   MFA-admin read only; writes remain server-owned.
+    // notificationSettings, notificationTokens (push registrations),
+    //   notificationDigestItems, notificationDispatches, notificationConfig:
+    //   no client access at all; members and admins use callables.
     // All document mutations are server-owned callable/trigger operations;
     // client writes are denied, so create/update validators live server-side.
     // A final recursive match keeps every unspecified path default-denied.
@@ -195,6 +198,30 @@ service cloud.firestore {
     match /overlayUploads/{id} {
       allow read: if isAdmin();
       allow write: if false;
+    }
+
+    // Opt-in notifications. Push tokens are device credentials and the digest
+    // queue holds per-member activity, so neither is readable even by its
+    // owner; preferences and admin email settings flow through callables that
+    // never return tokens or the Gmail app password.
+    match /notificationSettings/{uid} {
+      allow read, write: if false;
+    }
+
+    match /notificationTokens/{id} {
+      allow read, write: if false;
+    }
+
+    match /notificationDigestItems/{id} {
+      allow read, write: if false;
+    }
+
+    match /notificationDispatches/{id} {
+      allow read, write: if false;
+    }
+
+    match /notificationConfig/{id} {
+      allow read, write: if false;
     }
 
     match /{document=**} {

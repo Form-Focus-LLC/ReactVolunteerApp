@@ -378,3 +378,37 @@ describe('event comment, poll, and vote collections', () => {
     await assertFails(user().doc('pollVotes/p1__u:user1').set({ pollId: 'p1', optionId: 'sat' }));
   });
 });
+
+describe('notification collections', () => {
+  const docs = {
+    notificationSettings: 'user1',
+    notificationTokens: 'tokenhash',
+    notificationDigestItems: 'item1',
+    notificationDispatches: 'reply_p1_r1',
+    notificationConfig: 'email',
+  };
+
+  it('keeps preferences, push tokens, digest queue, and email settings away from every client', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await db.doc('notificationSettings/user1').set({ uid: 'user1', events: { push: true, digest: false } });
+      await db.doc('notificationTokens/tokenhash').set({ uid: 'user1', token: 'secret-device-token' });
+      await db.doc('notificationDigestItems/item1').set({ uid: 'user1', topic: 'events', title: 'New event' });
+      await db.doc('notificationDispatches/reply_p1_r1').set({ createdAt: new Date() });
+      await db.doc('notificationConfig/email').set({ senderAddress: 'sender@example.com', digestEnabled: true });
+    });
+
+    for (const client of [anon(), user(), other(), passwordOnlyAdmin(), admin(), desktopAdmin()]) {
+      for (const [collection, id] of Object.entries(docs)) {
+        await assertFails(client.doc(`${collection}/${id}`).get());
+        await assertFails(client.collection(collection).get());
+        await assertFails(client.doc(`${collection}/${id}`).set({ uid: 'user2', forged: true }));
+        await assertFails(client.doc(`${collection}/new`).set({ uid: 'user1' }));
+        await assertFails(client.doc(`${collection}/${id}`).delete());
+      }
+    }
+    // Even the owner cannot read their own token registrations or queued digest lines.
+    await assertFails(user().collection('notificationTokens').where('uid', '==', 'user1').get());
+    await assertFails(user().collection('notificationDigestItems').where('uid', '==', 'user1').get());
+  });
+});
