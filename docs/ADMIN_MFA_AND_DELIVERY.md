@@ -14,7 +14,7 @@ Do not deploy the new Functions or Firestore/Storage rules until at least two ad
 
 1. Merge or commit this implementation on `dev`, push `dev`, and let CI pass.
 2. Configure the `development` GitHub Environment and let the Hosting workflow create the stable `dev` preview channel.
-3. Add the generated preview hostname to Identity Platform authorized domains and to the reCAPTCHA v3 key's allowed domains. Confirm App Check succeeds on the preview.
+3. Add the generated preview hostname to the reCAPTCHA v3 key's allowed domains, then synchronize the active preview hostname into Identity Platform and Storage CORS with `node scripts/security-cloud.mjs domains --apply`. Confirm App Check and document previews succeed on the preview.
 4. Now change Identity Platform **TOTP MFA** from **Disabled** to **Enabled**. Enabling the provider does not enroll members or force MFA on non-admin accounts.
 5. Open the preview and sign in as the existing administrator. The app will show the authenticator enrollment screen instead of admin tools. Scan the QR code, verify a code, then sign out.
 6. Sign back in with password plus TOTP and confirm the admin view loads. Do not count enrollment alone as proof; test a fresh sign-in.

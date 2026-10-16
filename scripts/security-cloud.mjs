@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { OAuth2Client } from 'google-auth-library';
+import {
+  activePreviewDomainsFromChannels,
+  synchronizeAuthorizedDomains,
+  synchronizeStorageCors,
+} from './preview-domain-policy.mjs';
 
 const require = createRequire(import.meta.url);
 const cliAuth = require('firebase-tools/lib/auth.js');
@@ -185,19 +190,185 @@ async function password() {
   assert.equal(updatedStrength.maxPasswordLength, maxPasswordLength);
   console.log(`Verified enforced server password length of ${minPasswordLength}-${maxPasswordLength} characters.`);
 }
-async function domains() {
+async function domainState() {
   const channels = await request(`https://firebasehosting.googleapis.com/v1beta1/projects/${project}/sites/${project}/channels`);
   assert.ok(!channels.nextPageToken, 'Review paginated channel inventory');
-  const active = new Set((channels.channels || []).map(c => new URL(c.url).hostname));
+  const activePreviewDomains = activePreviewDomainsFromChannels(channels.channels, project);
   const config = await request(authUrl);
-  const obsolete = (config.authorizedDomains || []).filter(d => d.startsWith(`${project}--`) && d.endsWith('.web.app') && !active.has(d));
-  const authorizedDomains = config.authorizedDomains.filter(d => !obsolete.includes(d));
-  if (obsolete.length) await request(`${authUrl}?updateMask=authorizedDomains`, 'PATCH', { authorizedDomains });
   const url = `https://storage.googleapis.com/storage/v1/b/${bucket}`;
   const storageConfig = await request(`${url}?fields=cors`);
-  const cors = (storageConfig.cors || []).map(c => ({ ...c, origin: c.origin.filter(o => !obsolete.includes(new URL(o).hostname)) }));
+  return { activePreviewDomains, config, storageConfig, url };
+}
+async function inspectDomains() {
+  const { activePreviewDomains, config, storageConfig } = await domainState();
+  console.log(JSON.stringify({
+    activePreviewDomains,
+    authorizedPreviewDomains: (config.authorizedDomains || [])
+      .filter(domain => domain.startsWith(`${project}--`) && domain.endsWith('.web.app'))
+      .sort(),
+    storageCors: storageConfig.cors || [],
+  }, null, 2));
+}
+async function documentFiles() {
+  const files = [];
+  const seenPageTokens = new Set();
+  let pageToken = '';
+  do {
+    assert.ok(!seenPageTokens.has(pageToken), 'Storage returned a repeated page token');
+    seenPageTokens.add(pageToken);
+    const params = new URLSearchParams({
+      prefix: 'documents/',
+      maxResults: '1000',
+      fields: 'items(name,size,contentType,metadata),nextPageToken',
+    });
+    if (pageToken) params.set('pageToken', pageToken);
+    const result = await request(`https://storage.googleapis.com/storage/v1/b/${bucket}/o?${params}`);
+    for (const item of result.items || []) {
+      files.push({
+        name: item.name,
+        sizeBytes: Number(item.size || 0),
+        contentType: item.contentType || '',
+        role: item.metadata?.role || '',
+        published: item.metadata?.published || '',
+      });
+    }
+    pageToken = result.nextPageToken || '';
+  } while (pageToken);
+  return files;
+}
+async function inspectDocumentFiles() {
+  console.log(JSON.stringify({ files: await documentFiles() }, null, 2));
+}
+function firestoreValue(value = {}) {
+  if ('nullValue' in value) return null;
+  if ('booleanValue' in value) return value.booleanValue;
+  if ('integerValue' in value) return Number(value.integerValue);
+  if ('doubleValue' in value) return Number(value.doubleValue);
+  if ('timestampValue' in value) return value.timestampValue;
+  if ('stringValue' in value) return value.stringValue;
+  if ('arrayValue' in value) return (value.arrayValue.values || []).map(firestoreValue);
+  if ('mapValue' in value) return Object.fromEntries(
+    Object.entries(value.mapValue.fields || {}).map(([key, item]) => [key, firestoreValue(item)]),
+  );
+  return undefined;
+}
+async function documentRecords() {
+  const fields = [
+    'title', 'name', 'type', 'size', 'sizeBytes', 'visibility', 'status', 'published',
+    'storagePath', 'thumbnailPath', 'userId',
+  ];
+  const rows = await request(
+    `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents:runQuery`,
+    'POST',
+    {
+      structuredQuery: {
+        select: { fields: fields.map(fieldPath => ({ fieldPath })) },
+        from: [{ collectionId: 'documents' }],
+        limit: 100,
+      },
+    },
+  );
+  return rows.flatMap(row => row.document ? [{
+    id: row.document.name.split('/').pop(),
+    updateTime: row.document.updateTime,
+    ...Object.fromEntries(fields.map(field => [field, firestoreValue(row.document.fields?.[field])])),
+  }] : []);
+}
+async function inspectDocumentRecords() {
+  console.log(JSON.stringify({ documents: await documentRecords() }, null, 2));
+}
+async function inspectDocumentSanitizationLogs() {
+  const fields = [
+    'type', 'action', 'summary', 'resourceType', 'resourceId', 'actorUid', 'actorEmail',
+    'actorName', 'surface', 'tags', 'status', 'createdAt', 'details',
+  ];
+  const rows = await request(
+    `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents:runQuery`,
+    'POST',
+    {
+      structuredQuery: {
+        select: { fields: fields.map(fieldPath => ({ fieldPath })) },
+        from: [{ collectionId: 'adminAuditLogs' }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'action' },
+            op: 'EQUAL',
+            value: { stringValue: 'document.sanitize' },
+          },
+        },
+        limit: 10,
+      },
+    },
+  );
+  const logs = rows.flatMap(row => row.document ? [{
+    id: row.document.name.split('/').pop(),
+    ...Object.fromEntries(fields.map(field => [field, firestoreValue(row.document.fields?.[field])])),
+  }] : []);
+  console.log(JSON.stringify({ logs }, null, 2));
+}
+async function inspectCliOperator() {
+  const operatorEmail = account.user?.email || account.email;
+  assert.ok(operatorEmail, 'Firebase CLI account email is unavailable');
+  const result = await request(
+    `https://identitytoolkit.googleapis.com/v1/projects/${project}/accounts:lookup`,
+    'POST',
+    { email: [operatorEmail] },
+  );
+  const users = (result.users || []).map(user => ({
+    localId: user.localId,
+    email: user.email,
+    emailVerified: user.emailVerified === true,
+    displayName: user.displayName || '',
+    customClaims: user.customAttributes ? JSON.parse(user.customAttributes) : {},
+  }));
+  console.log(JSON.stringify({ operatorEmail, users }, null, 2));
+}
+function responseHeader(headers, name) {
+  if (typeof headers?.get === 'function') return headers.get(name) || '';
+  const entry = Object.entries(headers || {}).find(([key]) => key.toLowerCase() === name.toLowerCase());
+  return Array.isArray(entry?.[1]) ? entry[1].join(', ') : String(entry?.[1] || '');
+}
+async function inspectDocumentCors() {
+  const { activePreviewDomains } = await domainState();
+  assert.ok(activePreviewDomains.length > 0, 'No active preview domains to verify');
+  const files = (await documentFiles()).filter(file => file.contentType === 'application/pdf');
+  assert.ok(files.length > 0, 'No PDF document objects to verify');
+  const checks = [];
+  for (const domain of activePreviewDomains) {
+    const origin = `https://${domain}`;
+    for (const file of files) {
+      const url = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodeURIComponent(file.name)}?alt=media`;
+      const response = await client.request({
+        url,
+        method: 'GET',
+        headers: { Origin: origin, Range: 'bytes=0-0' },
+        responseType: 'arraybuffer',
+      });
+      checks.push({
+        name: file.name,
+        origin,
+        status: response.status,
+        allowOrigin: responseHeader(response.headers, 'access-control-allow-origin'),
+        contentRange: responseHeader(response.headers, 'content-range'),
+      });
+    }
+  }
+  console.log(JSON.stringify({ checks }, null, 2));
+}
+async function domains() {
+  const { activePreviewDomains, config, storageConfig, url } = await domainState();
+  const { domains: authorizedDomains, obsolete } = synchronizeAuthorizedDomains(
+    config.authorizedDomains,
+    activePreviewDomains,
+    project,
+  );
+  if (JSON.stringify(authorizedDomains) !== JSON.stringify(config.authorizedDomains || [])) {
+    await request(`${authUrl}?updateMask=authorizedDomains`, 'PATCH', { authorizedDomains });
+  }
+  const cors = synchronizeStorageCors(storageConfig.cors, activePreviewDomains, project);
+  assert.ok(cors.length > 0, 'Storage CORS has no policy to synchronize; review it before adding one');
   await request(`${url}?fields=cors`, 'PATCH', { cors });
-  console.log(`Removed ${obsolete.length} expired preview domains from Auth and Storage CORS.`);
+  console.log(`Synchronized ${activePreviewDomains.length} active preview domain(s); removed ${obsolete.length} expired preview domain(s).`);
 }
 async function enforceAppCheck() {
   assert.ok(process.argv.includes('--verified-browser'), 'First verify real browser attestation, desktop sign-in, and App Check metrics; then pass --verified-browser');
@@ -283,9 +454,9 @@ async function inspect() {
     appCheck: services.services?.map(s => ({ service: s.name.split('/').pop(), enforcement: s.enforcementMode })),
   }, null, 2));
 }
-const actions = { provision, password, domains, 'verify-functions': verifyFunctions, 'retire-editor': retireEditor, 'enforce-appcheck': enforceAppCheck, 'inspect-delivery': inspectDelivery, 'inspect-appcheck': inspectAppCheck, 'inspect-metrics': inspectMetrics, 'inspect-database': inspectDatabase, 'inspect-resource-policies': inspectResourcePolicies, inspect };
+const actions = { provision, password, domains, 'inspect-domains': inspectDomains, 'inspect-document-files': inspectDocumentFiles, 'inspect-document-records': inspectDocumentRecords, 'inspect-document-sanitization-logs': inspectDocumentSanitizationLogs, 'inspect-cli-operator': inspectCliOperator, 'inspect-document-cors': inspectDocumentCors, 'verify-functions': verifyFunctions, 'retire-editor': retireEditor, 'enforce-appcheck': enforceAppCheck, 'inspect-delivery': inspectDelivery, 'inspect-appcheck': inspectAppCheck, 'inspect-metrics': inspectMetrics, 'inspect-database': inspectDatabase, 'inspect-resource-policies': inspectResourcePolicies, inspect };
 assert.ok(actions[command], `Unknown command: ${command}`);
-if (!['inspect', 'inspect-delivery', 'inspect-appcheck', 'inspect-metrics', 'inspect-database', 'inspect-resource-policies', 'verify-functions'].includes(command) && !apply) {
+if (!['inspect', 'inspect-domains', 'inspect-document-files', 'inspect-document-records', 'inspect-document-sanitization-logs', 'inspect-cli-operator', 'inspect-document-cors', 'inspect-delivery', 'inspect-appcheck', 'inspect-metrics', 'inspect-database', 'inspect-resource-policies', 'verify-functions'].includes(command) && !apply) {
   console.log(`Plan: ${command} for ${project}. Pass --apply to perform the reviewed change.`);
 } else {
   try { await actions[command](); }

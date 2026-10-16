@@ -30,6 +30,7 @@
   },
   "scripts": {
     "verify:config": "node scripts/verify-emulator-config.mjs",
+    "verify:preview-domains": "node scripts/verify-preview-domain-policy.mjs",
     "verify:runtime-identities": "node scripts/verify-runtime-identities.mjs",
     "audit:production": "npm audit --omit=dev && npm --prefix functions audit --omit=dev --workspaces=false",
     "lint": "npm run lint --workspace app && npm run lint --workspace functions",
@@ -39,6 +40,6 @@
     "test:rules": "npm run test:rules --workspace app",
     "build": "npm run build --workspace functions && npm run build --workspace app",
     "test:e2e": "npm run test:e2e --workspace app",
-    "ci": "npm run verify:config && npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run verify:runtime-identities"
+    "ci": "npm run verify:config && npm run verify:preview-domains && npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run verify:runtime-identities"
   }
 }

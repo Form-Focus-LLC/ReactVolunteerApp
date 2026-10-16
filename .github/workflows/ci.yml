@@ -53,7 +53,9 @@ jobs:
           npm run build --workspaces=false
 
       - name: Verify Firebase/runtime configuration
-        run: npm run verify:config
+        run: |
+          npm run verify:config
+          npm run verify:preview-domains
 
       - name: Lint and type-check
         run: |
