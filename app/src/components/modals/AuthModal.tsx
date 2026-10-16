@@ -2,6 +2,7 @@
 import { X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../auth/passwordPolicy';
+import { userNameFromEmail } from '@watershed/shared';
 
 export default function AuthModal() {
   const {
@@ -49,16 +50,16 @@ export default function AuthModal() {
             <button type="button" onClick={cancelMfaSignIn} className="w-full text-sm text-gray-600 hover:text-gray-900">Use a different account</button>
           </form>
         ) : <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">
-          {authMode === 'signup' && (
-            <>
-              <input type="text" name="userName" autoComplete="nickname" aria-label="Username" placeholder="Username" required maxLength={30} value={authForm.userName || ''}
-                onChange={e => setAuthForm({ ...authForm, userName: e.target.value })}
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-            </>
-          )}
           <input type="email" name="email" autoComplete="username" placeholder="Email" required value={authForm.email}
             onChange={e => setAuthForm({ ...authForm, email: e.target.value })}
             className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          {authMode === 'signup' && (
+            <p className="text-xs text-gray-600" aria-live="polite">
+              Your public username is created from the part of your email before @
+              {userNameFromEmail(authForm.email) ? `: @${userNameFromEmail(authForm.email)}` : ''}.
+              {' '}A suffix is added if needed. You can change it in account settings; your full email is not shown on posts.
+            </p>
+          )}
           <input type="password" name="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Password" required minLength={authMode === 'signup' ? PASSWORD_MIN_LENGTH : undefined} maxLength={authMode === 'signup' ? PASSWORD_MAX_LENGTH : undefined} value={authForm.password}
             onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
             className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />

@@ -149,7 +149,7 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await page.getByRole('dialog', { name: /sign in/i }).getByRole('button', { name: /sign up/i }).click();
   const signupDialog = page.getByRole('dialog', { name: /create account/i });
   await expect(signupDialog.getByPlaceholder('Full Name')).toHaveCount(0);
-  await signupDialog.getByPlaceholder('Username').fill(`e2e-tester-${suffix}`);
+  await expect(signupDialog.getByPlaceholder('Username')).toHaveCount(0);
   await signupDialog.getByPlaceholder('Email').fill(`e2e_${suffix}@example.test`);
   await signupDialog.getByPlaceholder('Password', { exact: true }).fill('secret123456789');
   await signupDialog.getByPlaceholder('Confirm Password').fill('secret123456789');
@@ -159,6 +159,9 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   const email = `e2e_${suffix}@example.test`;
   const authPort = Number(process.env.E2E_AUTH_PORT || 9099);
   const uid = (await getAdminAuth(adminApp).getUserByEmail(email)).uid;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().doc(`users/${uid}`).get()).data()).toMatchObject({ userName: `e2e_${suffix}`, name: `e2e_${suffix}` });
+  });
   const verification = await page.request.post(`http://127.0.0.1:${authPort}/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-api-key`, {
     headers: { Authorization: 'Bearer owner' },
     data: { localId: uid, emailVerified: true },
@@ -179,7 +182,7 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await newPostDialog.getByPlaceholder('Title').fill(safeTitle);
   await newPostDialog.getByPlaceholder("What's on your mind?").fill('Meet at the creek at 9 AM.');
   await newPostDialog.getByRole('button', { name: /^preview post$/i }).click();
-  await expect(newPostDialog.getByRole('region', { name: 'Post preview' })).toContainText(`@e2e-tester-${suffix}`);
+  await expect(newPostDialog.getByRole('region', { name: 'Post preview' })).toContainText(`@e2e_${suffix}`);
   await newPostDialog.getByRole('button', { name: /^create post$/i }).click();
   await expect(page.getByText(safeTitle)).toBeVisible();
 
@@ -196,7 +199,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   const email = `incomplete_${suffix}@example.test`;
   const password = 'secret123456789';
   const account = await getAdminAuth(adminApp).createUser({ email, password, emailVerified: false });
-  const userName = `river-friend-${suffix}`;
+  const userName = `incomplete_${suffix}`;
   await page.goto('/forum');
   await page.getByRole('button', { name: /sign in/i }).click();
   const signIn = page.getByRole('dialog', { name: /sign in/i });
@@ -220,7 +223,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await expect(page.getByRole('heading', { name: 'Complete your public profile' })).toBeVisible();
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
   await expect(page.getByLabel('Display name')).toHaveCount(0);
-  await page.getByLabel('Username', { exact: true }).fill(userName);
+  await expect(page.getByLabel('Username', { exact: true })).toHaveCount(0);
   const identityPreview = page.getByRole('region', { name: 'Public profile preview' });
   await expect(identityPreview).toContainText(`@${userName}`);
   await expect(identityPreview).not.toContainText(email);
@@ -372,7 +375,7 @@ test('account auth enforces password limits and supports reset, change, and fres
   await expect(confirmPassword).toHaveAttribute('minlength', '15');
   await expect(confirmPassword).toHaveAttribute('maxlength', '25');
 
-  await signupDialog.getByPlaceholder('Username').fill(`auth-tester-${suffix}`);
+  await expect(signupDialog.getByPlaceholder('Username')).toHaveCount(0);
   await signupDialog.getByPlaceholder('Email').fill(email);
   await password.pressSequentially('x'.repeat(26));
   await expect(password).toHaveValue('x'.repeat(25));

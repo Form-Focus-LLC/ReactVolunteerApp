@@ -129,7 +129,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
   const [mailForm, setMailForm] = useState('');
-  const [authForm, setAuthForm] = useState({ userName: '', email: '', password: '', confirmPassword: '' });
+  const [authForm, setAuthForm] = useState({ email: '', password: '', confirmPassword: '' });
   const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '' });
   const [eventForm, setEventForm] = useState({
     title: '',
@@ -234,9 +234,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const handleCreateAccount = async (e) => {
   e.preventDefault();
   setAuthError('');
-  const cleanUserName = sanitizeUserName(authForm.userName);
   const cleanEmail = sanitizeEmail(authForm.email);
-  if (!cleanUserName) { setAuthError('Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.'); return; }
   if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
   const passwordError = passwordLengthError(authForm.password);
   if (passwordError) { setAuthError(passwordError); return; }
@@ -247,8 +245,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const user = existing?.email === cleanEmail && !currentUser?.userName
         ? existing
         : (await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password)).user;
-      // Mirror the username for compatibility with older deployed backends.
-      await initializeAccountProfileFn({ name: cleanUserName, userName: cleanUserName });
+      const result = await initializeAccountProfileFn({});
+      const cleanUserName = sanitizeUserName((result.data as { userName?: string })?.userName);
+      if (!cleanUserName) throw new Error('Could not finish profile setup. Please try again.');
       setCurrentUser({
         id: user.uid, name: cleanUserName, userName: cleanUserName,
         email: cleanEmail, emailVerified: user.emailVerified === true,
@@ -261,7 +260,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     });
     setShowAuthModal(false);
-    setAuthForm({ userName: '', email: '', password: '', confirmPassword: '' });
+    setAuthForm({ email: '', password: '', confirmPassword: '' });
   } catch (err) {
     setAuthError(callableErrorMessage(err, 'Could not create account.'));
     logError(err, 'handleCreateAccount', { email: cleanEmail });
@@ -509,7 +508,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Signing you in...', () => signInWithEmailAndPassword(auth, authForm.email, authForm.password));
       setShowAuthModal(false);
-      setAuthForm({ userName: '', email: '', password: '', confirmPassword: '' });
+      setAuthForm({ email: '', password: '', confirmPassword: '' });
     } catch (err) {
       const challenge = totpChallengeFromError(auth, err);
       if (challenge) {
@@ -532,7 +531,7 @@ const submitReport = async (e) => {
       setMfaChallenge(null);
       setMfaCode('');
       setShowAuthModal(false);
-      setAuthForm({ userName: '', email: '', password: '', confirmPassword: '' });
+      setAuthForm({ email: '', password: '', confirmPassword: '' });
     } catch (err) {
       setMfaCode('');
       setAuthError('That authenticator code was not accepted. Wait for a new code and try again.');

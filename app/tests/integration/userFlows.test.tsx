@@ -270,6 +270,7 @@ function AuthHarness({ mode = 'signin' }) {
   return (
     <>
       <button onClick={() => { ctx.setAuthMode(mode); ctx.setShowAuthModal(true); }}>open auth</button>
+      <output aria-label="Assigned username">{ctx.currentUser?.userName || ''}</output>
       {ctx.showAuthModal && <AuthModal />}
     </>
   );
@@ -329,7 +330,7 @@ beforeEach(() => {
   mocks.getBlob.mockResolvedValue(new Blob(['ok'], { type: 'application/pdf' }));
   mocks.uploadBytes.mockResolvedValue({});
   mocks.getDownloadURL.mockResolvedValue('https://example.test/document.pdf');
-  mocks.initializeAccountProfileFn.mockResolvedValue({ data: { uid: 'new-user' } });
+  mocks.initializeAccountProfileFn.mockResolvedValue({ data: { uid: 'new-user', userName: 'jane-2' } });
   mocks.submitVolunteerSignupFn.mockResolvedValue({ data: { ok: true } });
   mocks.subscribeMailingListFn.mockResolvedValue({ data: { ok: true } });
   mocks.submitProfileMessageFn.mockResolvedValue({ data: { ok: true } });
@@ -535,7 +536,8 @@ describe('authentication flows', () => {
 
     await user.click(screen.getByRole('button', { name: /don't have an account/i }));
     expect(screen.queryByPlaceholderText('Full Name')).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Username')).toHaveAttribute('autocomplete', 'nickname');
+    expect(screen.queryByPlaceholderText('Username')).not.toBeInTheDocument();
+    expect(screen.getByText(/public username is created from/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Email')).toHaveAttribute('autocomplete', 'username');
     expect(screen.getByPlaceholderText('Password')).toHaveAttribute('autocomplete', 'new-password');
     expect(screen.getByPlaceholderText('Password')).toHaveAttribute('minlength', '15');
@@ -554,18 +556,16 @@ describe('authentication flows', () => {
     const user = userEvent.setup();
 
     await user.click(screen.getByText('open auth'));
-    await user.type(screen.getByPlaceholderText('Username'), 'jane-walker');
     await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
+    expect(screen.getByText(/public username is created from/i)).toHaveTextContent('@jane');
     await user.type(screen.getByPlaceholderText('Password'), 'secret123456789');
     await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret123456789');
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
-    await waitFor(() => expect(mocks.initializeAccountProfileFn).toHaveBeenCalledWith({
-      name: 'jane-walker',
-      userName: 'jane-walker',
-    }));
+    await waitFor(() => expect(mocks.initializeAccountProfileFn).toHaveBeenCalledWith({}));
     expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith({}, 'jane@example.com', 'secret123456789');
     expect(mocks.sendEmailVerification).toHaveBeenCalledWith(expect.objectContaining({ uid: 'new-user' }));
+    expect(screen.getByLabelText('Assigned username')).toHaveTextContent('jane-2');
   });
 
   it('keeps the sign-in modal open with a friendly error on auth failure', async () => {

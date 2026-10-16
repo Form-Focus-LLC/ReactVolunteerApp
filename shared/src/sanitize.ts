@@ -137,6 +137,15 @@ export function sanitizeUserName(userName: unknown): string {
   return cleaned.length >= 3 ? cleaned : '';
 }
 
+/** Public default derived only from the email local part, never its domain. */
+export function userNameFromEmail(email: unknown): string {
+  const clean = sanitizeEmail(email);
+  if (!clean) return '';
+  const localPart = clean.split('@')[0];
+  // Preserve short local parts while satisfying the existing 3-character rule.
+  return sanitizeUserName(localPart) || sanitizeUserName(`${localPart}-user`) || 'member';
+}
+
 export function sanitizePhone(phone: unknown): string {
   if (typeof phone !== 'string') return '';
   return phone

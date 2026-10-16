@@ -6,8 +6,9 @@ import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminAuth } from '../lib/firebaseAdmin';
 import { requireActiveUserProfile } from '../lib/userProfile';
 import { deleteAccountData } from '../lib/userData';
+import { randomId } from '../lib/ids';
 import {
-  sanitizeUserName, sanitizeEmail,
+  sanitizeUserName, sanitizeEmail, userNameFromEmail, LIMITS,
 } from '../shared';
 
 function userNameReservation(userName: string) {
@@ -51,53 +52,74 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
   }
 
   const { userName } = request.data ?? {};
-  const cleanUserName = sanitizeUserName(userName);
-  const cleanEmail = sanitizeEmail(token.email);
+  // An omitted username opts into server-owned allocation. Explicit usernames
+  // remain supported for older clients; later edits still use updateAccountProfile.
+  const automatic = userName === undefined;
+  const cleanEmail = sanitizeEmail(authUser.email);
+  const preferred = automatic ? userNameFromEmail(cleanEmail) : sanitizeUserName(userName);
 
-  if (!cleanUserName) throw new HttpsError('invalid-argument', 'Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.');
+  if (!preferred) throw new HttpsError('invalid-argument', 'Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.');
   if (!cleanEmail) throw new HttpsError('invalid-argument', 'Please enter a valid email address.');
-  await assertUserNameAvailable(cleanUserName, uid);
 
+  let cleanUserName = '';
   try {
-    await db.runTransaction(async (tx) => {
-      const userRef = db.collection('users').doc(uid);
-      const userNameRef = userNameReservation(cleanUserName);
-      const [userSnap, userNameSnap] = await Promise.all([tx.get(userRef), tx.get(userNameRef)]);
-      if (userSnap.exists) {
-        if (userSnap.data()?.accountStatus === 'deleting') {
-          throw new HttpsError('failed-precondition', 'This account is being deleted. Contact an administrator for help.');
+    // Try readable numbered suffixes first, then bounded random suffixes for
+    // crowded names. The reservation and profile are committed atomically.
+    for (let attempt = 0; attempt < (automatic ? 20 : 1); attempt++) {
+      const suffix = attempt === 0 ? '' : `-${attempt < 10 ? attempt + 1 : randomId(8)}`;
+      const candidate = `${preferred.slice(0, LIMITS.userName - suffix.length)}${suffix}`;
+      const allocated = await db.runTransaction(async (tx) => {
+        const userRef = db.collection('users').doc(uid);
+        const userNameRef = userNameReservation(candidate);
+        const [userSnap, userNameSnap] = await Promise.all([tx.get(userRef), tx.get(userNameRef)]);
+        if (userSnap.exists) {
+          if (userSnap.data()?.accountStatus === 'deleting') {
+            throw new HttpsError('failed-precondition', 'This account is being deleted. Contact an administrator for help.');
+          }
+          const existing = sanitizeUserName(userSnap.data()?.userName);
+          if (existing) {
+            if (automatic || existing === candidate) return existing;
+            throw new HttpsError('already-exists', 'This account already has a profile.');
+          }
         }
-        if (userSnap.data()?.userName === cleanUserName) return;
-        throw new HttpsError('already-exists', 'This account already has a profile.');
-      }
-      if (userNameSnap.exists && userNameSnap.data()?.uid !== uid) {
-        throw new HttpsError('already-exists', 'This user name is already taken.');
-      }
-      tx.set(userRef, {
-        // Legacy field retained for older clients; no separate display name.
-        name: cleanUserName,
-        userName: cleanUserName,
-        email: cleanEmail,
-        joinDate: FieldValue.serverTimestamp(),
-        role: 'user',
-        votes: {},
-        moderated: false,
-        accountStatus: 'active',
+        // Include legacy profiles whose usernames predate reservation documents.
+        const matching = await tx.get(db.collection('users').where('userName', '==', candidate).limit(2));
+        if ((userNameSnap.exists && userNameSnap.data()?.uid !== uid)
+          || matching.docs.some(doc => doc.id !== uid)) {
+          return null;
+        }
+        tx.set(userRef, {
+          // Legacy field retained for older clients; no separate display name.
+          name: candidate,
+          userName: candidate,
+          email: cleanEmail,
+          // Repair missing usernames without resetting moderation or other data.
+          ...(!userSnap.exists ? {
+            joinDate: FieldValue.serverTimestamp(), role: 'user', votes: {},
+            moderated: false, accountStatus: 'active',
+          } : {}),
+        }, { merge: true });
+        tx.set(userNameRef, {
+          uid,
+          userName: candidate,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return candidate;
       });
-      tx.set(userNameRef, {
-        uid,
-        userName: cleanUserName,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    });
+      if (allocated) { cleanUserName = allocated; break; }
+    }
+    if (!cleanUserName) {
+      throw new HttpsError(automatic ? 'resource-exhausted' : 'already-exists',
+        automatic ? 'Could not reserve a username. Please try again.' : 'This user name is already taken.');
+    }
   } catch (err) {
     if (err instanceof HttpsError) throw err;
     throw new HttpsError('internal', 'Could not complete account setup. Please try again.');
   }
 
   await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(() => {});
-  return { uid };
+  return { uid, name: cleanUserName, userName: cleanUserName };
 });
 
 export const updateAccountProfile = onCall(callableOptions, async (request) => {

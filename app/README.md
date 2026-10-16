@@ -21,7 +21,16 @@ ignored `.local-preview-dist`, separate from `dist` used for hosted deployment.
 
 ## Account profiles and forum previews
 
-Signup creates the app profile automatically. After email verification, accounts
+Signup creates the app profile automatically. The server derives the default
+public username from the Auth email's part before `@`, normalizes it to the
+existing lowercase 3–30 character username format, and reserves it atomically.
+Duplicates get suffixes (`-2`, `-3`, etc.; a random suffix for crowded names).
+Short local parts get `-user`. The email domain is never included. Signup needs
+only email/password; usernames remain editable later in account settings.
+Existing usernames are not changed, including when email changes. Old clients
+may still submit an explicit username. Deploy `initializeAccountProfile` before
+Hosting when releasing this change.
+After email verification, accounts
 missing a profile (or missing a username) are directed to complete
 setup before entering the app. Failed profile reads do not trigger creation, and
 accounts being deleted cannot use setup. Profile setup previews the public

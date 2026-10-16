@@ -31,14 +31,13 @@ describe('verified profile completion', () => {
   it('previews the public identity without email and creates only the missing profile', async () => {
     render(<ProfileSetup />);
     expect(screen.queryByLabelText('Display name')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('textbox')).toHaveLength(1);
-    await userEvent.type(screen.getByLabelText('Username'), 'River Friend');
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
     const preview = within(screen.getByRole('region', { name: 'Public profile preview' }));
-    expect(preview.getByText('@river-friend')).toBeInTheDocument();
+    expect(preview.getByText('@private')).toBeInTheDocument();
     expect(preview.queryByText('private@example.test')).not.toBeInTheDocument();
     expect(h.initialize).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Save profile and continue' }));
-    await waitFor(() => expect(h.initialize).toHaveBeenCalledWith({ name: 'river-friend', userName: 'river-friend' }));
+    await waitFor(() => expect(h.initialize).toHaveBeenCalledWith({}));
     expect(h.update).not.toHaveBeenCalled();
     expect(h.refresh).toHaveBeenCalledTimes(1);
   });
@@ -59,14 +58,22 @@ describe('verified profile completion', () => {
     expect(h.update).not.toHaveBeenCalled();
   });
 
-  it('keeps the form and input when the username is taken', async () => {
-    h.initialize.mockRejectedValueOnce(new Error('This user name is already taken.'));
+  it('keeps the email-based preview and allows retry after a setup error', async () => {
+    h.initialize.mockRejectedValueOnce(new Error('Temporarily unavailable.'));
     render(<ProfileSetup />);
-    await userEvent.type(screen.getByLabelText('Username'), 'taken');
     await userEvent.click(screen.getByRole('button', { name: 'Save profile and continue' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('already taken');
-    expect(screen.getByLabelText('Username')).toHaveValue('taken');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Temporarily unavailable');
+    expect(screen.getByText('@private')).toBeInTheDocument();
     expect(h.refresh).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save profile and continue' }));
+    await waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it('uses server allocation for existing incomplete profiles without a client-picked username', async () => {
+    h.read.mockResolvedValue({ exists: () => true, data: () => ({ moderated: true }) });
+    await completeAccountProfile();
+    expect(h.initialize).toHaveBeenCalledWith({});
+    expect(h.update).not.toHaveBeenCalled();
   });
 
   it.each(['', 'ab', '!!!'])('rejects invalid username %j before calling the backend', async userName => {

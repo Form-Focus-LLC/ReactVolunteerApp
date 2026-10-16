@@ -421,6 +421,58 @@ test('public signup, mailing list, and client-error callables write server-owned
   });
 });
 
+test('email usernames are assigned server-side and stay unique across domains and concurrent signups', async ({ request }) => {
+  const base = `river.${Date.now()}`;
+  const credentials = await Promise.all(['one', 'two', 'three', 'four'].map(domain =>
+    createUserWithEmailAndPassword(createClientAuth(), `${base}@${domain}.test`, 'secret123456789')));
+  const tokens = await Promise.all(credentials.map(credential => credential.user.getIdToken()));
+  const first = await callFunction<{ uid: string; userName: string }>(request, 'initializeAccountProfile', {
+    email: 'spoofed@evil.test', name: 'Spoofed', role: 'admin',
+  }, tokens[0]);
+  expect(first).toMatchObject({ uid: credentials[0].user.uid, userName: base });
+  expect(await getDocData(`users/${first.uid}`)).toMatchObject({ name: base, userName: base, email: `${base}@one.test`, role: 'user' });
+  await credentials[0].user.reload();
+  expect(credentials[0].user.displayName).toBe(base);
+  const second = await callFunction<{ userName: string }>(request, 'initializeAccountProfile', {}, tokens[1]);
+  expect(second.userName).toBe(`${base}-2`);
+  const concurrent = await Promise.all(tokens.slice(2).map(token =>
+    callFunction<{ uid: string; userName: string }>(request, 'initializeAccountProfile', {}, token)));
+  expect(concurrent.map(profile => profile.userName).sort()).toEqual([`${base}-3`, `${base}-4`]);
+  for (const profile of [first, ...concurrent]) {
+    expect(await getDocData(`userNames/${profile.userName}`)).toMatchObject({ uid: profile.uid });
+  }
+  const retry = await callFunction<{ userName: string }>(request, 'initializeAccountProfile', {}, tokens[1]);
+  expect(retry.userName).toBe(second.userName);
+  expect(await collectionData('userNames')).toHaveLength(4);
+  await callFunction(request, 'updateAccountProfile', { userName: 'chosen-later' }, tokens[0]);
+  expect(await callFunction(request, 'initializeAccountProfile', {}, tokens[0])).toMatchObject({ userName: 'chosen-later' });
+  expect(await getDocData(`users/${first.uid}`)).toMatchObject({ userName: 'chosen-later' });
+});
+
+test('automatic profile recovery preserves metadata, avoids legacy names, and handles crowded names', async ({ request }) => {
+  const base = `legacy-${Date.now()}`;
+  const credential = await createUserWithEmailAndPassword(createClientAuth(), `${base}@example.test`, 'secret123456789');
+  const token = await credential.user.getIdToken();
+  await setDoc('users/legacy-owner', { userName: base }); // No reservation: old profile.
+  await setDoc(`users/${credential.user.uid}`, { name: 'Old', moderated: true, role: 'user', votes: { kept: 'up' }, accountStatus: 'active' });
+  expect(await callFunction(request, 'initializeAccountProfile', {}, token)).toMatchObject({ userName: `${base}-2` });
+  expect(await getDocData(`users/${credential.user.uid}`)).toMatchObject({
+    name: `${base}-2`, userName: `${base}-2`, moderated: true, role: 'user', votes: { kept: 'up' }, accountStatus: 'active',
+  });
+  await setDoc(`users/${credential.user.uid}`, { accountStatus: 'deleting', moderated: true });
+  await expectCallableError(request, 'initializeAccountProfile', {}, token, /being deleted/i);
+
+  const crowded = 'x'.repeat(30);
+  for (let index = 0; index < 10; index++) {
+    const suffix = index === 0 ? '' : `-${index + 1}`;
+    await setDoc(`userNames/${crowded.slice(0, 30 - suffix.length)}${suffix}`, { uid: `owner-${index}` });
+  }
+  const next = await createUserWithEmailAndPassword(createClientAuth(), `${crowded}@example.test`, 'secret123456789');
+  const result = await callFunction<{ userName: string }>(request, 'initializeAccountProfile', {}, await next.user.getIdToken());
+  expect(result.userName).toMatch(/^x{21}-[a-z0-9]{8}$/);
+  expect(await getDocData(`userNames/${result.userName}`)).toMatchObject({ uid: next.user.uid });
+});
+
 test('account callables create, update, sync, and remove owned user data', async ({ request }) => {
   const email = uniqueEmail('created-account');
   const password = 'secret1234567';

@@ -111,17 +111,18 @@ export async function updateAccountProfile(profile: { userName?: string }): Prom
 }
 
 /** Explicit, verified-user setup; never silently creates a profile during posting. */
-export async function completeAccountProfile(profile: { userName?: string }): Promise<void> {
+export async function completeAccountProfile(profile?: { userName?: string }): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw new AccountNotSignedInError();
   if (!user.emailVerified) throw new AccountError('account/unverified', 'Verify your email before completing your profile.');
-  const clean = sanitizeAccountProfile(profile);
+  const clean = profile ? sanitizeAccountProfile(profile) : undefined;
   const snap = await getDocFromServer(doc(db, 'users', user.uid));
   if (auth.currentUser?.uid !== user.uid) throw new AccountNotSignedInError();
   if (snap.data()?.accountStatus === 'deleting') {
     throw new AccountError('account/deleting', 'This account is being deleted. Contact an administrator for help.');
   }
-  if (snap.exists()) await updateAccountProfileFn(clean);
+  if (!clean) await initializeAccountProfileFn({});
+  else if (snap.exists()) await updateAccountProfileFn(clean);
   else await initializeAccountProfileFn(clean);
 }
 
