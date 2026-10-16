@@ -100,7 +100,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [openFaq, setOpenFaq] = useState(null);
-  const [selectedPost, setSelectedPost] = useState(null);
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  // Keep the open thread attached to the live snapshot, not a stale copy from
+  // the click. Replies, votes, moderation, and deletion must remain visible.
+  const selectedPost = forumPosts.find(post => post.id === selectedPostId && post.status === 'approved') || null;
+  const setSelectedPost = (post) => setSelectedPostId(post?.id ?? null);
   const [selectedEventMap, setSelectedEventMap] = useState(null);
   const [adminViewThread, setAdminViewThread] = useState(null);
   const [adminViewUser, setAdminViewUser] = useState(null);

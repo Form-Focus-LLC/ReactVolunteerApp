@@ -694,6 +694,33 @@ describe('event and forum flows', () => {
     expect(await screen.findByText(/could not submit rsvp/i)).toBeInTheDocument();
   });
 
+  it('refreshes an open thread from live snapshots and closes it when withdrawn', async () => {
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
+    const post = {
+      id: 'post-1', title: 'Live cleanup thread', author: 'Sam', authorId: 'user-2',
+      content: 'Meet at 9.', date: 'today', status: 'approved', replies: [], upvotes: 0, downvotes: 0,
+    };
+    mocks.state.publicData.forumPosts = [post];
+    const { rerender } = renderWithProvider(<ForumDetailHarness />);
+    await userEvent.setup().click(screen.getByText('open thread'));
+    expect(screen.getByRole('heading', { name: '0 Replies' })).toBeInTheDocument();
+
+    mocks.state.publicData.forumPosts = [{ ...post, replies: [{
+      id: 'reply-1', author: 'Jane', authorId: 'user-1', text: 'I can bring bags.', date: 'today', upvotes: 0, downvotes: 0,
+    }] }];
+    rerender(<AppProvider><ForumDetailHarness /></AppProvider>);
+    expect(screen.getByText('I can bring bags.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '1 Replies' })).toBeInTheDocument();
+
+    mocks.state.publicData.forumPosts = [{ ...post, status: 'pending' }];
+    rerender(<AppProvider><ForumDetailHarness /></AppProvider>);
+    expect(screen.queryByText('I can bring bags.')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Forum' })).toBeInTheDocument();
+    mocks.state.publicData.forumPosts = [];
+    rerender(<AppProvider><ForumDetailHarness /></AppProvider>);
+    expect(screen.queryByRole('heading', { name: 'Live cleanup thread' })).not.toBeInTheDocument();
+  });
+
   it('shows a graceful reply failure without losing the thread', async () => {
     mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane', email: 'jane@example.com', moderated: false };
     mocks.state.publicData.forumPosts = [{

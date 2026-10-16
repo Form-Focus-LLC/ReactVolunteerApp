@@ -251,6 +251,13 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await page.getByRole('heading', { name: 'A reviewed first post' }).click();
   await expect(page.getByText(`River Friend @${userName}`)).toBeVisible();
   await expect(page.getByText('Line one\nLine two')).toBeVisible();
+  await page.getByPlaceholder('Write a reply...').fill('I can bring cleanup supplies.');
+  await page.getByPlaceholder('Write a reply...').press('Enter');
+  await expect(page.getByText('I can bring cleanup supplies.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1 Replies', exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('heading', { name: 'A reviewed first post' }).click();
+  await expect(page.getByText('I can bring cleanup supplies.', { exact: true })).toBeVisible();
 });
 
 test('account auth enforces password limits and supports reset, change, and fresh sign-in', async ({ page }) => {
