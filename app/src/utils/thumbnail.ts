@@ -25,7 +25,7 @@ async function pdfThumb(file: File) {
     const v = page.getViewport({ scale });
     const c = document.createElement('canvas');
     c.width = v.width; c.height = v.height;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { alpha: false, willReadFrequently: true });
     if (!ctx) return null;
     await page.render({ canvas: c, canvasContext: ctx, viewport: v }).promise;
     return await toBlob(c);

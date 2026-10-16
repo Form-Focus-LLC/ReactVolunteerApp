@@ -22,6 +22,7 @@ export function loadPdf(data: ArrayBuffer | Uint8Array) {
     cMapPacked: true,
     standardFontDataUrl: new URL('standard_fonts/', base).href,
     wasmUrl: new URL('wasm/', base).href,
+    enableHWA: false,
     // Use the packaged fonts rather than depending on installed system fonts.
     useSystemFonts: false,
   });

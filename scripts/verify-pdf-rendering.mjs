@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import { chromium, firefox } from '@playwright/test';
 import { build } from 'vite';
 
 // Exercise the real component, worker, runtime assets, and Hosting CSP with
@@ -49,9 +49,13 @@ await new Promise((resolve, reject) => {
 const origin = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
-  browser = await chromium.launch();
+  const browserName = process.env.PDF_TEST_BROWSER || 'chromium';
+  assert.ok(['chromium', 'firefox'].includes(browserName), 'Unknown PDF test browser');
+  const deviceScaleFactor = Number(process.env.PDF_TEST_DPR || 1);
+  browser = await (browserName === 'firefox' ? firefox : chromium).launch();
+  console.log(`PDF renderer: ${browserName}, device scale ${deviceScaleFactor}`);
   for (const [index, fixture] of fixtures.entries()) {
-    const page = await browser.newPage({ viewport: { width: 1000, height: 1100 } });
+    const page = await browser.newPage({ viewport: { width: 800, height: 1100 }, deviceScaleFactor });
     const errors = [];
     const assets = new Set();
     page.on('pageerror', error => errors.push(error.message));
@@ -77,9 +81,11 @@ try {
       await page.waitForFunction(() => document.querySelector('[role="document"]')?.getAttribute('aria-busy') === 'false');
       assert.equal(await page.getByRole('alert').count(), 0, 'PDF render reported an error');
       const canvas = document.getByRole('img');
-      const label = await canvas.getAttribute('aria-label');
+      const softwareCanvas = await canvas.evaluate(node => node.getContext('2d').getContextAttributes().willReadFrequently);
+      assert.equal(softwareCanvas, true, 'PDF canvas must retain the PDF.js software-rendering preference');
+      const label = `${page.viewportSize().width}px-${await canvas.getAttribute('aria-label')}`;
       const pixels = await canvas.evaluate(node => node.toDataURL());
-      if (hashes.has(label)) assert.equal(pixels, hashes.get(label), `${label} changed on revisit`);
+      if (hashes.has(label)) assert.ok(pixels === hashes.get(label), `${label} changed on revisit`);
       else {
         hashes.set(label, pixels);
         await writeFile(path.join(output, `fixture-${index + 1}-page-${hashes.size}.png`),
@@ -87,19 +93,24 @@ try {
       }
       renderedPages++;
     };
-    await verifyPage();
-    for (let cycle = 0; cycle < 2; cycle++) {
-      while (await page.getByRole('button', { name: 'Next PDF page' }).isEnabled()) {
-        await page.getByRole('button', { name: 'Next PDF page' }).click();
-        await verifyPage();
-      }
-      while (await page.getByRole('button', { name: 'Previous PDF page' }).isEnabled()) {
-        await page.getByRole('button', { name: 'Previous PDF page' }).click();
-        await verifyPage();
+    for (const width of [800, 1440, 1920, 800, 1920]) {
+      await page.setViewportSize({ width, height: 1100 });
+      // Allow ResizeObserver and React to commit before waiting for rendering.
+      await page.waitForTimeout(200);
+      await verifyPage();
+      for (let cycle = 0; cycle < 2; cycle++) {
+        while (await page.getByRole('button', { name: 'Next PDF page' }).isEnabled()) {
+          await page.getByRole('button', { name: 'Next PDF page' }).click();
+          await verifyPage();
+        }
+        while (await page.getByRole('button', { name: 'Previous PDF page' }).isEnabled()) {
+          await page.getByRole('button', { name: 'Previous PDF page' }).click();
+          await verifyPage();
+        }
       }
     }
     assert.deepEqual(errors, [], 'PDF runtime errors');
-    console.log(`${path.basename(fixture)}: ${hashes.size} pages, ${renderedPages} renders, identical pixels on revisits; ${assets.size} runtime assets loaded.`);
+    console.log(`${path.basename(fixture)}: ${hashes.size} page/size combinations, ${renderedPages} renders, identical pixels on revisits; ${assets.size} runtime assets loaded.`);
     console.log([...assets].join('\n'));
     await page.close();
   }

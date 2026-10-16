@@ -8,7 +8,7 @@ export default function Harness() {
   return <>
     <input type="file" aria-label="PDF fixture" accept="application/pdf"
       onChange={event => setFile(event.target.files?.[0] || null)} />
-    <div style={{ width: 900, height: 900 }}>
+    <div style={{ width: 'calc(100vw - 32px)', height: '90vh' }}>
       {file && <PdfPreview blob={file} docId="render-regression" title="Rendering fixture" />}
     </div>
   </>;

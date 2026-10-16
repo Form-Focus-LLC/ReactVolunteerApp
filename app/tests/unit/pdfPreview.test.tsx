@@ -84,7 +84,9 @@ describe('PdfPreview rendering', () => {
       wasmUrl: expect.stringContaining('/pdfjs/test-version/wasm/'),
       cMapUrl: expect.stringContaining('/pdfjs/test-version/cmaps/'),
       useSystemFonts: false,
+      enableHWA: false,
     }));
+    expect(getContextSpy).toHaveBeenCalledWith('2d', { alpha: false, willReadFrequently: true });
     expect(screen.getByRole('status')).toHaveTextContent(/rendering page 1/i);
     expect(screen.getByRole('group', { name: /pdf page display/i })).toHaveClass('p-6', 'sm:p-8');
     await act(async () => { tasks[0].resolve(); await tasks[0].promise; });

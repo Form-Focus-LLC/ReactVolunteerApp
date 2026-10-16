@@ -95,7 +95,10 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
         const renderCanvas = document.createElement('canvas');
         renderCanvas.width = Math.floor(viewport.width);
         renderCanvas.height = Math.floor(viewport.height);
-        const renderContext = renderCanvas.getContext('2d', { alpha: false });
+        // Context attributes are fixed by the first getContext call. Match
+        // PDF.js' non-HWA default here so it is not silently overridden by
+        // creating a GPU-backed canvas before page.render initializes it.
+        const renderContext = renderCanvas.getContext('2d', { alpha: false, willReadFrequently: true });
         if (!renderContext) throw new Error('Canvas rendering is unavailable.');
 
         // Each request gets a new, detached canvas. Keep the previous canvas
