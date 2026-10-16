@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseRoute, pathForAdminTab, pathForPage } from '../../src/router/routes';
+
+const featureFlags = vi.hoisted(() => ({ documents: true }));
+vi.mock('../../src/features', () => ({
+  get PUBLIC_DOCUMENTS_ENABLED() { return featureFlags.documents; },
+}));
+
+beforeEach(() => { featureFlags.documents = true; });
 
 describe('clean URL routes', () => {
   it('parses collection and detail pages without hashes', () => {
@@ -21,5 +28,21 @@ describe('clean URL routes', () => {
   it('routes administrators directly to the combined logs panel', () => {
     expect(pathForAdminTab('logs')).toBe('/admin/logs');
     expect(parseRoute('/admin/logs')).toMatchObject({ view: 'admin', adminTab: 'logs', path: '/admin/logs' });
+  });
+
+  it('blocks document routes and generated links when the public feature is gated', () => {
+    featureFlags.documents = false;
+    for (const path of ['/documents', '/documents/doc-123', '/documents/?source=old#page=2', '/documentDetail']) {
+      expect(parseRoute(path)).toMatchObject({ view: 'user', page: 'home', params: {}, path: '/' });
+    }
+    expect(pathForPage('documents')).toBe('/');
+    expect(pathForPage('documentDetail', { documentId: 'doc-123' })).toBe('/');
+  });
+
+  it('keeps admin document/storage maintenance available with the public feature gated', () => {
+    featureFlags.documents = false;
+    expect(parseRoute('/admin/documents')).toMatchObject({ view: 'admin', adminTab: 'documents', path: '/admin/documents' });
+    expect(pathForAdminTab('documents')).toBe('/admin/documents');
+    expect(pathForPage('events')).toBe('/events');
   });
 });

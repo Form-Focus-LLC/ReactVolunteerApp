@@ -36,6 +36,7 @@ import {
   type TotpSignInChallenge,
 } from '../auth/adminMfa';
 import { passwordLengthError } from '../auth/passwordPolicy';
+import { PUBLIC_DOCUMENTS_ENABLED } from '../features';
 
 import {
   initializeAccountProfileFn, submitVolunteerSignupFn, subscribeMailingListFn, submitProfileMessageFn,
@@ -544,6 +545,11 @@ const submitReport = async (e) => {
 
   const handleDocumentUpload = async (e) => {
     e.preventDefault();
+
+    if (!PUBLIC_DOCUMENTS_ENABLED) {
+      setUploadError('Document uploads are temporarily unavailable.');
+      return;
+    }
 
     if (!currentUser) {
       setShowAuthModal(true);

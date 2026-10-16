@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { parseRoute, type AppRoute } from '../router/routes';
+import { PUBLIC_DOCUMENTS_ENABLED } from '../features';
 
 function currentPath(): string {
   if (typeof window === 'undefined') return '/';
@@ -40,5 +41,14 @@ export function useRoute(): { route: AppRoute; navigate: Navigate; goBack: GoBac
   }, [navigate]);
 
   const route = useMemo(() => parseRoute(path), [path]);
+
+  // Replace disabled deep links rather than leaving an unusable document URL
+  // in history. Also handles browser back/forward into an older bookmark.
+  useEffect(() => {
+    if (!PUBLIC_DOCUMENTS_ENABLED && /^\/+(documents|documentDetail)(?:[/?#]|$)/.test(path)) {
+      navigate('/', { replace: true });
+    }
+  }, [path, navigate]);
+
   return { route, navigate, goBack };
 }

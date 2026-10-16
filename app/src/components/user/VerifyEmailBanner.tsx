@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { sendEmailVerification } from 'firebase/auth';
 import { auth } from '../../firebase';
 import { useApp } from '../../context/AppContext';
+import { PUBLIC_DOCUMENTS_ENABLED } from '../../features';
 
 export default function VerifyEmailBanner() {
   const { currentUser, setCurrentUser, setAuthMode, setAuthForm, setShowAuthModal } = useApp();
@@ -41,7 +42,9 @@ export default function VerifyEmailBanner() {
   return (
     <div className="mx-6 mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950" role="status">
       <p>{currentUser.userName
-        ? 'Verify your email address before posting, commenting, voting, RSVPing, or uploading documents.'
+        ? PUBLIC_DOCUMENTS_ENABLED
+          ? 'Verify your email address before posting, commenting, voting, RSVPing, or uploading documents.'
+          : 'Verify your email address before posting, commenting, voting, or RSVPing.'
         : 'Your account setup is incomplete. Complete your profile before participating.'}</p>
       <div className="mt-2 flex flex-wrap gap-3">
         {!currentUser.userName && <button type="button" className="underline" onClick={completeSetup}>Complete profile</button>}

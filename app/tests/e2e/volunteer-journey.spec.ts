@@ -77,7 +77,7 @@ test.beforeEach(async () => {
   });
 });
 
-test('visitor can use public navigation, forms, and graceful document/auth guards', async ({ page }) => {
+test('visitor can use public navigation and forms without the gated document feature', async ({ page }) => {
   const suffix = Date.now();
 
   await page.goto('/');
@@ -103,13 +103,8 @@ test('visitor can use public navigation, forms, and graceful document/auth guard
   await page.getByRole('button', { name: /subscribe/i }).click();
   await expect(page.getByText(/subscribed/i)).toBeVisible();
 
-  await page.getByRole('link', { name: /documents/i }).click();
-  await page.getByRole('link', { name: /cleanup packet/i }).click();
-  await expect(page).toHaveURL(/\/documents\/doc-1$/);
-  await expect(page.getByText(/could not load this document/i)).toBeVisible();
-  await page.goBack();
-  await expect(page).toHaveURL(/\/documents$/);
-  await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /documents/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /documents/i })).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await expect(page.getByText('Trail Cleanup')).toBeVisible();
@@ -117,17 +112,30 @@ test('visitor can use public navigation, forms, and graceful document/auth guard
   await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible();
 });
 
-test('clean document URLs load directly and close to the document index', async ({ page }) => {
-  await page.goto('/documents/doc-1');
+test('production document gate removes desktop/mobile entrypoints and redirects bookmarks without fetching PDFs', async ({ page }) => {
+  const documentRequests: string[] = [];
+  page.on('request', request => {
+    if (/listPublicDocuments|missing-cleanup-packet|PdfPreview-|pdf\.worker/.test(request.url())) {
+      documentRequests.push(request.url());
+    }
+  });
 
-  await expect(page).toHaveURL(/\/documents\/doc-1$/);
-  await expect(page.getByRole('heading', { name: /documents/i })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toBeVisible();
-  await expect(page.getByText(/could not load this document/i)).toBeVisible();
-
-  await page.getByRole('button', { name: /close/i }).click();
-  await expect(page).toHaveURL(/\/documents$/);
-  await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toHaveCount(0);
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    for (const path of ['/documents', '/documents/doc-1?from=bookmark', '/documentDetail']) {
+      await page.goto(path);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeVisible();
+      await expect(page.getByRole('link', { name: /documents/i })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /documents/i })).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toHaveCount(0);
+      await page.getByRole('link', { name: 'Events', exact: true }).click();
+      await expect(page.getByText('Trail Cleanup')).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(/\/$/);
+    }
+  }
+  expect(documentRequests).toEqual([]);
 });
 
 test('signed-in visitor can create an account, RSVP, and post safely', async ({ page }) => {
@@ -220,6 +228,9 @@ test('account auth enforces password limits and supports reset, change, and fres
   await page.getByRole('button', { name: /account menu/i }).click();
   await page.getByRole('button', { name: /my profile/i }).click();
   await expect(page.getByRole('heading', { name: /account settings/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /upload a document|my documents/i })).toHaveCount(0);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /documents/i })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.getByText(/reset email sent\. check your inbox/i)).toBeVisible();

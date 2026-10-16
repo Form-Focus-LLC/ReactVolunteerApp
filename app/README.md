@@ -1,5 +1,19 @@
 # React + Vite
 
+## Document feature launch gate
+
+Public documents are temporarily disabled in production builds, including the
+stable `dev` Hosting preview, while the PDF rendering issue is investigated.
+`src/features.ts` enables them only on the local Vite development server.
+Deployed builds omit the Documents navigation, viewer, profile uploads, and
+document listing requests; old document page URLs redirect to Home.
+
+Admin document and Storage maintenance remain available. This is a UI feature
+gate, not a privacy change: it does not delete files, unpublish documents, revoke
+download URLs, or change Firebase permissions. Repair and verify PDF rendering
+before removing the gate. Production-build E2E tests cover the disabled state;
+unit/integration tests retain coverage for local document functionality.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

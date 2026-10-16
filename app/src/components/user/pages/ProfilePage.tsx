@@ -4,6 +4,7 @@ import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
 import StorageImage from '../../shared/StorageImage';
 import AccountSettings from '../AccountSettings';
+import { PUBLIC_DOCUMENTS_ENABLED } from '../../../features';
 
 function messageDateLabel(value) {
   const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
@@ -52,10 +53,10 @@ export default function ProfilePage() {
             {isAdmin && <span className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full mt-1"><Shield size={10} />Admin</span>}</div>
           <button onClick={handleSignOut} className="ml-auto flex items-center gap-2 px-4 py-2 text-gray-500 hover:bg-gray-100 rounded-xl text-sm"><LogOut size={16} />Sign Out</button>
         </div>
-        <div className="grid grid-cols-3 gap-4 text-center">
+        <div className={`grid ${PUBLIC_DOCUMENTS_ENABLED ? 'grid-cols-3' : 'grid-cols-2'} gap-4 text-center`}>
           <div className="bg-gray-50 rounded-xl p-4"><div className="text-2xl font-bold text-teal-600">{myComments.length}</div><div className="text-sm text-gray-500">Comments</div></div>
           <div className="bg-gray-50 rounded-xl p-4"><div className="text-2xl font-bold text-emerald-600">{myRsvps.length}</div><div className="text-sm text-gray-500">RSVPs</div></div>
-          <div className="bg-gray-50 rounded-xl p-4"><div className="text-2xl font-bold text-cyan-600">{userDocs.length}</div><div className="text-sm text-gray-500">Documents</div></div>
+          {PUBLIC_DOCUMENTS_ENABLED && <div className="bg-gray-50 rounded-xl p-4"><div className="text-2xl font-bold text-cyan-600">{userDocs.length}</div><div className="text-sm text-gray-500">Documents</div></div>}
         </div>
       </div>
 
@@ -147,7 +148,7 @@ export default function ProfilePage() {
           ))}</div>}
       </div>
 
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+      {PUBLIC_DOCUMENTS_ENABLED && <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
           <Upload className="text-emerald-600" size={20} />Upload a Document
         </h3>
@@ -177,9 +178,9 @@ export default function ProfilePage() {
             {uploadLoading ? <span className="flex items-center justify-center gap-2"><Loader size={16} className="animate-spin" />Uploading…</span> : 'Upload'}
           </button>
         </form>
-      </div>
+      </div>}
 
-      <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+      {PUBLIC_DOCUMENTS_ENABLED && <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <h3 className="text-xl font-bold text-gray-800 mb-4">My Documents</h3>
         {docDeleteMessage && <p role="status" className="text-emerald-600 text-sm bg-emerald-50 px-4 py-2 rounded-lg mb-3">{docDeleteMessage}</p>}
         {docDeleteError && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg mb-3">{docDeleteError}</p>}
@@ -210,7 +211,7 @@ export default function ProfilePage() {
               </div>
             ))}</div>
           : <div className="text-center py-8 border-2 border-dashed rounded-xl text-gray-400">No uploads yet</div>}
-      </div>
+      </div>}
     </div>
   );
 }

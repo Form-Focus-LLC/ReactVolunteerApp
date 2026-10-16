@@ -4,6 +4,7 @@ import { collection, query, orderBy, where, onSnapshot } from 'firebase/firestor
 import { db } from '../firebase';
 import { logError } from '../utils/logError';
 import { listPublicDocumentsFn } from '../libs/callables';
+import { PUBLIC_DOCUMENTS_ENABLED } from '../features';
 
 // Firestore rules only expose approved forum posts and published overlays to
 // visitors and members. Because security rules are not filters, non-admin
@@ -29,7 +30,7 @@ export function usePublicData(isAdmin = false) {
       s => setEvents(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'events-listener'));
     const unsubForum = onSnapshot(forumQuery,
       s => setForumPosts(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'forum-listener'));
-    listPublicDocumentsFn({})
+    if (PUBLIC_DOCUMENTS_ENABLED) listPublicDocumentsFn({})
       .then((response) => {
         if (!active) return;
         const data = response.data as { documents?: unknown };

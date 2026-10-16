@@ -5,6 +5,8 @@
 // truth so links such as /events/:eventId or /admin/polls can be shared,
 // bookmarked, and re-entered with the browser back button.
 
+import { PUBLIC_DOCUMENTS_ENABLED } from '../features';
+
 export type UserPage =
   | 'home'
   | 'events'
@@ -71,6 +73,7 @@ const USER_PAGE_PATHS: Record<UserPage, string> = {
 
 export function normalizePage(page: string | null | undefined): UserPage {
   if (!page) return 'home';
+  if (!PUBLIC_DOCUMENTS_ENABLED && (page === 'documents' || page === 'documentDetail')) return 'home';
   if (PAGE_ALIASES[page]) return PAGE_ALIASES[page];
   return (Object.prototype.hasOwnProperty.call(USER_PAGE_PATHS, page) ? page : 'home') as UserPage;
 }
@@ -113,6 +116,7 @@ export function parseRoute(pathname: string): AppRoute {
   }
 
   if (segments[0] === 'documents') {
+    if (!PUBLIC_DOCUMENTS_ENABLED) return base;
     const documentId = safeSegment(segments[1]);
     return documentId
       ? { ...base, page: 'documentDetail', params: { documentId }, path: `/documents/${documentId}` }

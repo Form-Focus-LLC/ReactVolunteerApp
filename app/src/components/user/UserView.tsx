@@ -23,6 +23,7 @@ import AccountMenu from '../shared/AccountMenu';
 import AppLink from '../shared/AppLink';
 import VerifyEmailBanner from './VerifyEmailBanner';
 import { pathForPage } from '../../router/routes';
+import { PUBLIC_DOCUMENTS_ENABLED } from '../../features';
 
 const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 
@@ -31,7 +32,7 @@ const navItems = [
   { id: 'events', icon: Calendar, label: 'Events' },
   { id: 'polls', icon: BarChart3, label: 'Polls' },
   { id: 'forum', icon: MessageSquare, label: 'Forum' },
-  { id: 'documents', icon: FileText, label: 'Documents' },
+  ...(PUBLIC_DOCUMENTS_ENABLED ? [{ id: 'documents', icon: FileText, label: 'Documents' }] : []),
   { id: 'plants', icon: Leaf, label: 'Plant ID' },
 ];
 
@@ -96,12 +97,12 @@ export default function UserView() {
           {page === 'polls' && <PollsPage />}
           {page === 'pollDetail' && <PollDetailPage />}
           {page === 'forum' && <ForumPage />}
-          {(page === 'documents' || page === 'documentDetail') && <DocumentsPage />}
+          {PUBLIC_DOCUMENTS_ENABLED && (page === 'documents' || page === 'documentDetail') && <DocumentsPage />}
           {page === 'plants' && <PlantsPage />}
           {page === 'profile' && <ProfilePage />}
           {page === 'privacy' && <PrivacyPage />}
           {page === 'cookies' && <CookiePage />}
-          {viewingDoc && <DocumentViewer doc={viewingDoc} onClose={closeDocument} />}
+          {PUBLIC_DOCUMENTS_ENABLED && viewingDoc && <DocumentViewer doc={viewingDoc} onClose={closeDocument} />}
           <footer className="mt-10 pt-6 border-t border-gray-200 text-center text-sm text-gray-400">
             <div className="flex items-center justify-center gap-4">
               <AppLink to={pathForPage('privacy')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Privacy Policy</AppLink>
