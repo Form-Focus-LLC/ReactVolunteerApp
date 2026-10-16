@@ -12,8 +12,8 @@ self.addEventListener('push', (event) => {
   const title = String(data.title || 'WatershedCrew').slice(0, 120);
   event.waitUntil(self.registration.showNotification(title, {
     body: String(data.body || '').slice(0, 240),
-    icon: '/icons/icon-192.png',
-    badge: '/icons/badge-96.png',
+    icon: '/icons/icon-192.png?v=leaf-creek-1',
+    badge: '/icons/badge-96.png?v=leaf-creek-1',
     tag: data.topic ? `${data.topic}:${safeLink(data.link)}` : undefined,
     data: { link: safeLink(data.link) },
   }));
