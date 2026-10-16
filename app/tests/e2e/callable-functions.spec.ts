@@ -832,6 +832,117 @@ test('document tickets verify stored metadata, derive records, and enforce admin
   await expectDocExists(`documents/${adminDoc.id}`, false);
 });
 
+test('admin Storage inventory includes orphaned objects and can quarantine preserved originals', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true, name: 'Storage Admin', userName: 'storage-admin' });
+  const member = await createSignedInUser({ name: 'Storage Member', userName: 'storage-member' });
+  const suffix = randomUUID();
+  const currentPath = `documents/${admin.uid}/${suffix}-redacted.pdf`;
+  const originalPath = `documents/${admin.uid}/${suffix}-original-signed.pdf`;
+
+  await withAdminStorage(async bucket => {
+    await Promise.all([
+      bucket.file(currentPath).save(Buffer.from('%PDF-current'), {
+        resumable: false,
+        metadata: { contentType: 'application/pdf', metadata: { published: 'true', role: 'document' } },
+      }),
+      bucket.file(originalPath).save(Buffer.from('%PDF-original'), {
+        resumable: false,
+        metadata: {
+          contentType: 'application/pdf',
+          metadata: { published: 'true', firebaseStorageDownloadTokens: 'legacy-token' },
+        },
+      }),
+    ]);
+  });
+  await setDoc('documents/storage-inventory-doc', {
+    userId: admin.uid,
+    title: 'Sanitized plan',
+    name: 'redacted.pdf',
+    status: 'approved',
+    visibility: 'public',
+    published: true,
+    storagePath: currentPath,
+    thumbnailPath: '',
+    originalStoragePath: originalPath,
+    originalThumbnailPath: '',
+    uploadDate: new Date(),
+  });
+
+  await expectCallableError(request, 'listAdminStorageObjects', {}, member.token, /Admin access/i);
+  await expectCallableError(request, 'setAdminStorageObjectPublished', {
+    path: originalPath,
+    published: false,
+  }, member.token, /Admin access/i);
+
+  const inventory = await callFunction<{
+    objects: Array<Record<string, any>>;
+    nextPageToken: string;
+  }>(request, 'listAdminStorageObjects', {}, admin.token);
+  expect(inventory.objects).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      name: currentPath,
+      published: true,
+      linkRole: 'current-document',
+      documentId: 'storage-inventory-doc',
+    }),
+    expect.objectContaining({
+      name: originalPath,
+      published: true,
+      hasDownloadToken: true,
+      linkRole: 'preserved-original',
+      documentId: 'storage-inventory-doc',
+    }),
+  ]));
+
+  await expectCallableError(request, 'setAdminStorageObjectPublished', {
+    path: currentPath,
+    published: false,
+  }, admin.token, /document publish control/i);
+  await expectCallableError(request, 'setAdminStorageObjectPublished', {
+    path: `events/${suffix}/photo.jpg`,
+    published: false,
+  }, admin.token, /document Storage object path/i);
+
+  const updated = await callFunction<{
+    published: boolean;
+    hasDownloadToken: boolean;
+    downloadTokensRevoked: boolean;
+    downloadTokenRotatedAt: string;
+  }>(
+    request,
+    'setAdminStorageObjectPublished',
+    { path: originalPath, published: false },
+    admin.token,
+  );
+  expect(updated).toMatchObject({
+    published: false,
+    hasDownloadToken: true,
+    downloadTokensRevoked: true,
+    downloadTokenRotatedAt: expect.any(String),
+  });
+  await withAdminStorage(async bucket => {
+    const [metadata] = await bucket.file(originalPath).getMetadata();
+    expect(metadata.metadata).toMatchObject({
+      published: 'false',
+      downloadTokenRotatedAt: updated.downloadTokenRotatedAt,
+    });
+    expect(String(metadata.metadata?.firebaseStorageDownloadTokens || '').split(','))
+      .not.toContain('legacy-token');
+  });
+  const oldDownloadUrl = `http://${emulatorHost}:${storagePort}/v0/b/${encodeURIComponent(clientConfig.storageBucket)}/o/${encodeURIComponent(originalPath)}?alt=media&token=legacy-token`;
+  expect((await request.get(oldDownloadUrl)).status()).toBe(403);
+
+  const auditLogs = await collectionData('adminAuditLogs');
+  expect(auditLogs).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      action: 'storage-object.unpublish',
+      actorUid: admin.uid,
+      resourceId: originalPath,
+      tags: expect.arrayContaining(['admin-action', 'storage', 'document']),
+    }),
+  ]));
+});
+
 test('document upload tickets cap concurrent uploads and reject forged Storage metadata', async ({ request }) => {
   const user = await createSignedInUser({ name: 'Quota User', userName: 'quota-user' });
   const issued: Array<{ ticketId: string; storagePath: string }> = [];

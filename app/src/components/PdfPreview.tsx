@@ -95,16 +95,38 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
         const cssScale = Math.min(1.6, availableWidth / baseViewport.width);
         const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale: cssScale * pixelRatio });
-        const canvas = canvasRef.current;
-        const context = canvas.getContext('2d', { alpha: false });
-        if (!context) throw new Error('Canvas rendering is unavailable.');
+        const renderCanvas = document.createElement('canvas');
+        renderCanvas.width = Math.floor(viewport.width);
+        renderCanvas.height = Math.floor(viewport.height);
+        const renderContext = renderCanvas.getContext('2d', { alpha: false });
+        if (!renderContext) throw new Error('Canvas rendering is unavailable.');
 
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
-        canvas.style.width = `${Math.floor(viewport.width / pixelRatio)}px`;
-        canvas.style.height = `${Math.floor(viewport.height / pixelRatio)}px`;
-        renderTask = page.render({ canvas, canvasContext: context, viewport });
-        return renderTask.promise;
+        // PDF.js cancellation is asynchronous. Rendering directly into the
+        // visible canvas lets a cancelled page race the next/previous page and
+        // leave partial transforms or drawing commands behind. Render every
+        // request into its own detached canvas, then publish only the completed
+        // active request to the visible canvas in one copy.
+        renderTask = page.render({
+          canvas: renderCanvas,
+          canvasContext: renderContext,
+          viewport,
+          background: '#ffffff',
+        });
+        return renderTask.promise.then(() => {
+          if (!active || !canvasRef.current) return;
+          const canvas = canvasRef.current;
+          const context = canvas.getContext('2d', { alpha: false });
+          if (!context) throw new Error('Canvas rendering is unavailable.');
+
+          canvas.width = renderCanvas.width;
+          canvas.height = renderCanvas.height;
+          canvas.style.width = `${Math.floor(viewport.width / pixelRatio)}px`;
+          canvas.style.height = `${Math.floor(viewport.height / pixelRatio)}px`;
+          context.setTransform(1, 0, 0, 1, 0, 0);
+          context.fillStyle = '#ffffff';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.drawImage(renderCanvas, 0, 0);
+        });
       })
       .catch((err) => {
         if (!active || err?.name === 'RenderingCancelledException') return;

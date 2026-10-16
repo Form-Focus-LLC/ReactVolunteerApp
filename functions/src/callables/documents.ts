@@ -1,5 +1,6 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { randomUUID } from 'node:crypto';
 import { mediaCallableOptions as callableOptions } from '../lib/options';
 import { requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
@@ -10,6 +11,7 @@ import { recordAdminAction } from '../lib/adminAudit';
 import { detectMalicious, enforceLimit, LIMITS, sanitizeMultiline, sanitizeText } from '../shared';
 
 const PUBLIC_DOCUMENT_LIMIT = 100;
+const ADMIN_STORAGE_PAGE_SIZE = 200;
 const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 const DOCUMENT_THUMBNAIL_MAX_BYTES = 1024 * 1024;
 const DOCUMENT_MAX_PER_USER = 50;
@@ -39,6 +41,13 @@ type UploadTicket = {
   expiresAt: Timestamp;
 };
 
+type StorageDocumentLink = {
+  documentId: string;
+  documentTitle: string;
+  linkRole: 'current-document' | 'current-thumbnail' | 'preserved-original' | 'preserved-thumbnail';
+  recordPublished: boolean;
+};
+
 function requireId(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim()) {
     throw new HttpsError('invalid-argument', `Missing ${label}.`);
@@ -59,8 +68,49 @@ function cleanStoragePath(value: unknown): string {
   return path;
 }
 
+function requireDocumentStorageObjectPath(value: unknown): string {
+  const path = cleanStoragePath(value);
+  if (!path || !/^documents\/[^/]+\/[^/]+$/.test(path)) {
+    throw new HttpsError('invalid-argument', 'A valid document Storage object path is required.');
+  }
+  return path;
+}
+
+function pageToken(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw new HttpsError('invalid-argument', 'Invalid Storage inventory page token.');
+  }
+  return value;
+}
+
 function normalizedContentType(value: unknown): string {
   return String(value || '').split(';', 1)[0].trim().toLowerCase();
+}
+
+function downloadTokens(value: unknown): string[] {
+  if (typeof value !== 'string') return [];
+  return [...new Set(value.split(',').map(token => token.trim()).filter(Boolean))];
+}
+
+async function deleteEmulatorDownloadTokens(
+  bucketName: string,
+  path: string,
+  tokens: string[],
+): Promise<void> {
+  const emulatorHost = process.env.FIREBASE_STORAGE_EMULATOR_HOST?.trim();
+  if (!emulatorHost || tokens.length === 0) return;
+  const baseUrl = /^https?:\/\//i.test(emulatorHost) ? emulatorHost : `http://${emulatorHost}`;
+  const objectUrl = `${baseUrl}/v0/b/${encodeURIComponent(bucketName)}/o/${encodeURIComponent(path)}`;
+  for (const token of tokens) {
+    const response = await fetch(`${objectUrl}?delete_token=${encodeURIComponent(token)}`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer owner' },
+    });
+    if (!response.ok) {
+      throw new Error(`Storage emulator could not revoke a Firebase download token (${response.status}).`);
+    }
+  }
 }
 
 function cleanOriginalName(value: unknown, contentType: string): string {
@@ -136,6 +186,52 @@ async function updatePublishedMetadata(path: unknown, published: boolean): Promi
     if (err?.code === 404) return;
     throw err;
   }
+}
+
+async function storageDocumentLinks(): Promise<Map<string, StorageDocumentLink>> {
+  const snap = await db.collection('documents')
+    .select(
+      'title',
+      'name',
+      'published',
+      'storagePath',
+      'thumbnailPath',
+      'originalStoragePath',
+      'originalThumbnailPath',
+    )
+    .get();
+  const links = new Map<string, StorageDocumentLink>();
+  const add = (
+    value: unknown,
+    documentId: string,
+    documentTitle: string,
+    linkRole: StorageDocumentLink['linkRole'],
+    recordPublished: boolean,
+  ) => {
+    const path = cleanStoragePath(value);
+    if (path && !links.has(path)) {
+      links.set(path, { documentId, documentTitle, linkRole, recordPublished });
+    }
+  };
+
+  for (const doc of snap.docs) {
+    const data = doc.data();
+    const title = enforceLimit(sanitizeText(data.title || data.name), LIMITS.name);
+    const published = data.published === true;
+    add(data.storagePath, doc.id, title, 'current-document', published);
+    add(data.thumbnailPath, doc.id, title, 'current-thumbnail', published);
+    add(data.originalStoragePath, doc.id, title, 'preserved-original', published);
+    add(data.originalThumbnailPath, doc.id, title, 'preserved-thumbnail', published);
+  }
+  return links;
+}
+
+async function currentDocumentForStoragePath(path: string): Promise<string> {
+  const [primary, thumbnail] = await Promise.all([
+    db.collection('documents').where('storagePath', '==', path).limit(1).get(),
+    db.collection('documents').where('thumbnailPath', '==', path).limit(1).get(),
+  ]);
+  return primary.docs[0]?.id || thumbnail.docs[0]?.id || '';
 }
 
 async function deleteStorageFile(path: unknown): Promise<void> {
@@ -246,6 +342,126 @@ export const listPublicDocuments = onCall(callableOptions, async () => {
     .map(doc => publicDocumentProjection(doc.id, doc.data()))
     .filter((doc): doc is Record<string, unknown> => doc !== null);
   return { documents };
+});
+
+// The document-record collection is intentionally not a bucket browser. This
+// admin-only inventory exposes every object in the default application bucket
+// without returning signed URLs or download-token values, and reconciles the
+// document paths that Firestore knows about.
+export const listAdminStorageObjects = onCall(callableOptions, async (request) => {
+  requireAdmin(request);
+  const token = pageToken(request.data?.pageToken);
+  const options: { autoPaginate: false; maxResults: number; pageToken?: string } = {
+    autoPaginate: false,
+    maxResults: ADMIN_STORAGE_PAGE_SIZE,
+  };
+  if (token) options.pageToken = token;
+
+  const [[files, nextQuery], links] = await Promise.all([
+    adminStorage.bucket().getFiles(options),
+    storageDocumentLinks(),
+  ]);
+  const objects = files.map((file) => {
+    const metadata = file.metadata ?? {};
+    const custom = metadata.metadata ?? {};
+    const link = links.get(file.name);
+    return {
+      name: file.name,
+      category: file.name.split('/', 1)[0] || 'root',
+      contentType: normalizedContentType(metadata.contentType),
+      sizeBytes: Number(metadata.size || 0),
+      createdAt: String(metadata.timeCreated || ''),
+      updatedAt: String(metadata.updated || ''),
+      published: custom.published === 'true',
+      role: sanitizeText(custom.role).slice(0, 40),
+      hasDownloadToken: typeof custom.firebaseStorageDownloadTokens === 'string'
+        && custom.firebaseStorageDownloadTokens.trim().length > 0,
+      downloadTokenRotatedAt: sanitizeText(custom.downloadTokenRotatedAt),
+      documentId: link?.documentId || '',
+      documentTitle: link?.documentTitle || '',
+      linkRole: link?.linkRole || '',
+      recordPublished: link?.recordPublished === true,
+    };
+  });
+  return {
+    objects,
+    nextPageToken: typeof nextQuery?.pageToken === 'string' ? nextQuery.pageToken : '',
+  };
+});
+
+// Storage-only and preserved document objects have no normal moderation row.
+// Let an MFA-authenticated administrator change their read metadata without
+// allowing a current document and its Firestore record to drift apart.
+export const setAdminStorageObjectPublished = onCall(callableOptions, async (request) => {
+  requireAdmin(request);
+  const path = requireDocumentStorageObjectPath(request.data?.path);
+  if (typeof request.data?.published !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'Published must be true or false.');
+  }
+  const published = request.data.published;
+  const currentDocumentId = await currentDocumentForStoragePath(path);
+  if (currentDocumentId) {
+    throw new HttpsError(
+      'failed-precondition',
+      'This object belongs to a current document record. Use the document publish control instead.',
+    );
+  }
+
+  const file = adminStorage.bucket().file(path);
+  let metadata: Record<string, any>;
+  try {
+    const [rawMetadata] = await file.getMetadata();
+    metadata = rawMetadata as Record<string, any>;
+  } catch (err: any) {
+    if (err?.code === 404) throw new HttpsError('not-found', 'Storage object not found.');
+    throw err;
+  }
+  const sizeBytes = Number(metadata.size || 0);
+  const contentType = normalizedContentType(metadata.contentType);
+  if (published && (!ALLOWED_TYPES.has(contentType) || sizeBytes <= 0 || sizeBytes > DOCUMENT_MAX_BYTES)) {
+    throw new HttpsError('failed-precondition', 'Only safe PDF, PNG, or JPEG document objects can be public.');
+  }
+
+  const previousTokens = downloadTokens(metadata.metadata?.firebaseStorageDownloadTokens);
+  const downloadTokensRevoked = !published && previousTokens.length > 0;
+  let rotatedAt = sanitizeText(metadata.metadata?.downloadTokenRotatedAt);
+
+  if (downloadTokensRevoked) {
+    // Replacing the token revokes every previously shared download URL while
+    // retaining one undisclosed capability token. The emulator models tokens
+    // separately, so remove its old values through its token endpoint too.
+    const replacementToken = randomUUID();
+    await file.setMetadata({
+      metadata: {
+        published: 'false',
+        firebaseStorageDownloadTokens: replacementToken,
+      },
+    });
+    await deleteEmulatorDownloadTokens(file.bucket.name, path, previousTokens);
+
+    const [updatedMetadata] = await file.getMetadata();
+    const remainingTokens = downloadTokens(updatedMetadata.metadata?.firebaseStorageDownloadTokens);
+    if (previousTokens.some(token => remainingTokens.includes(token))) {
+      throw new Error('Storage did not revoke every previous Firebase download token.');
+    }
+    rotatedAt = new Date().toISOString();
+    await file.setMetadata({ metadata: { downloadTokenRotatedAt: rotatedAt } });
+  } else {
+    await file.setMetadata({ metadata: { published: published ? 'true' : 'false' } });
+  }
+
+  const [finalMetadata] = await file.getMetadata();
+  const hasDownloadToken = downloadTokens(finalMetadata.metadata?.firebaseStorageDownloadTokens).length > 0;
+
+  await recordAdminAction(request, {
+    action: published ? 'storage-object.publish' : 'storage-object.unpublish',
+    summary: published ? 'Published Storage document object' : 'Made Storage document object private',
+    resourceType: 'storage-object',
+    resourceId: path,
+    tags: ['document', 'storage'],
+    details: { published, downloadTokensRevoked, downloadTokenRotatedAt: rotatedAt },
+  });
+  return { path, published, hasDownloadToken, downloadTokensRevoked, downloadTokenRotatedAt: rotatedAt };
 });
 
 // Reserves the only Storage paths a member may create. Quota state is updated

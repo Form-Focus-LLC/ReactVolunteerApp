@@ -9,9 +9,9 @@ const identityFunctions = new Set([
   'syncUserEmail', 'deleteOwnAccountData', 'adminDeleteUserData',
 ]);
 const mediaFunctions = new Set([
-  'listPublicDocuments', 'createDocumentUploadTicket', 'createDocumentRecord',
+  'listPublicDocuments', 'listAdminStorageObjects', 'createDocumentUploadTicket', 'createDocumentRecord',
   'createAdminDocumentRecord', 'setDocumentStatus', 'toggleDocumentPublished',
-  'deleteDocumentRecord', 'deleteOwnDocument', 'createEventImageUploadTicket',
+  'setAdminStorageObjectPublished', 'deleteDocumentRecord', 'deleteOwnDocument', 'createEventImageUploadTicket',
   'attachEventImage', 'updateEventImage', 'deleteEventImage',
   'approveOverlayUpload', 'rejectOverlayUpload', 'deleteOverlayUpload',
   'cleanupEventImages', 'cleanupDocumentUploadOrphans',
@@ -31,5 +31,5 @@ for (const [name, fn] of Object.entries(functions)) {
   assert.equal(secrets.length, secretFunctions.has(name) ? 1 : 0, `${name} secret isolation`);
   if (secretFunctions.has(name)) assert.equal(secrets[0].key, 'POLL_VOTE_SALT');
 }
-assert.equal(Object.keys(functions).length, 72, 'Review the inventory when adding a function');
-console.log('Verified explicit runtime identities and secret isolation for all 72 Functions.');
+assert.equal(Object.keys(functions).length, 74, 'Review the inventory when adding a function');
+console.log('Verified explicit runtime identities and secret isolation for all 74 Functions.');

@@ -4,6 +4,9 @@ import { render, screen } from '@testing-library/react';
 const h = vi.hoisted(() => ({ ctx: {} as any }));
 
 vi.mock('../../src/context/AppContext', () => ({ useApp: () => h.ctx }));
+vi.mock('../../src/components/admin/AdminStorageInventory', () => ({
+  default: () => <div>Storage bucket inventory</div>,
+}));
 
 import AdminDocuments from '../../src/components/admin/AdminDocuments';
 
@@ -35,5 +38,6 @@ describe('AdminDocuments moderation feedback', () => {
   it('does not render an alert when there is no moderation error', () => {
     render(<AdminDocuments />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(/storage bucket inventory/i)).toBeInTheDocument();
   });
 });

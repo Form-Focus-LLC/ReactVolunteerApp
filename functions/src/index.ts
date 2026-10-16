@@ -6,11 +6,13 @@ export { logClientError } from './callables/clientError';
 export { issueDesktopAppCheckToken, issueDesktopSignInToken } from './callables/desktopAppCheck';
 export {
   listPublicDocuments,
+  listAdminStorageObjects,
   createDocumentUploadTicket,
   createDocumentRecord,
   createAdminDocumentRecord,
   setDocumentStatus,
   toggleDocumentPublished,
+  setAdminStorageObjectPublished,
   deleteDocumentRecord,
   deleteOwnDocument,
 } from './callables/documents';

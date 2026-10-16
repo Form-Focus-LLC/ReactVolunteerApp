@@ -2,6 +2,7 @@
 import { AlertTriangle, Upload, FileText, Eye, CheckCircle, XCircle, Trash2, Loader } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
 import { LIMITS } from '../../utils/sanitize';
+import AdminStorageInventory from './AdminStorageInventory';
 
 export default function AdminDocuments() {
   const {
@@ -59,7 +60,7 @@ export default function AdminDocuments() {
         </form>
       </div>
       <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-        <div className="px-6 py-4 border-b flex items-center gap-3"><FileText className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">All Uploads ({allUserDocs.length})</h2></div>
+        <div className="px-6 py-4 border-b flex items-center gap-3"><FileText className="text-teal-600" /><h2 className="text-xl font-bold text-gray-800">Document records ({allUserDocs.length})</h2></div>
         <table className="w-full"><thead className="bg-gray-50 text-gray-600 text-sm"><tr><th className="px-6 py-3 text-left">User</th><th className="px-6 py-3 text-left">Document</th><th className="px-6 py-3 text-left">Status</th><th className="px-6 py-3 text-right">Actions</th></tr></thead>
         <tbody className="divide-y">{allUserDocs.map(d=>(
           <tr key={d.id} className="hover:bg-gray-50">
@@ -96,6 +97,7 @@ export default function AdminDocuments() {
         ))}</tbody></table>
         {allUserDocs.length===0 && <p className="text-gray-400 text-center py-8">No uploads yet.</p>}
       </div>
+      <AdminStorageInventory onPreview={setViewingDoc} />
     </div>
   );
 }
