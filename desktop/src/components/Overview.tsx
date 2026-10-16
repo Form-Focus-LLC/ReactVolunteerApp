@@ -139,7 +139,7 @@ export default function Overview() {
   } = useApp();
 
   const now = useMemo(() => new Date(), []);
-  const firstName = (currentUser?.name || currentUser?.userName || '').trim().split(/\s+/)[0];
+  const username = currentUser?.userName || '';
 
   const volunteerDates = useMemo(() => volunteers.map((item: any) => toDate(item.joinDate)), [volunteers]);
   const subscriberDates = useMemo(() => mailingList.map((item: any) => toDate(item.addedAt)), [mailingList]);
@@ -178,7 +178,7 @@ export default function Overview() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h2 className="font-display text-3xl text-gray-900">{greetingFor(now)}{firstName ? `, ${firstName}` : ''}.</h2>
+          <h2 className="font-display text-3xl text-gray-900">{greetingFor(now)}{username ? `, ${username}` : ''}.</h2>
           <p className="mt-1 text-sm text-gray-500">
             {queue.length === 0
               ? 'Nothing is waiting on you. Here is how the trail community is doing.'

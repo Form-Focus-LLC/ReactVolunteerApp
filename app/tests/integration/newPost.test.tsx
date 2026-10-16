@@ -100,6 +100,24 @@ beforeEach(() => {
 });
 
 describe('New post submission (integration)', () => {
+  it('previews a numbered anonymous handle, explains admin visibility, and submits the choice', async () => {
+    render(<AppProvider><Harness moderated={false} /></AppProvider>);
+    await userEvent.click(screen.getByText('open'));
+    await userEvent.type(screen.getByPlaceholderText('Title'), 'Private question');
+    await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), 'Can someone help?');
+    expect(screen.getByLabelText('Post anonymously')).not.toBeChecked();
+    await userEvent.click(screen.getByLabelText('Post anonymously'));
+    expect(screen.getByText(/Administrators can still see your username/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Preview post'));
+    const preview = screen.getByRole('region', { name: 'Post preview' });
+    expect(preview).toHaveTextContent('Anonymous 1');
+    expect(preview).not.toHaveTextContent('@jane');
+    await userEvent.click(screen.getByText('Edit post'));
+    expect(screen.getByLabelText('Post anonymously')).toBeChecked();
+    await userEvent.click(screen.getByText('Preview post'));
+    await userEvent.click(screen.getByText('Create Post'));
+    await waitFor(() => expect(submitForumPostFn).toHaveBeenCalledWith({ title: 'Private question', content: 'Can someone help?', anonymous: true }));
+  });
   it('blocks a script payload before it reaches the callable', async () => {
     render(<AppProvider><Harness moderated={false} /></AppProvider>);
     await userEvent.click(screen.getByText('open'));
@@ -117,13 +135,15 @@ describe('New post submission (integration)', () => {
     await userEvent.type(screen.getByPlaceholderText('Title'), 'Cleanup');
     await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), 'See you Saturday');
     await userEvent.click(screen.getByText('Preview post'));
-    expect(screen.getByRole('region', { name: 'Post preview' })).toHaveTextContent('Jane @jane');
+    expect(screen.getByRole('region', { name: 'Post preview' })).toHaveTextContent('@jane');
+    expect(screen.getByRole('region', { name: 'Post preview' })).not.toHaveTextContent('Jane');
     expect(submitForumPostFn).not.toHaveBeenCalled();
     await userEvent.click(screen.getByText('Create Post'));
 
     await waitFor(() => expect(submitForumPostFn).toHaveBeenCalledWith({
       title: 'Cleanup',
       content: 'See you Saturday',
+      anonymous: false,
     }));
   });
 
@@ -142,6 +162,7 @@ describe('New post submission (integration)', () => {
     await waitFor(() => expect(submitForumPostFn).toHaveBeenCalledWith({
       title: 'Cleanup',
       content: 'See you Saturday',
+      anonymous: false,
     }));
   });
 

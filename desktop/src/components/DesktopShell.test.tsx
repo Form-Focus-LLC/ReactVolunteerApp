@@ -29,7 +29,7 @@ beforeEach(() => {
     setAdminViewThread: vi.fn(),
     setAdminViewUser: vi.fn(),
     adminBadges: { dashboard: 0, events: 0, logs: 0 },
-    currentUser: { name: 'Admin One', email: 'admin@example.test' },
+    currentUser: { name: 'Admin One', userName: 'admin-one', email: 'admin@example.test' },
     handleSignOut: vi.fn(),
     showEventModal: false,
     showImportModal: false,
@@ -40,7 +40,8 @@ beforeEach(() => {
 describe('DesktopShell navigation', () => {
   it('renders the administrator identity and opens the shared Logs panel', () => {
     const view = render(<DesktopShell />);
-    expect(screen.getByText('Admin One')).not.toBeNull();
+    expect(screen.getByText('admin-one')).not.toBeNull();
+    expect(screen.queryByText('Admin One')).toBeNull();
     expect(screen.getByText('Overview page')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Logs' }));

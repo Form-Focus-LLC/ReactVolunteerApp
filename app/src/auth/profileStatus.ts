@@ -3,8 +3,7 @@ export type ProfileStatus = 'missing' | 'incomplete' | 'active' | 'deleting';
 export function profileStatus(exists: boolean, data: Record<string, unknown>): ProfileStatus {
   if (!exists) return 'missing';
   if (data.accountStatus === 'deleting') return 'deleting';
-  return typeof data.name === 'string' && data.name.trim()
-    && typeof data.userName === 'string' && data.userName.trim() ? 'active' : 'incomplete';
+  return typeof data.userName === 'string' && data.userName.trim() ? 'active' : 'incomplete';
 }
 
 export function needsProfileSetup(user: { emailVerified?: boolean; profileStatus?: ProfileStatus } | null): boolean {

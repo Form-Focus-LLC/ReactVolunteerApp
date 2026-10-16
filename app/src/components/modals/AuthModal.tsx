@@ -51,10 +51,7 @@ export default function AuthModal() {
         ) : <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">
           {authMode === 'signup' && (
             <>
-              <input type="text" name="fullName" autoComplete="name" placeholder="Full Name" required value={authForm.name}
-                onChange={e => setAuthForm({ ...authForm, name: e.target.value })}
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-              <input type="text" name="userName" autoComplete="nickname" placeholder="User Name" required maxLength={30} value={authForm.userName || ''}
+              <input type="text" name="userName" autoComplete="nickname" aria-label="Username" placeholder="Username" required maxLength={30} value={authForm.userName || ''}
                 onChange={e => setAuthForm({ ...authForm, userName: e.target.value })}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </>

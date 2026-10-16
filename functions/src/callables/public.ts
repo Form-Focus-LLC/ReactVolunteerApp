@@ -65,7 +65,7 @@ export const submitProfileMessage = onCall(callableOptions, async (request) => {
   if (messageCheck.blocked) throw new HttpsError('invalid-argument', `Invalid message: ${messageCheck.reason}`);
 
   const user = (await db.collection('users').doc(uid).get()).data() as Record<string, unknown> | undefined;
-  const userName = enforceLimit(sanitizeText(user?.name || token.name || ''), LIMITS.name);
+  const userName = enforceLimit(sanitizeText(user?.userName || 'Member'), LIMITS.userName);
   const userEmail = sanitizeEmail(user?.email || token.email || '');
 
   await db.collection('profileMessages').add({

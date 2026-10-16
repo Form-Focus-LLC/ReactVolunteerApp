@@ -15,11 +15,11 @@ export default function AdminUsers() {
   const query = search.trim().toLowerCase();
   const filtered = useMemo(() => {
     const sorted = [...allUsers].sort((a, b) =>
-      (a.name || a.userName || a.email || '').localeCompare(b.name || b.userName || b.email || '')
+      (a.userName || a.email || '').localeCompare(b.userName || b.email || '')
     );
     if (!query) return sorted;
     return sorted.filter(u =>
-      [u.name, u.email, u.userName, u.role].some(v => (v || '').toString().toLowerCase().includes(query))
+      [u.email, u.userName, u.role].some(v => (v || '').toString().toLowerCase().includes(query))
     );
   }, [allUsers, query]);
 
@@ -35,7 +35,7 @@ export default function AdminUsers() {
           <input
             type="search"
             aria-label="Search users"
-            placeholder="Search by name, username, or email"
+            placeholder="Search by username or email"
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full sm:w-72 pl-9 pr-3 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none text-sm"
@@ -46,7 +46,6 @@ export default function AdminUsers() {
         <table className="w-full">
           <thead className="bg-gray-50 text-gray-600 text-sm">
             <tr>
-              <th className="px-6 py-3 text-left">Name</th>
               <th className="px-6 py-3 text-left">Username</th>
               <th className="px-6 py-3 text-left">Email</th>
               <th className="px-6 py-3 text-left">Status</th>
@@ -64,7 +63,6 @@ export default function AdminUsers() {
                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProfileForUser(u.id); } }}
                 className="hover:bg-teal-50/40 cursor-pointer focus:bg-teal-50 focus:outline-none"
               >
-                <td className="px-6 py-3 font-medium text-gray-800">{u.name || 'Unnamed user'}</td>
                 <td className="px-6 py-3 text-gray-600">{u.userName ? `@${u.userName}` : '—'}</td>
                 <td className="px-6 py-3 text-gray-600 break-all">{u.email || '—'}</td>
                 <td className="px-6 py-3">

@@ -4,11 +4,13 @@ import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
 import VoteButtons from '../../shared/VoteButtons';
 import ForumPostContent from '../../shared/ForumPostContent';
+import { publicAuthorLabel } from '@watershed/shared';
 
 export default function ForumPage() {
   const {
     forumPosts, selectedPost, setSelectedPost, currentUser,
     openReportDialog, hasReportedContent, replyText, setReplyText, handleReply,
+    replyAnonymous, setReplyAnonymous,
     postError, setPostError, setShowAuthModal, setShowNewPostModal,
   } = useApp();
 
@@ -46,7 +48,7 @@ export default function ForumPage() {
               <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={18} /></div>
               <div className="flex-1 bg-gray-50 rounded-xl p-4">
                 <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2"><span className="font-medium text-gray-800">{r.author}{r.authorUserName ? ` @${r.authorUserName}` : ''}</span><span className="text-xs text-gray-400">{r.date}</span></div>
+                  <div className="flex items-center gap-2"><span className="font-medium text-gray-800">{publicAuthorLabel({ anonymous: r.anonymous, anonymousLabel: r.anonymousLabel, authorName: r.author, authorUserName: r.authorUserName })}</span><span className="text-xs text-gray-400">{r.date}</span></div>
                   <div className="flex items-center gap-2">
                     <VoteButtons postId={selectedPost.id} replyId={r.id} upvotes={r.upvotes} downvotes={r.downvotes} />
                     {reportButton({ type: 'reply', postId: selectedPost.id, replyId: r.id, authorId: r.authorId, title: selectedPost.title })}
@@ -66,8 +68,13 @@ export default function ForumPage() {
                     onChange={e => { setPostError(''); setReplyText(e.target.value); }}
                     onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleReply(selectedPost.id)}
                     className="flex-1 px-4 py-2 border rounded-xl focus:border-teal-500 outline-none" />
-                  <button onClick={() => handleReply(selectedPost.id)} className="px-4 py-2 bg-teal-500 text-white rounded-xl hover:bg-teal-600"><Send size={18} /></button>
+                  <button aria-label="Send reply" onClick={() => handleReply(selectedPost.id)} className="px-4 py-2 bg-teal-500 text-white rounded-xl hover:bg-teal-600"><Send size={18} /></button>
                 </div>
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                  <input type="checkbox" checked={replyAnonymous === true} onChange={e => setReplyAnonymous(e.target.checked)} aria-describedby="reply-anonymous-help" />
+                  Reply anonymously
+                </label>
+                {replyAnonymous && <p id="reply-anonymous-help" className="text-xs text-gray-600">You keep the same anonymous handle within this thread (for example, Anonymous 2). Administrators can still see your username and account ID for moderation. Avoid identifying details in your text.</p>}
               </div>
             </div>
             : <button onClick={() => setShowAuthModal(true)} className="w-full py-3 border-2 border-dashed rounded-xl text-gray-500 hover:border-teal-300">Sign in to reply</button>}
@@ -78,14 +85,14 @@ export default function ForumPage() {
             <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><MessageSquare className="text-teal-600" />Forum</h2>
             <button onClick={() => currentUser ? setShowNewPostModal(true) : setShowAuthModal(true)} className="flex items-center gap-2 px-4 py-2 bg-teal-500 text-white rounded-lg text-sm font-medium hover:bg-teal-600"><Plus size={18} />New Post</button>
           </div>
-          {currentUser && <div className="mb-4 p-3 bg-emerald-50 text-emerald-700 rounded-lg text-sm">Signed in as <strong>{currentUser.name}</strong></div>}
+          {currentUser && <div className="mb-4 p-3 bg-emerald-50 text-emerald-700 rounded-lg text-sm">Signed in as <strong>{currentUser.userName ? `@${currentUser.userName}` : 'Member'}</strong></div>}
           {approved.length === 0
             ? <p className="text-gray-400 text-center py-12">No posts yet — be the first!</p>
             : <div className="space-y-3">{approved.map(p => (
               <div key={p.id} onClick={() => setSelectedPost(p)} className="p-4 border border-gray-100 rounded-xl hover:border-teal-200 hover:bg-teal-50/30 cursor-pointer">
                 <div className="flex justify-between items-start">
                   <div><h3 className="font-semibold text-gray-800 mb-1">{p.title}</h3>
-                    <div className="flex items-center gap-4 text-sm text-gray-500"><span className="flex items-center gap-1"><User size={14} />{p.author}{p.authorUserName ? ` @${p.authorUserName}` : ''}</span><span>{(p.replies || []).length} replies</span></div>
+                    <div className="flex items-center gap-4 text-sm text-gray-500"><span className="flex items-center gap-1"><User size={14} />{publicAuthorLabel({ anonymous: p.anonymous, anonymousLabel: p.anonymousLabel, authorName: p.author, authorUserName: p.authorUserName })}</span><span>{(p.replies || []).length} replies</span></div>
                   </div>
                   <VoteButtons postId={p.id} upvotes={p.upvotes} downvotes={p.downvotes} />
                 </div>

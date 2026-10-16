@@ -103,10 +103,9 @@ export default function UserProfileModal() {
               <User size={22} />
             </div>
             <div className="min-w-0">
-              <h2 className="text-xl font-bold text-gray-800 truncate">{u.name || 'User'}</h2>
+              <h2 className="text-xl font-bold text-gray-800 truncate">{u.userName ? `@${u.userName}` : u.uid ? 'User' : u.name || 'Volunteer'}</h2>
               <p className="text-gray-500 text-sm truncate">
                 {u.email}
-                {u.userName && <span className="ml-2">@{u.userName}</span>}
               </p>
               {u.moderated && (
                 <span className="inline-flex items-center gap-1 text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full mt-1">
@@ -123,15 +122,15 @@ export default function UserProfileModal() {
         <div className="p-6 space-y-6">
           <section>
             <h3 className="font-semibold text-gray-800 mb-3">Profile Details</h3>
-            <div className="grid md:grid-cols-4 gap-3 text-sm">
-              <div className="border rounded-lg px-3 py-2 bg-gray-50">
+            <div className="grid md:grid-cols-3 gap-3 text-sm">
+              {!u.uid && <div className="border rounded-lg px-3 py-2 bg-gray-50">
                 <p className="text-xs text-gray-500">Name</p>
                 <p className="font-medium text-gray-800 break-words">{u.name || 'Not set'}</p>
-              </div>
-              <div className="border rounded-lg px-3 py-2 bg-gray-50">
-                <p className="text-xs text-gray-500">User name</p>
+              </div>}
+              {u.uid && <div className="border rounded-lg px-3 py-2 bg-gray-50">
+                <p className="text-xs text-gray-500">Username</p>
                 <p className="font-medium text-gray-800 break-words">{u.userName ? `@${u.userName}` : 'Not set'}</p>
-              </div>
+              </div>}
               <div className="border rounded-lg px-3 py-2 bg-gray-50">
                 <p className="text-xs text-gray-500">Email</p>
                 <p className="font-medium text-gray-800 break-words">{u.email || 'Not set'}</p>

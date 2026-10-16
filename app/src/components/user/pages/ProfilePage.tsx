@@ -48,8 +48,7 @@ export default function ProfilePage() {
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
         <div className="flex items-center gap-4 mb-6">
           <div className="w-16 h-16 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={32} /></div>
-          <div><h2 className="text-2xl font-bold text-gray-800">{currentUser.name}</h2><p className="text-gray-500">{currentUser.email}</p>
-            {currentUser.userName && <p className="text-sm text-teal-600">@{currentUser.userName}</p>}
+          <div><h2 className="text-2xl font-bold text-gray-800">{currentUser.userName ? `@${currentUser.userName}` : 'My Profile'}</h2><p className="text-gray-500">{currentUser.email}</p>
             {isAdmin && <span className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full mt-1"><Shield size={10} />Admin</span>}</div>
           <button onClick={handleSignOut} className="ml-auto flex items-center gap-2 px-4 py-2 text-gray-500 hover:bg-gray-100 rounded-xl text-sm"><LogOut size={16} />Sign Out</button>
         </div>

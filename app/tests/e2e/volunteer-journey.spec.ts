@@ -148,8 +148,8 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await page.getByRole('button', { name: /sign in/i }).click();
   await page.getByRole('dialog', { name: /sign in/i }).getByRole('button', { name: /sign up/i }).click();
   const signupDialog = page.getByRole('dialog', { name: /create account/i });
-  await signupDialog.getByPlaceholder('Full Name').fill('E2E Tester');
-  await signupDialog.getByPlaceholder('User Name').fill(`e2e-tester-${suffix}`);
+  await expect(signupDialog.getByPlaceholder('Full Name')).toHaveCount(0);
+  await signupDialog.getByPlaceholder('Username').fill(`e2e-tester-${suffix}`);
   await signupDialog.getByPlaceholder('Email').fill(`e2e_${suffix}@example.test`);
   await signupDialog.getByPlaceholder('Password', { exact: true }).fill('secret123456789');
   await signupDialog.getByPlaceholder('Confirm Password').fill('secret123456789');
@@ -179,7 +179,7 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   await newPostDialog.getByPlaceholder('Title').fill(safeTitle);
   await newPostDialog.getByPlaceholder("What's on your mind?").fill('Meet at the creek at 9 AM.');
   await newPostDialog.getByRole('button', { name: /^preview post$/i }).click();
-  await expect(newPostDialog.getByRole('region', { name: 'Post preview' })).toContainText('E2E Tester');
+  await expect(newPostDialog.getByRole('region', { name: 'Post preview' })).toContainText(`@e2e-tester-${suffix}`);
   await newPostDialog.getByRole('button', { name: /^create post$/i }).click();
   await expect(page.getByText(safeTitle)).toBeVisible();
 
@@ -219,16 +219,16 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await page.getByRole('button', { name: 'I verified my email' }).click();
   await expect(page.getByRole('heading', { name: 'Complete your public profile' })).toBeVisible();
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
-  await page.getByLabel('Display name').fill('River Friend');
-  await page.getByLabel('User name', { exact: true }).fill(userName);
+  await expect(page.getByLabel('Display name')).toHaveCount(0);
+  await page.getByLabel('Username', { exact: true }).fill(userName);
   const identityPreview = page.getByRole('region', { name: 'Public profile preview' });
-  await expect(identityPreview).toContainText(`River Friend @${userName}`);
+  await expect(identityPreview).toContainText(`@${userName}`);
   await expect(identityPreview).not.toContainText(email);
   await page.screenshot({ path: testInfo.outputPath('profile-setup-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: 'Save profile and continue' }).click();
   await expect(page.getByRole('heading', { name: 'Complete your public profile' })).toHaveCount(0);
   await testEnv.withSecurityRulesDisabled(async context => {
-    expect((await context.firestore().doc(`users/${account.uid}`).get()).data()).toMatchObject({ name: 'River Friend', userName, accountStatus: 'active' });
+    expect((await context.firestore().doc(`users/${account.uid}`).get()).data()).toMatchObject({ name: userName, userName, accountStatus: 'active' });
   });
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Forum', exact: true })).toBeVisible();
@@ -238,7 +238,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await modal.getByPlaceholder('Title').fill('A first post');
   await modal.getByPlaceholder("What's on your mind?").fill('Line one\nLine two');
   await modal.getByRole('button', { name: 'Preview post' }).click();
-  await expect(modal.getByRole('region', { name: 'Post preview' })).toContainText(`River Friend @${userName}`);
+  await expect(modal.getByRole('region', { name: 'Post preview' })).toContainText(`@${userName}`);
   await testEnv.withSecurityRulesDisabled(async context => {
     expect((await context.firestore().collection('forumPosts').get()).empty).toBe(true);
   });
@@ -249,7 +249,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await modal.getByRole('button', { name: 'Create Post' }).click();
   await expect(modal).toHaveCount(0);
   await page.getByRole('heading', { name: 'A reviewed first post' }).click();
-  await expect(page.getByText(`River Friend @${userName}`)).toBeVisible();
+  await expect(page.getByText(`@${userName}`, { exact: true })).toBeVisible();
   await expect(page.getByText('Line one\nLine two')).toBeVisible();
   await page.getByPlaceholder('Write a reply...').fill('I can bring cleanup supplies.');
   await page.getByPlaceholder('Write a reply...').press('Enter');
@@ -258,6 +258,99 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await page.reload();
   await page.getByRole('heading', { name: 'A reviewed first post' }).click();
   await expect(page.getByText('I can bring cleanup supplies.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await page.getByRole('button', { name: 'My Profile', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('Display name')).toHaveCount(0);
+  const updatedUserName = `updated-${suffix}`;
+  await page.getByLabel('Username', { exact: true }).fill(updatedUserName);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name: `@${updatedUserName}`, exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: `@${updatedUserName}`, exact: true })).toBeVisible();
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().doc(`users/${account.uid}`).get()).data()).toMatchObject({ name: updatedUserName, userName: updatedUserName, accountStatus: 'active' });
+  });
+});
+
+test('anonymous forum participants keep thread handles and admins can inspect the real authors', async ({ page, browser, baseURL }, testInfo) => {
+  const suffix = Date.now();
+  const password = 'local-test-password';
+  const accounts = [];
+  for (const name of ['alpha', 'bravo', 'moderator']) {
+    const userName = `${name}-${suffix}`;
+    const email = `${userName}@example.test`;
+    const account = await getAdminAuth(adminApp).createUser({ email, password, emailVerified: true });
+    if (name === 'moderator') await getAdminAuth(adminApp).setCustomUserClaims(account.uid, { admin: true, desktop_admin_mfa: true });
+    await testEnv.withSecurityRulesDisabled(ctx => ctx.firestore().doc(`users/${account.uid}`).set({ userName, name: userName, email, moderated: false }));
+    accounts.push({ ...account, userName, email });
+  }
+  const login = async (p, member) => {
+    await p.goto('/forum');
+    await p.getByRole('button', { name: /sign in/i }).click();
+    const dialog = p.getByRole('dialog', { name: 'Sign In' });
+    await dialog.getByPlaceholder('Email').fill(member.email);
+    await dialog.getByPlaceholder('Password').fill(password);
+    await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(p.getByRole('button', { name: 'Account menu' })).toBeVisible();
+  };
+  const otherContext = await browser.newContext({ baseURL });
+  const guestContext = await browser.newContext({ baseURL });
+  const adminContext = await browser.newContext({ baseURL });
+  try {
+    await login(page, accounts[0]);
+    await page.getByRole('button', { name: 'New Post', exact: true }).click();
+    const modal = page.getByRole('dialog', { name: 'New Post' });
+    await modal.getByLabel('Title').fill('Anonymous discussion');
+    await modal.getByLabel('Post content').fill('A community question.');
+    await modal.getByLabel('Post anonymously').check();
+    await modal.getByRole('button', { name: 'Preview post' }).click();
+    await expect(modal.getByRole('region', { name: 'Post preview' })).toContainText('Anonymous 1');
+    await expect(modal.getByRole('region', { name: 'Post preview' })).not.toContainText(accounts[0].userName);
+    await modal.getByRole('button', { name: 'Create Post', exact: true }).click();
+    await expect(modal).toHaveCount(0);
+    await page.getByRole('heading', { name: 'Anonymous discussion' }).click();
+
+    const otherPage = await otherContext.newPage();
+    await login(otherPage, accounts[1]);
+    await otherPage.getByRole('heading', { name: 'Anonymous discussion' }).click();
+    const send = async (p, text) => {
+      await p.getByPlaceholder('Write a reply...').fill(text);
+      await p.getByLabel('Reply anonymously').check();
+      await p.getByRole('button', { name: 'Send reply' }).click();
+      await expect(p.getByText(text, { exact: true })).toBeVisible();
+    };
+    await send(otherPage, 'First suggestion.');
+    await otherPage.reload();
+    await otherPage.getByRole('heading', { name: 'Anonymous discussion' }).click();
+    await send(otherPage, 'Another suggestion.');
+    await expect(otherPage.getByText('Anonymous 2', { exact: true })).toHaveCount(2);
+    await send(page, 'Thanks from the original poster.');
+    await expect(page.getByText('Anonymous 1', { exact: true })).toHaveCount(2);
+
+    const guestPage = await guestContext.newPage();
+    await guestPage.goto('/forum');
+    await guestPage.getByRole('heading', { name: 'Anonymous discussion' }).click();
+    await expect(guestPage.getByText('Anonymous 1', { exact: true })).toHaveCount(2);
+    await expect(guestPage.getByText('Anonymous 2', { exact: true })).toHaveCount(2);
+    for (const member of accounts) {
+      await expect(guestPage.locator('body')).not.toContainText(member.userName);
+      await expect(guestPage.locator('body')).not.toContainText(member.uid);
+    }
+    await guestPage.screenshot({ path: testInfo.outputPath('anonymous-thread-public.png'), fullPage: true });
+
+    const adminPage = await adminContext.newPage();
+    await login(adminPage, accounts[2]);
+    await adminPage.goto('/admin/forum');
+    await expect(adminPage.getByRole('button', { name: `Author ID: ${accounts[0].uid}`, exact: true })).toBeVisible();
+    await expect(adminPage.getByText(`@${accounts[0].userName}`, { exact: true }).first()).toBeVisible();
+    await adminPage.getByRole('button', { name: `Author ID: ${accounts[0].uid}`, exact: true }).click();
+    await expect(adminPage.getByRole('heading', { name: `@${accounts[0].userName}`, exact: true })).toBeVisible();
+    await adminPage.screenshot({ path: testInfo.outputPath('anonymous-author-admin.png'), fullPage: true });
+  } finally {
+    await Promise.all([otherContext.close(), guestContext.close(), adminContext.close()]);
+  }
 });
 
 test('account auth enforces password limits and supports reset, change, and fresh sign-in', async ({ page }) => {
@@ -279,8 +372,7 @@ test('account auth enforces password limits and supports reset, change, and fres
   await expect(confirmPassword).toHaveAttribute('minlength', '15');
   await expect(confirmPassword).toHaveAttribute('maxlength', '25');
 
-  await signupDialog.getByPlaceholder('Full Name').fill('Auth Tester');
-  await signupDialog.getByPlaceholder('User Name').fill(`auth-tester-${suffix}`);
+  await signupDialog.getByPlaceholder('Username').fill(`auth-tester-${suffix}`);
   await signupDialog.getByPlaceholder('Email').fill(email);
   await password.pressSequentially('x'.repeat(26));
   await expect(password).toHaveValue('x'.repeat(25));

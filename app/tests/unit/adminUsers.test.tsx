@@ -27,30 +27,32 @@ describe('AdminUsers registered directory', () => {
   it('lists every registered user with a count', () => {
     render(<AdminUsers />);
     expect(screen.getByText('Registered Users (3)')).toBeInTheDocument();
-    expect(screen.getByText('Alice Rivera')).toBeInTheDocument();
-    expect(screen.getByText('Bob Stone')).toBeInTheDocument();
-    expect(screen.getByText('Carol Admin')).toBeInTheDocument();
+    expect(screen.getByText('@alice')).toBeInTheDocument();
+    expect(screen.getByText('@bobby')).toBeInTheDocument();
+    expect(screen.getByText('@carol')).toBeInTheDocument();
+    expect(screen.queryByText('Alice Rivera')).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Name' })).not.toBeInTheDocument();
   });
 
-  it('filters the directory by name, username, or email', async () => {
+  it('filters the directory by username or email', async () => {
     render(<AdminUsers />);
     const user = userEvent.setup();
     const input = screen.getByLabelText(/search users/i);
 
     await user.type(input, 'bobby');
-    expect(screen.getByText('Bob Stone')).toBeInTheDocument();
-    expect(screen.queryByText('Alice Rivera')).not.toBeInTheDocument();
+    expect(screen.getByText('@bobby')).toBeInTheDocument();
+    expect(screen.queryByText('@alice')).not.toBeInTheDocument();
 
     await user.clear(input);
     await user.type(input, 'carol@example');
-    expect(screen.getByText('Carol Admin')).toBeInTheDocument();
-    expect(screen.queryByText('Bob Stone')).not.toBeInTheDocument();
+    expect(screen.getByText('@carol')).toBeInTheDocument();
+    expect(screen.queryByText('@bobby')).not.toBeInTheDocument();
   });
 
   it('opens the profile of a user whose row is clicked', async () => {
     render(<AdminUsers />);
     const user = userEvent.setup();
-    await user.click(screen.getByText('Alice Rivera'));
+    await user.click(screen.getByText('@alice'));
     expect(h.ctx.openProfileForUser).toHaveBeenCalledWith('u1');
   });
 

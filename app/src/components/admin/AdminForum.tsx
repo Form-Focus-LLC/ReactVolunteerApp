@@ -15,7 +15,17 @@ import {
 import { useApp } from '@runtime/app-context';
 
 function authorLabel(author: string, userName?: string) {
-  return `${author || 'User'}${userName ? ` @${userName}` : ''}`;
+  return userName ? `@${userName}` : author || 'User';
+}
+
+function AnonymousIdentity({ item }: { item: any }) {
+  const { openProfileForUser } = useApp();
+  if (!item.anonymous) return null;
+  return <span className="block text-xs text-amber-800 break-all">
+    {item.anonymousLabel || 'Anonymous'} to public · {item.authorId && item.authorId !== 'deleted'
+      ? <button className="underline" onClick={() => openProfileForUser(item.authorId)}>Author ID: {item.authorId}</button>
+      : 'Author identity unavailable'}
+  </span>;
 }
 
 function formatReportDate(value: any) {
@@ -101,6 +111,7 @@ export default function AdminForum() {
                     ? <span className="bg-teal-100 text-teal-700 px-2 py-0.5 rounded text-xs">Post: {c.title}</span>
                     : <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">Reply on "{c.postTitle}"</span>}
                   <span className="text-gray-400">{c.date}</span>
+                  <AnonymousIdentity item={c} />
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="flex items-center gap-1 text-sm">
@@ -146,6 +157,7 @@ export default function AdminForum() {
               </div>
             </div>
             <p className="text-gray-700">{live.content}</p>
+            <AnonymousIdentity item={live} />
             <ReportSummary reports={reportsFor(live.id)} />
           </div>
 
@@ -167,6 +179,7 @@ export default function AdminForum() {
                   </div>
                 </div>
                 <p className="text-gray-700">{r.text}</p>
+                <AnonymousIdentity item={r} />
                 <ReportSummary reports={reportsFor(live.id, r.id)} />
               </div>
             ))}
@@ -194,6 +207,7 @@ export default function AdminForum() {
                   </div>
                   <h3 className="font-semibold text-gray-800">{p.title}</h3>
                   <p className="text-gray-600 text-sm">{p.content}</p>
+                  <AnonymousIdentity item={p} />
                   <ReportSummary reports={reportsFor(p.id)} />
                 </div>
                 <div className="flex gap-2 ml-4 shrink-0">
@@ -211,6 +225,7 @@ export default function AdminForum() {
                     <span className="text-gray-500 text-sm">on "{r.postTitle}"</span>
                   </div>
                   <p className="text-gray-600">"{r.text}" - <span className="font-medium">{authorLabel(r.author, r.authorUserName)}</span></p>
+                  <AnonymousIdentity item={r} />
                   <ReportSummary reports={reportsFor(r.postId, r.id)} />
                 </div>
                 <div className="flex gap-2 ml-4 shrink-0">
@@ -230,6 +245,7 @@ export default function AdminForum() {
                       <span className="text-gray-500 text-sm">on &quot;{pending.postTitle || 'Forum post'}&quot;</span>
                     </div>
                     <p className="text-gray-600">&quot;{r.text}&quot; - <span className="font-medium">{authorLabel(r.author, r.authorUserName)}</span></p>
+                    <AnonymousIdentity item={r} />
                   </div>
                   <div className="flex gap-2 ml-4 shrink-0">
                     <button onClick={() => approvePendingReply(pending.id)} aria-label="Approve pending reply" className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>
@@ -259,6 +275,7 @@ export default function AdminForum() {
                   <span className="text-gray-400 text-sm">{p.date}</span>
                 </div>
                 <h3 className="font-semibold text-gray-800">{p.title}</h3>
+                <AnonymousIdentity item={p} />
                 <p className="text-gray-500 text-sm">{(p.replies || []).length} replies - {p.upvotes || 0} up - {p.downvotes || 0} down</p>
               </div>
               <div className="flex gap-2">

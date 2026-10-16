@@ -70,6 +70,8 @@ describe('event comment rules', () => {
     expect(publicAuthorLabel({ anonymous: true, authorName: 'Jane' })).toBe(ANONYMOUS_COMMENT_LABEL);
     expect(publicAuthorLabel({ authorName: 'Jane' })).toBe('Jane');
     expect(publicAuthorLabel({ authorUserName: 'jane-d' })).toBe('@jane-d');
+    expect(publicAuthorLabel({ authorName: 'Private Name', authorUserName: 'jane-d' })).toBe('@jane-d');
+    expect(publicAuthorLabel({ anonymous: true, authorName: 'Private Name', authorUserName: 'jane-d' })).toBe(ANONYMOUS_COMMENT_LABEL);
   });
 
   it('clamps batch sizes', () => {

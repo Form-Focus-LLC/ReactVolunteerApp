@@ -14,6 +14,7 @@ export function useAdminData(isAdmin) {
   const [mailingList, setMailingList] = useState([]);
   const [profileMessages, setProfileMessages] = useState([]);
   const [forumReports, setForumReports] = useState([]);
+  const [forumAuthors, setForumAuthors] = useState([]);
   const [pendingForumReplies, setPendingForumReplies] = useState([]);
   const [overlayUploads, setOverlayUploads] = useState([]);
   const [eventCommentReports, setEventCommentReports] = useState([]);
@@ -24,6 +25,7 @@ export function useAdminData(isAdmin) {
       setVolunteers([]); setAllUserDocs([]); setMailingList([]);
       setProfileMessages([]);
       setForumReports([]);
+      setForumAuthors([]);
       setPendingForumReplies([]);
       setOverlayUploads([]);
       setEventCommentReports([]);
@@ -39,6 +41,9 @@ export function useAdminData(isAdmin) {
         .slice(0, 100));
     };
     const u = [
+      onSnapshot(collection(db, 'forumAuthors'),
+        s => setForumAuthors(s.docs.map(d => ({ id: d.id, ...d.data() }))),
+        e => { setForumAuthors([]); logError(e, 'forumAuthors-listener'); }),
       onSnapshot(collection(db, 'users'),
         s => setAllUsers(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'users-listener')),
       onSnapshot(query(collection(db, 'rsvps'), orderBy('createdAt', 'desc')),
@@ -76,7 +81,7 @@ export function useAdminData(isAdmin) {
 
   return {
     allUsers, adminRsvps, errorLogs, adminAuditLogs, volunteers, allUserDocs, mailingList,
-    profileMessages, forumReports, pendingForumReplies, overlayUploads, eventCommentReports,
+    profileMessages, forumReports, forumAuthors, pendingForumReplies, overlayUploads, eventCommentReports,
   };
 }
 

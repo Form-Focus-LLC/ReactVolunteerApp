@@ -7,7 +7,7 @@ import { db, adminAuth } from '../lib/firebaseAdmin';
 import { requireActiveUserProfile } from '../lib/userProfile';
 import { deleteAccountData } from '../lib/userData';
 import {
-  sanitizeText, sanitizeUserName, sanitizeEmail, enforceLimit, detectMalicious, LIMITS,
+  sanitizeUserName, sanitizeEmail,
 } from '../shared';
 
 function userNameReservation(userName: string) {
@@ -50,16 +50,12 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
     throw new HttpsError('failed-precondition', 'Please sign in again before completing your profile.');
   }
 
-  const { name, userName } = request.data ?? {};
-  const cleanName = enforceLimit(sanitizeText(name), LIMITS.name);
+  const { userName } = request.data ?? {};
   const cleanUserName = sanitizeUserName(userName);
   const cleanEmail = sanitizeEmail(token.email);
 
-  if (!cleanName) throw new HttpsError('invalid-argument', 'Please enter a valid name.');
   if (!cleanUserName) throw new HttpsError('invalid-argument', 'Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.');
   if (!cleanEmail) throw new HttpsError('invalid-argument', 'Please enter a valid email address.');
-  const malicious = detectMalicious(cleanName);
-  if (malicious.blocked) throw new HttpsError('invalid-argument', `Invalid input: ${malicious.reason}`);
   await assertUserNameAvailable(cleanUserName, uid);
 
   try {
@@ -78,7 +74,8 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
         throw new HttpsError('already-exists', 'This user name is already taken.');
       }
       tx.set(userRef, {
-        name: cleanName,
+        // Legacy field retained for older clients; no separate display name.
+        name: cleanUserName,
         userName: cleanUserName,
         email: cleanEmail,
         joinDate: FieldValue.serverTimestamp(),
@@ -99,7 +96,7 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
     throw new HttpsError('internal', 'Could not complete account setup. Please try again.');
   }
 
-  await adminAuth.updateUser(uid, { displayName: cleanName }).catch(() => {});
+  await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(() => {});
   return { uid };
 });
 
@@ -108,14 +105,10 @@ export const updateAccountProfile = onCall(callableOptions, async (request) => {
   await enforceRateLimit({ key: `updateProfile:${uid}`, max: 20, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
 
-  const cleanName = enforceLimit(sanitizeText(request.data?.name), LIMITS.name);
   const cleanUserName = sanitizeUserName(request.data?.userName);
-  if (!cleanName) throw new HttpsError('invalid-argument', 'Please enter a valid name.');
   if (!cleanUserName) {
     throw new HttpsError('invalid-argument', 'Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.');
   }
-  const nameCheck = detectMalicious(cleanName);
-  if (nameCheck.blocked) throw new HttpsError('invalid-argument', `Invalid name: ${nameCheck.reason}`);
   await assertUserNameAvailable(cleanUserName, uid);
 
   await db.runTransaction(async (tx) => {
@@ -133,15 +126,15 @@ export const updateAccountProfile = onCall(callableOptions, async (request) => {
     if (currentUserName && currentUserName !== cleanUserName) {
       tx.delete(userNameReservation(currentUserName));
     }
-    tx.set(userRef, { name: cleanName, userName: cleanUserName }, { merge: true });
+    tx.set(userRef, { name: cleanUserName, userName: cleanUserName }, { merge: true });
     tx.set(nextUserNameRef, {
       uid,
       userName: cleanUserName,
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   });
-  await adminAuth.updateUser(uid, { displayName: cleanName }).catch(() => {});
-  return { name: cleanName, userName: cleanUserName };
+  await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(() => {});
+  return { name: cleanUserName, userName: cleanUserName };
 });
 
 export const syncUserEmail = onCall(callableOptions, async (request) => {

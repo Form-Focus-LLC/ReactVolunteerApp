@@ -24,9 +24,9 @@ const sections = [
   {
     title: 'What other visitors can see',
     items: [
-      'Forum posts and replies, and event comments that you do not mark anonymous, can display your name or user name. An anonymous event comment hides your identity from other visitors, but administrators can still see who submitted it.',
+      'Forum posts, replies, and event comments display your username unless you choose to post anonymously. Anonymous content hides your username and account ID from other visitors, but administrators can still see who submitted it for moderation. Your text may identify you if you include personal details.',
       'Approved, published public documents and their titles, notes, and file contents can be viewed by visitors.',
-      'For a poll configured with public individual responses, a signed-in member’s display name and selected answer can be shown to other visitors. Guest responses show a generic guest label. Other polls keep individual responses available to administrators only.',
+      'For a poll configured with public individual responses, a signed-in member’s username and selected answer can be shown to other visitors. Guest responses show a generic guest label. Other polls keep individual responses available to administrators only.',
     ],
   },
   {
@@ -65,7 +65,7 @@ export default function PrivacyPage() {
     <div className="bg-white rounded-2xl p-8 shadow-sm border border-gray-100 max-w-4xl mx-auto">
       <button onClick={() => setPage('home')} className="flex items-center gap-2 text-teal-600 hover:text-teal-700 mb-4"><ArrowLeft size={18} />Back</button>
       <h1 className="text-2xl font-bold text-gray-800 mb-2">Privacy Policy</h1>
-      <p className="text-sm text-gray-500 mb-6">Last updated October 2, 2026</p>
+      <p className="text-sm text-gray-500 mb-6">Last updated October 16, 2026</p>
       <div className="text-gray-600 space-y-6 text-sm leading-relaxed">
         <p>
           WatershedCrew is a volunteer coordination site. This policy explains the general types of information

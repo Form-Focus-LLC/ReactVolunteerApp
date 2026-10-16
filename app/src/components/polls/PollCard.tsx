@@ -207,7 +207,7 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
         {!poll.privateVotes && (
           <p className="text-xs text-blue-700">
             {currentUser
-              ? 'Your display name and selected answer will be visible with the public responses.'
+              ? 'Your username and selected answer will be visible with the public responses.'
               : 'Your selected answer will be public, but guest identifiers are not displayed.'}
           </p>
         )}

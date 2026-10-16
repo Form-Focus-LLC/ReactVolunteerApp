@@ -1,13 +1,18 @@
 import type { Query } from 'firebase-admin/firestore';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { db, adminAuth, adminStorage } from './firebaseAdmin';
+import { forumAuthorKey } from '../shared';
 
 const DELETED_AUTHOR = '[Deleted User]';
 const DELETED_AUTHOR_ID = 'deleted';
 const DELETED_USER_NAME = 'deleted-user';
 
 export async function anonymizeForumPosts(uid: string): Promise<number> {
-  const snap = await db.collection('forumPosts').get();
+  const [snap, identities] = await Promise.all([
+    db.collection('forumPosts').get(),
+    db.collection('forumAuthors').where('authorId', '==', uid).get(),
+  ]);
+  const privateKeys = new Set(identities.docs.map(doc => doc.id));
   const updates: Array<{ ref: FirebaseFirestore.DocumentReference; data: Record<string, unknown> }> = [];
 
   snap.forEach((docSnap) => {
@@ -15,7 +20,7 @@ export async function anonymizeForumPosts(uid: string): Promise<number> {
     const update: Record<string, unknown> = {};
     let changed = false;
 
-    if (post.authorId === uid) {
+    if (post.authorId === uid || privateKeys.has(forumAuthorKey(docSnap.id))) {
       update.author = DELETED_AUTHOR;
       update.authorId = DELETED_AUTHOR_ID;
       update.authorUserName = DELETED_USER_NAME;
@@ -26,7 +31,7 @@ export async function anonymizeForumPosts(uid: string): Promise<number> {
     if (Array.isArray(post.replies)) {
       let replyChanged = false;
       const replies = post.replies.map((r: any) => {
-        if (r?.authorId !== uid) return r;
+        if (r?.authorId !== uid && !privateKeys.has(forumAuthorKey(docSnap.id, r.id))) return r;
         replyChanged = true;
         return { ...r, author: DELETED_AUTHOR, authorId: DELETED_AUTHOR_ID, authorUserName: DELETED_USER_NAME, text: '[Removed after account deletion]' };
       });
@@ -38,6 +43,20 @@ export async function anonymizeForumPosts(uid: string): Promise<number> {
   for (let i = 0; i < updates.length; i += 400) {
     const batch = db.batch();
     for (const { ref, data } of updates.slice(i, i + 400)) batch.update(ref, data);
+    await batch.commit();
+  }
+  // Only remove the mapping after public content is scrubbed; retries can
+  // still locate anonymous content if any of the public updates fail.
+  await deleteByQuery(db.collection('forumAuthors').where('authorId', '==', uid));
+  // Remove the uid-to-handle link too, but preserve the counter so an old
+  // anonymous handle is never assigned to a different account in this thread.
+  while (true) {
+    const threads = await db.collection('forumAnonymousThreads').where('authorIds', 'array-contains', uid).limit(400).get();
+    if (threads.empty) break;
+    const batch = db.batch();
+    threads.forEach(thread => batch.update(thread.ref,
+      new FieldPath('aliases', uid), FieldValue.delete(),
+      'authorIds', FieldValue.arrayRemove(uid)));
     await batch.commit();
   }
   return updates.length;

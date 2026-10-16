@@ -52,11 +52,16 @@ export default function NewPostModal() {
         <form onSubmit={submit} className="space-y-4">
           {reviewing ? <section aria-label="Post preview" className="rounded-xl border border-gray-200 p-4">
             <p className="mb-3 text-sm font-semibold text-teal-700">Preview — not published yet</p>
-            <ForumPostContent post={{ ...preview, author: currentUser?.name || '', authorUserName: currentUser?.userName || '', date: new Date().toLocaleDateString() }} />
+            <ForumPostContent post={{ ...preview, anonymous: newPostForm.anonymous === true, anonymousLabel: 'Anonymous 1', author: currentUser?.name || '', authorUserName: currentUser?.userName || '', date: new Date().toLocaleDateString() }} />
           </section> : <>
             <input type="text" aria-label="Title" placeholder="Title" required maxLength={LIMITS.postTitle} value={newPostForm.title} onChange={e => setNewPostForm({ ...newPostForm, title: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             <textarea aria-label="Post content" placeholder="What's on your mind?" required maxLength={LIMITS.postContent} value={newPostForm.content} onChange={e => setNewPostForm({ ...newPostForm, content: e.target.value })} rows={5} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={newPostForm.anonymous === true} onChange={e => setNewPostForm({ ...newPostForm, anonymous: e.target.checked })} aria-describedby="post-anonymous-help" />
+              Post anonymously
+            </label>
           </>}
+          {newPostForm.anonymous && <p id="post-anonymous-help" className="text-xs text-gray-600">Shown as Anonymous 1. Your anonymous replies keep the same handle in this thread. Administrators can still see your username and account ID for moderation. Avoid identifying details in your text.</p>}
           {postError && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{postError}</p>}
           <div className="flex gap-3">
             {reviewing

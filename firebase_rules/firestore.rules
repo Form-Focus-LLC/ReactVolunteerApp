@@ -12,6 +12,11 @@ service cloud.firestore {
     // events/{id}: public event fields and trusted Storage paths only.
     // documents/{id}: owner/admin only; public data is a callable projection.
     // forumPosts/{id}: public only when status == "approved".
+    // forumAuthors/{encodedPostId}:{encodedReplyId}: anonymous-author identity
+    //   (postId, replyId, authorId, author, authorUserName, createdAt), MFA-admin
+    //   read only. Server-created atomically with redacted public content.
+    // forumAnonymousThreads/{postId}: private uid-to-number map, authorIds,
+    //   nextAlias counter; server-only writes, at most 1000 aliases per thread.
     // overlays/{id}: public only when published == true.
     // eventComments/eventCommentReports: admin direct read; callable-only
     //   projections for members preserve anonymous-author confidentiality.
@@ -110,6 +115,16 @@ service cloud.firestore {
     }
 
     match /forumReports/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /forumAuthors/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /forumAnonymousThreads/{id} {
       allow read: if isAdmin();
       allow write: if false;
     }

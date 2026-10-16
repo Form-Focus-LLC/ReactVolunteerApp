@@ -43,7 +43,7 @@ export function useAuth() {
           }
           setCurrentUser({
             id: user.uid,
-            name: data.name || user.displayName || '',
+            name: data.userName || '',
             userName: data.userName || '',
             email: user.email || data.email || '',
             emailVerified: user.emailVerified === true,

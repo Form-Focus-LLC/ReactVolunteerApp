@@ -11,7 +11,6 @@ import DeleteAccountModal from '../modals/DeleteAccountModal';
 export default function AccountSettings() {
   const { currentUser, setCurrentUser, runBackendTask } = useApp();
   const [editingProfile, setEditingProfile] = useState(false);
-  const [nameValue, setNameValue] = useState('');
   const [userNameValue, setUserNameValue] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState('');
@@ -25,7 +24,6 @@ export default function AccountSettings() {
   if (!currentUser) return null;
 
   const handleStartEditProfile = () => {
-    setNameValue(currentUser.name || '');
     setUserNameValue(currentUser.userName || '');
     setEditingProfile(true);
     setProfileError('');
@@ -36,7 +34,7 @@ export default function AccountSettings() {
     setProfileError('');
     setProfileSaving(true);
     try {
-      const clean = await runBackendTask('Saving profile...', () => updateAccountProfile({ name: nameValue, userName: userNameValue }));
+      const clean = await runBackendTask('Saving profile...', () => updateAccountProfile({ userName: userNameValue }));
       setCurrentUser({ ...currentUser, ...clean });
       setEditingProfile(false);
       setProfileSaved(true);
@@ -76,21 +74,13 @@ export default function AccountSettings() {
               <div className="flex items-start gap-3 min-w-0">
                 <User size={18} className="text-gray-400 mt-0.5" />
                 <div className="min-w-0">
-                  <p className="text-xs text-gray-500">Profile</p>
+                  <p className="text-xs text-gray-500">Username</p>
                   {editingProfile ? (
                     <div className="flex flex-wrap items-center gap-2 mt-1">
                       <input
                         type="text"
-                        aria-label="Display name"
-                        value={nameValue}
-                        onChange={e => setNameValue(e.target.value)}
-                        maxLength={80}
-                        placeholder="Display name"
-                        className="px-3 py-1.5 rounded-lg border border-gray-200 focus:border-teal-500 outline-none text-sm w-48"
-                      />
-                      <input
-                        type="text"
-                        aria-label="User name"
+                        aria-label="Username"
+                        autoComplete="nickname"
                         value={userNameValue}
                         onChange={e => setUserNameValue(e.target.value)}
                         maxLength={30}
@@ -99,7 +89,7 @@ export default function AccountSettings() {
                       />
                       <button
                         onClick={handleSaveProfile}
-                        disabled={profileSaving || !nameValue.trim() || !userNameValue.trim()}
+                        disabled={profileSaving || !userNameValue.trim()}
                         className="px-3 py-1.5 bg-teal-500 text-white rounded-lg text-xs font-semibold hover:bg-teal-600 disabled:opacity-50"
                       >
                         {profileSaving ? <Loader2 size={14} className="animate-spin" /> : 'Save'}
@@ -108,8 +98,7 @@ export default function AccountSettings() {
                     </div>
                   ) : (
                     <p className="text-sm font-medium text-gray-800 truncate">
-                      {currentUser.name || 'Not set'}
-                      {currentUser.userName && <span className="ml-2 text-gray-500">@{currentUser.userName}</span>}
+                      {currentUser.userName ? `@${currentUser.userName}` : 'Not set'}
                       {profileSaved && <span className="ml-2 text-emerald-500 text-xs"><Check size={12} className="inline" /> Saved</span>}
                     </p>
                   )}

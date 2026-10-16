@@ -22,11 +22,26 @@ ignored `.local-preview-dist`, separate from `dist` used for hosted deployment.
 ## Account profiles and forum previews
 
 Signup creates the app profile automatically. After email verification, accounts
-missing a profile (or missing a public name/user name) are directed to complete
+missing a profile (or missing a username) are directed to complete
 setup before entering the app. Failed profile reads do not trigger creation, and
 accounts being deleted cannot use setup. Profile setup previews the public
-identity without exposing the email address. Forum posts require a separate
+username without exposing the email address. No separate display name is
+collected. New profile writes mirror the username into legacy `name` and Auth
+`displayName` fields for compatibility; existing records are not bulk-migrated.
+Forum posts require a separate
 preview step before publication, using the same renderer as published posts.
+
+Forum posts and replies offer an opt-in anonymous checkbox (verified accounts
+only). Public records omit the anonymous author's UID and username; a separate
+`forumAuthors` record retains them for MFA-authorized web/desktop administrators.
+Each thread assigns stable numbered handles (Anonymous 1, Anonymous 2, etc.)
+using a private `forumAnonymousThreads` map. Handles are not linked across
+threads and are never recycled after deletion; at most 1000 per thread.
+Content and identity are written atomically. Reports resolve the real author on
+the server; approval never copies private identity into public replies. Admin
+deletion and account anonymization also clean up private identity records.
+Deploy the Firestore rules and Functions before publishing the new frontend.
+Older content stays unchanged; anonymity applies to new submissions only.
 
 In Admin → Logs, profile failures appear under `account-profile`, and forum
 posting/reply failures under `forum-post`, alongside the `error` tag. Older

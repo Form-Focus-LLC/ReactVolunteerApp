@@ -46,13 +46,19 @@ export function validateCommentBody(raw: unknown): CommentValidation {
 // a separate, admin-only field.
 export function publicAuthorLabel(input: {
   anonymous?: unknown;
+  anonymousLabel?: unknown;
   authorName?: unknown;
   authorUserName?: unknown;
 }): string {
-  if (input.anonymous === true) return ANONYMOUS_COMMENT_LABEL;
+  if (input.anonymous === true) {
+    return typeof input.anonymousLabel === 'string' && /^Anonymous [1-9][0-9]{0,3}$/.test(input.anonymousLabel)
+      ? input.anonymousLabel : ANONYMOUS_COMMENT_LABEL;
+  }
   const name = enforceLimit(sanitizeText(input.authorName), LIMITS.name);
   const userName = enforceLimit(sanitizeText(input.authorUserName), LIMITS.userName);
-  return name || (userName ? `@${userName}` : 'Member');
+  // Prefer the single public identity; retain a fallback for legacy records
+  // that predate usernames and for account-deletion labels.
+  return userName ? `@${userName}` : name || 'Member';
 }
 
 export function clampCommentPageSize(value: unknown): number {

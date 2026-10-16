@@ -30,22 +30,23 @@ beforeEach(() => {
 describe('verified profile completion', () => {
   it('previews the public identity without email and creates only the missing profile', async () => {
     render(<ProfileSetup />);
-    await userEvent.type(screen.getByLabelText('Display name'), 'River Friend');
-    await userEvent.type(screen.getByLabelText('User name'), 'River Friend');
+    expect(screen.queryByLabelText('Display name')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    await userEvent.type(screen.getByLabelText('Username'), 'River Friend');
     const preview = within(screen.getByRole('region', { name: 'Public profile preview' }));
-    expect(preview.getByText('River Friend @river-friend')).toBeInTheDocument();
+    expect(preview.getByText('@river-friend')).toBeInTheDocument();
     expect(preview.queryByText('private@example.test')).not.toBeInTheDocument();
     expect(h.initialize).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Save profile and continue' }));
-    await waitFor(() => expect(h.initialize).toHaveBeenCalledWith({ name: 'River Friend', userName: 'river-friend' }));
+    await waitFor(() => expect(h.initialize).toHaveBeenCalledWith({ name: 'river-friend', userName: 'river-friend' }));
     expect(h.update).not.toHaveBeenCalled();
     expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('updates an existing incomplete profile without replacing its metadata', async () => {
     h.read.mockResolvedValue({ exists: () => true, data: () => ({ moderated: true }) });
-    await completeAccountProfile({ name: 'Member', userName: 'member' });
-    expect(h.update).toHaveBeenCalledWith({ name: 'Member', userName: 'member' });
+    await completeAccountProfile({ userName: 'member' });
+    expect(h.update).toHaveBeenCalledWith({ name: 'member', userName: 'member' });
     expect(h.initialize).not.toHaveBeenCalled();
   });
 
@@ -53,7 +54,7 @@ describe('verified profile completion', () => {
     if (mode === 'unverified') h.currentUser.emailVerified = false;
     if (mode === 'deleting') h.read.mockResolvedValue({ exists: () => true, data: () => ({ accountStatus: 'deleting' }) });
     if (mode === 'read-error') h.read.mockRejectedValue(new Error('offline'));
-    await expect(completeAccountProfile({ name: 'Member', userName: 'member' })).rejects.toThrow();
+    await expect(completeAccountProfile({ userName: 'member' })).rejects.toThrow();
     expect(h.initialize).not.toHaveBeenCalled();
     expect(h.update).not.toHaveBeenCalled();
   });
@@ -61,11 +62,16 @@ describe('verified profile completion', () => {
   it('keeps the form and input when the username is taken', async () => {
     h.initialize.mockRejectedValueOnce(new Error('This user name is already taken.'));
     render(<ProfileSetup />);
-    await userEvent.type(screen.getByLabelText('Display name'), 'Member');
-    await userEvent.type(screen.getByLabelText('User name'), 'taken');
+    await userEvent.type(screen.getByLabelText('Username'), 'taken');
     await userEvent.click(screen.getByRole('button', { name: 'Save profile and continue' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('already taken');
-    expect(screen.getByLabelText('User name')).toHaveValue('taken');
+    expect(screen.getByLabelText('Username')).toHaveValue('taken');
     expect(h.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each(['', 'ab', '!!!'])('rejects invalid username %j before calling the backend', async userName => {
+    await expect(completeAccountProfile({ userName })).rejects.toThrow(/user name/i);
+    expect(h.initialize).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
   });
 });

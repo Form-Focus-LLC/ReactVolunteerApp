@@ -457,9 +457,8 @@ export const listPublicPollVotes = onCall(pollCallableOptions, async (request) =
     : [];
   const labels = new Map(memberDocs.map(member => {
     const data = member.data() ?? {};
-    const name = enforceLimit(sanitizeText(data.name), LIMITS.name);
     const userName = enforceLimit(sanitizeText(data.userName), LIMITS.userName);
-    return [member.id, name || (userName ? `@${userName}` : 'Member')];
+    return [member.id, userName ? `@${userName}` : 'Member'];
   }));
 
   return {

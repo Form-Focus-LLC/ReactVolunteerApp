@@ -6,6 +6,7 @@ import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { forumAuthorKey } from '@watershed/shared';
 import { fileURLToPath } from 'node:url';
 import {
   deleteApp,
@@ -426,7 +427,6 @@ test('account callables create, update, sync, and remove owned user data', async
   const clientAuth = createClientAuth();
   const credential = await createUserWithEmailAndPassword(clientAuth, email, password);
   const created = await callFunction<{ uid: string }>(request, 'initializeAccountProfile', {
-    name: 'Callable Account',
     userName: 'Callable Account',
   }, await credential.user.getIdToken());
   await setEmailVerified(created.uid);
@@ -434,6 +434,9 @@ test('account callables create, update, sync, and remove owned user data', async
   await tokenFor(email, password);
   await expectDocExists(`users/${created.uid}`, true);
   await expectDocExists('userNames/callable-account', true);
+  expect(await getDocData(`users/${created.uid}`)).toMatchObject({ name: 'callable-account', userName: 'callable-account' });
+  await credential.user.reload();
+  expect(credential.user.displayName).toBe('callable-account');
 
   const token = await tokenFor(email, password);
   const duplicateAuth = createClientAuth();
@@ -453,12 +456,16 @@ test('account callables create, update, sync, and remove owned user data', async
   }, token, /user name is already taken/i);
 
   await callFunction(request, 'updateAccountProfile', {
-    name: 'Updated Account',
     userName: 'updated-account',
   }, token);
   await callFunction(request, 'syncUserEmail', { email }, token);
   await expectDocExists('userNames/callable-account', false);
   await expectDocExists('userNames/updated-account', true);
+  expect(await getDocData(`users/${created.uid}`)).toMatchObject({ name: 'updated-account', userName: 'updated-account' });
+  // Cached clients may still send a separate name. It cannot change the single
+  // public identity or bypass the username reservation.
+  await callFunction(request, 'updateAccountProfile', { name: 'Ignored Legacy Name', userName: 'updated-account' }, token);
+  expect(await getDocData(`users/${created.uid}`)).toMatchObject({ name: 'updated-account', userName: 'updated-account' });
 
   await setDoc('forumPosts/owned-post', {
     author: 'Updated Account',
@@ -596,7 +603,7 @@ test('profile message callable requires auth and stores contact submissions', as
   expect(messages).toHaveLength(1);
   expect(messages[0]).toMatchObject({
     userId: user.uid,
-    userName: 'Message User',
+    userName: 'message-user',
     userEmail: user.email,
     topic: 'technical',
     topicLabel: 'Technical issue',
@@ -641,6 +648,7 @@ test('RSVP and forum callables enforce auth and mutate event/forum state', async
     content: 'Meet near the bridge.',
   }, user.token);
   expect(post.status).toBe('approved');
+  expect(await getDocData(`forumPosts/${post.id}`)).toMatchObject({ author: 'forum-user', authorUserName: 'forum-user' });
 
   const replyResult = await callFunction<{ reply: { id: string } }>(request, 'submitReply', {
     postId: post.id,
@@ -769,11 +777,97 @@ test('content callables fail closed when an authenticated account profile is mis
   expect(await collectionData('forumPendingReplies')).toEqual([]);
 });
 
+test('anonymous forum handles are stable per thread, distinct, private, and server assigned', async ({ request }) => {
+  const a = await createSignedInUser({ userName: 'private-alpha' });
+  const b = await createSignedInUser({ userName: 'private-bravo' });
+  const c = await createSignedInUser({ userName: 'private-charlie' });
+  const post = await callFunction<any>(request, 'submitForumPost', {
+    title: 'Anonymous thread', content: 'A question', anonymous: true,
+    authorId: b.uid, authorUserName: 'forged', anonymousLabel: 'Anonymous 99',
+  }, a.token);
+  expect(await getDocData(`forumPosts/${post.id}`)).toMatchObject({ anonymousLabel: 'Anonymous 1' });
+  expect(await getDocData(`forumAuthors/${forumAuthorKey(post.id)}`)).toMatchObject({ authorId: a.uid, authorUserName: 'private-alpha' });
+  const reply = (user: TestUser, text: string, postId = post.id) => callFunction<any>(request, 'submitReply', {
+    postId, text, anonymous: true, authorId: 'forged', anonymousLabel: 'Anonymous 99',
+  }, user.token);
+  expect((await reply(a, 'Following up')).reply.anonymousLabel).toBe('Anonymous 1');
+  const [b1, b2, c1] = await Promise.all([reply(b, 'First thought'), reply(b, 'Second thought'), reply(c, 'Another view')]);
+  expect(b1.reply.anonymousLabel).toBe(b2.reply.anonymousLabel);
+  expect(new Set(['Anonymous 1', b1.reply.anonymousLabel, c1.reply.anonymousLabel]).size).toBe(3);
+  await callFunction(request, 'updateAccountProfile', { userName: 'renamed-bravo' }, b.token);
+  expect((await reply(b, 'Still me')).reply.anonymousLabel).toBe(b1.reply.anonymousLabel);
+
+  const second = await callFunction<any>(request, 'submitForumPost', { title: 'Another thread', content: 'New topic', anonymous: true }, b.token);
+  expect((await reply(b, 'Same new thread', second.id)).reply.anonymousLabel).toBe('Anonymous 1');
+  expect((await reply(a, 'Joining here', second.id)).reply.anonymousLabel).toBe('Anonymous 2');
+
+  const guest = testEnv.unauthenticatedContext().firestore();
+  const publicData = (await guest.doc(`forumPosts/${post.id}`).get()).data();
+  for (const content of [publicData, ...publicData.replies]) {
+    expect(content).not.toHaveProperty('authorId');
+    expect(content).not.toHaveProperty('authorUserName');
+  }
+  for (const privateValue of [a.uid, b.uid, c.uid, a.email, 'private-alpha', 'private-bravo', 'renamed-bravo']) {
+    expect(JSON.stringify(publicData)).not.toContain(privateValue);
+  }
+  await expect(guest.doc(`forumAnonymousThreads/${post.id}`).get()).rejects.toThrow();
+  await expect(testEnv.authenticatedContext(a.uid).firestore().collection('forumAuthors').get()).rejects.toThrow();
+  const report = { postId: post.id, reason: 'other', details: 'Please review this content.' };
+  await expectCallableError(request, 'flagContent', report, a.token, /own post/i);
+  await expectCallableError(request, 'flagContent', { ...report, replyId: b1.reply.id }, b.token, /own reply/i);
+  await callFunction(request, 'flagContent', report, c.token);
+  await callFunction(request, 'flagContent', { ...report, replyId: b1.reply.id }, a.token);
+  expect((await collectionData('forumReports')).map(r => r.targetAuthorId).sort()).toEqual([a.uid, b.uid].sort());
+  await callFunction(request, 'castVote', { postId: post.id, replyId: b1.reply.id, type: 'up' }, a.token);
+  expect((await guest.doc(`forumPosts/${post.id}`).get()).data().replies.find((r: any) => r.id === b1.reply.id)).not.toHaveProperty('authorId');
+  await expectCallableError(request, 'submitForumPost', { title: 'Invalid', content: 'Choice', anonymous: 'yes' }, a.token, /true or false/i);
+  await expectCallableError(request, 'submitReply', { postId: post.id, text: 'Choice', anonymous: 1 }, a.token, /true or false/i);
+});
+
+test('anonymous moderation, deletion and account cleanup retain privacy and never recycle handles', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const user = await createSignedInUser({ userName: 'held-anon' });
+  const other = await createSignedInUser({ userName: 'next-anon' });
+  await callFunction(request, 'toggleUserModeration', { uid: user.uid, moderated: true }, admin.token);
+  const post = await callFunction<any>(request, 'submitForumPost', { title: 'Held thread', content: 'Review this', anonymous: true }, user.token);
+  expect(post.status).toBe('pending');
+  await callFunction(request, 'approveForumPost', { id: post.id }, admin.token);
+  const held = await callFunction<any>(request, 'submitReply', { postId: post.id, text: 'Held answer', anonymous: true }, user.token);
+  expect(held.reply).toMatchObject({ anonymousLabel: 'Anonymous 1', status: 'pending' });
+  expect(held.reply).not.toHaveProperty('authorId');
+  const adminDb = testEnv.authenticatedContext(admin.uid, { admin: true, email_verified: true, desktop_admin_mfa: true }).firestore();
+  expect((await adminDb.doc(`forumAuthors/${forumAuthorKey(post.id, held.reply.id)}`).get()).data().authorId).toBe(user.uid);
+  await callFunction(request, 'approvePendingForumReply', { replyId: held.reply.id }, admin.token);
+  const publicPost = (await testEnv.unauthenticatedContext().firestore().doc(`forumPosts/${post.id}`).get()).data();
+  expect(publicPost.replies[0]).toMatchObject({ anonymousLabel: 'Anonymous 1' });
+  expect(publicPost.replies[0]).not.toHaveProperty('authorId');
+  await callFunction(request, 'deleteForumReply', { postId: post.id, replyId: held.reply.id }, admin.token);
+  await expectDocExists(`forumAuthors/${forumAuthorKey(post.id, held.reply.id)}`, false);
+  const rejected = await callFunction<any>(request, 'submitReply', { postId: post.id, text: 'Rejected answer', anonymous: true }, user.token);
+  expect(rejected.reply.anonymousLabel).toBe('Anonymous 1');
+  await callFunction(request, 'deletePendingForumReply', { replyId: rejected.reply.id }, admin.token);
+  await expectDocExists(`forumAuthors/${forumAuthorKey(post.id, rejected.reply.id)}`, false);
+  await callFunction(request, 'submitReply', { postId: post.id, text: 'Pending at deletion', anonymous: true }, user.token);
+  await callFunction(request, 'deleteOwnAccountData', {}, user.token);
+  expect((await getDocData(`forumPosts/${post.id}`))?.content).toBe('[Removed after account deletion]');
+  expect(await collectionData('forumAuthors')).toEqual([]);
+  const mapping = await getDocData(`forumAnonymousThreads/${post.id}`);
+  expect(mapping?.aliases).toEqual({});
+  expect(mapping?.authorIds).toEqual([]);
+  expect(mapping?.nextAlias).toBe(2);
+  const next = await callFunction<any>(request, 'submitReply', { postId: post.id, text: 'New participant', anonymous: true }, other.token);
+  expect(next.reply.anonymousLabel).toBe('Anonymous 2');
+  await callFunction(request, 'deleteForumPost', { id: post.id }, admin.token);
+  expect(await collectionData('forumAuthors')).toEqual([]);
+  expect(await collectionData('forumAnonymousThreads')).toEqual([]);
+  expect(await collectionData('forumPendingReplies')).toEqual([]);
+});
+
 test('explicit profile recovery preserves deletion and username safeguards', async ({ request }) => {
   const user = await createSignedInUser({ name: 'Recover Member', userName: 'recover-member' });
   await withAdminDb(async firestore => firestore.doc(`users/${user.uid}`).delete());
   await callFunction(request, 'initializeAccountProfile', { name: 'Recover Member', userName: 'recover-member' }, user.token);
-  expect(await getDocData(`users/${user.uid}`)).toMatchObject({ name: 'Recover Member', accountStatus: 'active', moderated: false });
+  expect(await getDocData(`users/${user.uid}`)).toMatchObject({ name: 'recover-member', userName: 'recover-member', accountStatus: 'active', moderated: false });
   await setDoc(`users/${user.uid}`, { name: 'Recover Member', userName: 'recover-member', accountStatus: 'deleting', moderated: true });
   await expectCallableError(request, 'initializeAccountProfile', { name: 'Recover Member', userName: 'recover-member' }, user.token, /being deleted/i);
   await expectCallableError(request, 'updateAccountProfile', { name: 'Renamed', userName: 'renamed' }, user.token, /profile is unavailable/i);
@@ -1343,7 +1437,7 @@ test('event comment callables preserve anonymity, ownership, reporting, and mode
   expect(adminPage.comments[0]).toMatchObject({
     id: commentId,
     authorId: author.uid,
-    authorName: 'Anonymous Author',
+    authorName: 'anonymous-author',
     flagged: true,
   });
 
@@ -1442,7 +1536,7 @@ test('poll, event-image ticket, and mailing export callables enforce server-owne
     pollId: created.id,
   }, voter.token);
   expect(publicVotes.votes).toHaveLength(1);
-  expect(publicVotes.votes[0]).toMatchObject({ voterLabel: 'Neighborhood Voter', optionId: 'saturday' });
+  expect(publicVotes.votes[0]).toMatchObject({ voterLabel: '@neighborhood-voter', optionId: 'saturday' });
   expect(publicVotes.votes[0]).not.toHaveProperty('userId');
   expect(publicVotes.votes[0]).not.toHaveProperty('voterKey');
   expect(String(publicVotes.votes[0].id)).not.toContain(voter.uid);
@@ -1495,7 +1589,7 @@ test('admins can reply to member contact messages and the reply is stored on the
   expect(await getDocData(`profileMessages/${messageId}`)).toMatchObject({
     adminReply: 'Thanks for reaching out!',
     adminReplyBy: admin.uid,
-    adminReplyByName: 'Reply Admin',
+    adminReplyByName: 'reply-admin',
     status: 'replied',
   });
 });

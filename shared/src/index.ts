@@ -5,6 +5,7 @@ export * from './htmlEscape';
 export * from './mapSafe';
 export * from './eventMedia';
 export * from './eventComments';
+export * from './forumPrivacy';
 export * from './polls';
 export * from './csvSafe';
 export * from './adminLogs';

@@ -215,7 +215,7 @@ export default function EventComments({ eventId, alwaysOpen = false, commentCoun
           <p id={`${panelId}-help`} className="text-xs text-gray-500">
             {anonymous
               ? 'Your name is hidden from other members. Site administrators can still see who posted.'
-              : `Posting as ${currentUser.name || currentUser.userName || 'member'}.`}
+              : `Posting as ${currentUser.userName ? `@${currentUser.userName}` : 'member'}.`}
             {' '}{draft.length}/{LIMITS.eventComment} characters.
           </p>
           {formError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{formError}</p>}
@@ -259,8 +259,7 @@ export default function EventComments({ eventId, alwaysOpen = false, commentCoun
               )}
               {isAdmin && comment.anonymous && comment.authorName && (
                 <span className="flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
-                  <UserCheck size={12} aria-hidden="true" /> {comment.authorName}
-                  {comment.authorUserName ? ` @${comment.authorUserName}` : ''}
+                  <UserCheck size={12} aria-hidden="true" /> {comment.authorUserName ? `@${comment.authorUserName}` : comment.authorName}
                 </span>
               )}
               <span className="text-xs text-gray-400">

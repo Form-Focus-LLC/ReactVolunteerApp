@@ -1,4 +1,5 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { forumAuthorKey } from '../shared';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions, identityCallableOptions, mediaCallableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
@@ -167,6 +168,8 @@ export const deleteForumPost = onCall(callableOptions, async (request) => {
   const id = requireId(request.data?.id, 'post id');
   await db.collection('forumPosts').doc(id).delete();
   const removedPendingReplies = await deleteByQuery(db.collection('forumPendingReplies').where('postId', '==', id));
+  await deleteByQuery(db.collection('forumAuthors').where('postId', '==', id));
+  await db.collection('forumAnonymousThreads').doc(id).delete();
   await recordAdminAction(request, {
     action: 'forum-post.delete', summary: 'Deleted forum post', resourceType: 'forum-post', resourceId: id,
     details: { removedPendingReplies },
@@ -187,6 +190,7 @@ export const approvePendingForumReply = onCall(callableOptions, async (request) 
     const postSnap = await tx.get(postRef);
     if (!postSnap.exists) {
       tx.delete(pendingRef);
+      tx.delete(db.collection('forumAuthors').doc(forumAuthorKey(postId, replyId)));
       return { postId, discarded: true };
     }
     const replies = Array.isArray(postSnap.data()?.replies) ? postSnap.data()?.replies : [];
@@ -212,7 +216,14 @@ export const approvePendingForumReply = onCall(callableOptions, async (request) 
 export const deletePendingForumReply = onCall(callableOptions, async (request) => {
   requireAdmin(request);
   const replyId = requireId(request.data?.replyId, 'reply id');
-  await db.collection('forumPendingReplies').doc(replyId).delete();
+  const pendingRef = db.collection('forumPendingReplies').doc(replyId);
+  await db.runTransaction(async tx => {
+    const pending = await tx.get(pendingRef);
+    if (pending.exists) {
+      tx.delete(db.collection('forumAuthors').doc(forumAuthorKey(pending.data()!.postId, replyId)));
+      tx.delete(pendingRef);
+    }
+  });
   await recordAdminAction(request, {
     action: 'forum-reply.reject', summary: 'Rejected pending forum reply', resourceType: 'forum-reply', resourceId: replyId,
   });
@@ -229,6 +240,7 @@ export const deleteForumReply = onCall(callableOptions, async (request) => {
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
     const replies = Array.isArray(snap.data()?.replies) ? snap.data()?.replies : [];
     tx.update(ref, { replies: replies.filter((reply: any) => reply?.id !== replyId) });
+    tx.delete(db.collection('forumAuthors').doc(forumAuthorKey(postId, replyId)));
   });
   await recordAdminAction(request, {
     action: 'forum-reply.delete', summary: 'Deleted forum reply', resourceType: 'forum-reply', resourceId: replyId,
@@ -459,7 +471,7 @@ export const replyToProfileMessage = onCall(callableOptions, async (request) => 
   if (!snap.exists) throw new HttpsError('not-found', 'Message not found.');
 
   const adminProfile = (await db.collection('users').doc(uid).get()).data() ?? {};
-  const adminName = enforceLimit(sanitizeText(adminProfile.name || 'Team'), LIMITS.name) || 'Team';
+  const adminName = enforceLimit(sanitizeText(adminProfile.userName || 'Team'), LIMITS.userName) || 'Team';
 
   await ref.update({
     adminReply: reply,

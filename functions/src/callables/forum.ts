@@ -6,8 +6,9 @@ import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import { randomId } from '../lib/ids';
 import { requireActiveUserProfile } from '../lib/userProfile';
+import { anonymousForumHandle } from '../lib/forumPrivacy';
 import {
-  sanitizePostForm, sanitizeMultiline, enforceLimit, detectMalicious, LIMITS,
+  sanitizePostForm, sanitizeMultiline, enforceLimit, detectMalicious, LIMITS, forumAuthorKey, publicForumIdentity,
 } from '../shared';
 
 const REPORT_REASONS: Record<string, string> = {
@@ -31,11 +32,19 @@ function reportExcerpt(value: unknown): string {
   return enforceLimit(sanitizeMultiline(value), 240);
 }
 
+function anonymousChoice(value: unknown): boolean {
+  if (value !== undefined && typeof value !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'Anonymous must be true or false.');
+  }
+  return value === true;
+}
+
 export const submitForumPost = onCall(callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `forumPost:${uid}`, max: 10, windowSeconds: 3600 });
 
   const { title, content } = request.data ?? {};
+  const anonymous = anonymousChoice(request.data?.anonymous);
   for (const raw of [title, content]) {
     const r = detectMalicious(raw);
     if (r.blocked) throw new HttpsError('invalid-argument', `Post blocked: ${r.reason}`);
@@ -51,19 +60,25 @@ export const submitForumPost = onCall(callableOptions, async (request) => {
   const userData = await requireActiveUserProfile(uid);
   const moderated = userData.moderated === true;
 
-  const ref = await db.collection('forumPosts').add({
-    author: userData.name || '',
-    authorUserName: userData.userName || '',
-    authorId: uid,
-    title: clean.title,
-    content: clean.content,
-    date: new Date().toLocaleDateString(),
-    createdAt: FieldValue.serverTimestamp(),
-    flagged: false,
-    status: moderated ? 'pending' : 'approved',
-    upvotes: 0,
-    downvotes: 0,
-    replies: [],
+  const ref = db.collection('forumPosts').doc();
+  await db.runTransaction(async tx => {
+    const label = anonymous ? await anonymousForumHandle(tx, ref.id, uid) : undefined;
+    tx.set(ref, {
+      ...publicForumIdentity(anonymous, uid, userData.userName || '', label),
+      title: clean.title,
+      content: clean.content,
+      date: new Date().toLocaleDateString(),
+      createdAt: FieldValue.serverTimestamp(),
+      flagged: false,
+      status: moderated ? 'pending' : 'approved',
+      upvotes: 0,
+      downvotes: 0,
+      replies: [],
+    });
+    if (anonymous) tx.set(db.collection('forumAuthors').doc(forumAuthorKey(ref.id)), {
+      postId: ref.id, replyId: '', authorId: uid, author: userData.userName || 'Member',
+      authorUserName: userData.userName || '', createdAt: FieldValue.serverTimestamp(),
+    });
   });
   return { id: ref.id, status: moderated ? 'pending' : 'approved' };
 });
@@ -75,6 +90,8 @@ export const submitReply = onCall(callableOptions, async (request) => {
   const postId = request.data?.postId;
   if (typeof postId !== 'string' || !postId) throw new HttpsError('invalid-argument', 'Missing post.');
 
+  const anonymous = anonymousChoice(request.data?.anonymous);
+
   const cleanText = enforceLimit(sanitizeMultiline(request.data?.text), LIMITS.replyText);
   if (!cleanText) throw new HttpsError('invalid-argument', 'Reply cannot be empty.');
   const m = detectMalicious(cleanText);
@@ -84,9 +101,7 @@ export const submitReply = onCall(callableOptions, async (request) => {
   const moderated = userData.moderated === true;
   const reply = {
     id: randomId(20),
-    author: userData.name || '',
-    authorUserName: userData.userName || '',
-    authorId: uid,
+    ...publicForumIdentity(anonymous, uid, userData.userName || ''),
     text: cleanText,
     date: new Date().toLocaleDateString(),
     flagged: false,
@@ -95,31 +110,40 @@ export const submitReply = onCall(callableOptions, async (request) => {
   };
 
   const postRef = db.collection('forumPosts').doc(postId);
-  await db.runTransaction(async (tx) => {
+  const publishedReply = await db.runTransaction(async (tx) => {
     const snap = await tx.get(postRef);
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
     if (snap.data()?.status !== 'approved') {
       throw new HttpsError('failed-precondition', 'Replies can only be added to approved posts.');
     }
 
+    const label = anonymous ? await anonymousForumHandle(tx, postId, uid) : undefined;
+    const publicReply = { ...reply, ...publicForumIdentity(anonymous, uid, userData.userName || '', label) };
+
+    if (anonymous) tx.set(db.collection('forumAuthors').doc(forumAuthorKey(postId, reply.id)), {
+      postId, replyId: reply.id, authorId: uid, author: userData.userName || 'Member',
+      authorUserName: userData.userName || '', createdAt: FieldValue.serverTimestamp(),
+    });
+
     if (moderated) {
       const pendingRef = db.collection('forumPendingReplies').doc(reply.id);
       tx.set(pendingRef, {
         postId,
         postTitle: String(snap.data()?.title || '').slice(0, LIMITS.postTitle),
-        reply,
+        reply: publicReply,
         authorId: uid,
         status: 'pending',
         createdAt: FieldValue.serverTimestamp(),
       });
-      return;
+      return publicReply;
     }
 
     const replies = snap.data()?.replies ?? [];
     if (replies.length >= 500) throw new HttpsError('resource-exhausted', 'This thread has reached its reply limit.');
-    tx.update(postRef, { replies: [...replies, reply] });
+    tx.update(postRef, { replies: [...replies, publicReply] });
+    return publicReply;
   });
-  return { reply: { ...reply, status: moderated ? 'pending' : 'approved' }, status: moderated ? 'pending' : 'approved' };
+  return { reply: { ...publishedReply, status: moderated ? 'pending' : 'approved' }, status: moderated ? 'pending' : 'approved' };
 });
 
 export const castVote = onCall(callableOptions, async (request) => {
@@ -196,10 +220,11 @@ export const flagContent = onCall(callableOptions, async (request) => {
   const contentKey = reportContentKey(postId, rid);
   const reportRef = db.collection('forumReports').doc(`${contentKey}_${uid}`);
   const reportedContent = await db.runTransaction(async (tx) => {
-    const [snap, userSnap, reportSnap] = await Promise.all([
+    const [snap, userSnap, reportSnap, privateAuthorSnap] = await Promise.all([
       tx.get(postRef),
       tx.get(userRef),
       tx.get(reportRef),
+      tx.get(db.collection('forumAuthors').doc(forumAuthorKey(postId, rid || ''))),
     ]);
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
     if (reportSnap.exists) throw new HttpsError('already-exists', 'You already reported this content.');
@@ -218,14 +243,19 @@ export const flagContent = onCall(callableOptions, async (request) => {
       const replies = Array.isArray(post.replies) ? post.replies : [];
       const targetReply = replies.find((r: any) => r?.id === rid);
       if (!targetReply) throw new HttpsError('not-found', 'Reply not found.');
-      if (targetReply.authorId === uid) throw new HttpsError('failed-precondition', 'You cannot report your own reply.');
-      targetAuthorId = targetReply.authorId || '';
-      targetAuthorName = targetReply.author || '';
-      targetAuthorUserName = targetReply.authorUserName || '';
+      const identity = targetReply.anonymous === true ? privateAuthorSnap.data() : targetReply;
+      if (identity?.authorId === uid) throw new HttpsError('failed-precondition', 'You cannot report your own reply.');
+      targetAuthorId = identity?.authorId || '';
+      targetAuthorName = identity?.author || '';
+      targetAuthorUserName = identity?.authorUserName || '';
       excerpt = reportExcerpt(targetReply.text || '');
       tx.update(postRef, { replies: replies.map((r: any) => (r.id === rid ? { ...r, flagged: true } : r)) });
     } else {
-      if (post.authorId === uid) throw new HttpsError('failed-precondition', 'You cannot report your own post.');
+      const identity = post.anonymous === true ? privateAuthorSnap.data() : post;
+      if (identity?.authorId === uid) throw new HttpsError('failed-precondition', 'You cannot report your own post.');
+      targetAuthorId = identity?.authorId || '';
+      targetAuthorName = identity?.author || '';
+      targetAuthorUserName = identity?.authorUserName || '';
       tx.update(postRef, { flagged: true });
     }
 

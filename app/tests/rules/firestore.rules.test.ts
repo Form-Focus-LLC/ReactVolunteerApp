@@ -39,6 +39,35 @@ const user = () => env.authenticatedContext('user1').firestore();
 const other = () => env.authenticatedContext('user2').firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 
+describe('anonymous forum identity boundaries', () => {
+  it('permits only MFA admins to read or list author identities and thread mappings', async () => {
+    for (const collection of ['forumAuthors', 'forumAnonymousThreads']) {
+      await env.withSecurityRulesDisabled(ctx => ctx.firestore().doc(`${collection}/private`).set({ authorId: 'user1', aliases: { user1: 1 } }));
+      for (const client of [anon(), user(), other(), passwordOnlyAdmin()]) {
+        await assertFails(client.doc(`${collection}/private`).get());
+        await assertFails(client.collection(collection).get());
+      }
+      for (const client of [admin(), desktopAdmin()]) {
+        await assertSucceeds(client.doc(`${collection}/private`).get());
+        await assertSucceeds(client.collection(collection).get());
+      }
+    }
+  });
+
+  it('denies all client mutations, identity forgery, schema bypasses and nested access', async () => {
+    for (const collection of ['forumAuthors', 'forumAnonymousThreads']) {
+      for (const client of [anon(), user(), other(), passwordOnlyAdmin(), admin(), desktopAdmin()]) {
+        const ref = client.doc(`${collection}/private`);
+        await assertFails(client.doc(`${collection}/new`).set({ authorId: 'user2', admin: true }));
+        await assertFails(ref.update({ authorId: 'user2', aliases: 'invalid', createdAt: 'forged' }));
+        await assertFails(ref.update({ arbitrary: 'x'.repeat(10000) }));
+        await assertFails(ref.delete());
+        await assertFails(ref.collection('nested').doc('leak').get());
+      }
+    }
+  });
+});
+
 describe('callable-owned write surface', () => {
   it('denies direct public writes now handled by callable Functions', async () => {
     await assertFails(anon().doc('volunteers/v1').set({

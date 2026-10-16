@@ -159,7 +159,7 @@ export const submitEventComment = onCall(callableOptions, async (request) => {
     eventId,
     body: validation.body,
     authorId: uid,
-    authorName: enforceLimit(sanitizeText(userData.name || ''), LIMITS.name),
+    authorName: enforceLimit(sanitizeText(userData.userName || 'Member'), LIMITS.userName),
     authorUserName: enforceLimit(sanitizeText(userData.userName || ''), LIMITS.userName),
     anonymous,
     status: moderated ? 'pending' : 'approved',

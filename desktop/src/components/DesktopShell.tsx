@@ -134,10 +134,10 @@ export default function DesktopShell() {
           </a>
           <div className="mt-2 flex items-center gap-3 rounded-lg px-3 py-2">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-bold text-slate-900">
-              {initials(currentUser?.name, currentUser?.email)}
+              {initials(currentUser?.userName, currentUser?.email)}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-white">{currentUser?.name || 'Administrator'}</p>
+              <p className="truncate text-sm font-medium text-white">{currentUser?.userName || 'Administrator'}</p>
               <p className="truncate text-xs text-gray-400">{currentUser?.email}</p>
             </div>
             <button type="button" onClick={handleSignOut} aria-label="Sign out" title="Sign out"

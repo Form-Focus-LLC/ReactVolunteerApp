@@ -24,7 +24,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useLocalStorageState } from '../hooks/useLocalStorageState';
 import { usePublicData } from '../hooks/usePublicData';
 import { useSiteContent } from '../hooks/useSiteContent';
-import { countOpenEventReports } from '@watershed/shared';
+import { countOpenEventReports, mergeForumAuthors, mergePendingForumAuthors } from '@watershed/shared';
 import { useUserData } from '../hooks/useUserData';
 import { useRoute } from '../hooks/useRoute';
 import { pathForAdminTab, pathForPage } from '../router/routes';
@@ -75,14 +75,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     userVotes,
     setUserVotes,
   } = useAuth();
-  const { events, forumPosts, publicDocs, overlayGroups } = usePublicData(isAdmin);
+  const { events, forumPosts: publicForumPosts, publicDocs, overlayGroups } = usePublicData(isAdmin);
   const { rsvps, myMessages } = useUserData(currentUser);
   const {
     allUsers, adminRsvps, errorLogs, adminAuditLogs = [], volunteers, allUserDocs, mailingList,
-    profileMessages, forumReports, pendingForumReplies = [], overlayUploads,
+    profileMessages, forumReports, forumAuthors = [], pendingForumReplies: rawPendingReplies = [], overlayUploads,
     // Older mocks/tests may not provide every collection; default defensively.
     eventCommentReports = [],
   } = useAdminData(isAdmin) as Record<string, any>;
+  const forumPosts = useMemo(() => isAdmin ? mergeForumAuthors(publicForumPosts, forumAuthors) : publicForumPosts,
+    [isAdmin, publicForumPosts, forumAuthors]);
+  const pendingForumReplies = useMemo(() => isAdmin ? mergePendingForumAuthors(rawPendingReplies, forumAuthors) : [],
+    [isAdmin, rawPendingReplies, forumAuthors]);
   // const { allUsers, adminRsvps, errorLogs, volunteers, allUserDocs, mailingList } = useAdminData(isAdmin);
   const siteContent = useSiteContent();
 
@@ -104,7 +108,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Keep the open thread attached to the live snapshot, not a stale copy from
   // the click. Replies, votes, moderation, and deletion must remain visible.
   const selectedPost = forumPosts.find(post => post.id === selectedPostId && post.status === 'approved') || null;
-  const setSelectedPost = (post) => setSelectedPostId(post?.id ?? null);
+  const setSelectedPost = (post) => {
+    setSelectedPostId(post?.id ?? null);
+    setReplyText('');
+    setReplyAnonymous(false);
+  };
   const [selectedEventMap, setSelectedEventMap] = useState(null);
   const [adminViewThread, setAdminViewThread] = useState(null);
   const [adminViewUser, setAdminViewUser] = useState(null);
@@ -112,6 +120,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [editForm, setEditForm] = useState<any>({});
   const [editingEventId, setEditingEventId] = useState(null);
   const [replyText, setReplyText] = useState('');
+  const [replyAnonymous, setReplyAnonymous] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [viewingDoc, setViewingDoc] = useState(null);
   const [adminProfileUser, setAdminProfileUser] = useState(null);
@@ -120,7 +129,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
   const [mailForm, setMailForm] = useState('');
-  const [authForm, setAuthForm] = useState({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
+  const [authForm, setAuthForm] = useState({ userName: '', email: '', password: '', confirmPassword: '' });
   const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '' });
   const [eventForm, setEventForm] = useState({
     title: '',
@@ -131,7 +140,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lng: null,
     description: '',
   });
-  const [newPostForm, setNewPostForm] = useState({ title: '', content: '' });
+  const [newPostForm, setNewPostForm] = useState({ title: '', content: '', anonymous: false });
   const [reportTarget, setReportTarget] = useState<any>(null);
   const [reportForm, setReportForm] = useState({ reason: 'spam', details: '' });
   const [uploadForm, setUploadForm] = useState<{ title: string; notes: string; visibility: string; file: File | null }>({ title: '', notes: '', visibility: 'private', file: null });
@@ -186,9 +195,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const activeBackendTask = backendTasks[backendTasks.length - 1] || null;
 
   useEffect(() => {
-    // Signing out (or losing the admin claim) drops you back on the public site.
-    if (!currentUser && route.view === 'admin') navigate('/', { replace: true });
-  }, [currentUser, route.view, navigate]);
+    // Wait for session restoration before treating an admin deep link as a
+    // signed-out visit. Shell and backend guards still require admin MFA.
+    if (!authLoading && !currentUser && route.view === 'admin') navigate('/', { replace: true });
+  }, [authLoading, currentUser, route.view, navigate]);
 
   const userDocs = allUserDocs.filter(d => d.userId === currentUser?.id);
   const routedDocument = route.page === 'documentDetail'
@@ -224,26 +234,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const handleCreateAccount = async (e) => {
   e.preventDefault();
   setAuthError('');
-  const cleanName = enforceLimit(sanitizeText(authForm.name), LIMITS.name);
   const cleanUserName = sanitizeUserName(authForm.userName);
   const cleanEmail = sanitizeEmail(authForm.email);
-  if (!cleanName) { setAuthError('Please enter a valid name.'); return; }
   if (!cleanUserName) { setAuthError('Please enter a user name using 3-30 letters, numbers, dashes, underscores, or periods.'); return; }
   if (!cleanEmail) { setAuthError('Please enter a valid email address.'); return; }
   const passwordError = passwordLengthError(authForm.password);
   if (passwordError) { setAuthError(passwordError); return; }
   if (authForm.password !== authForm.confirmPassword) { setAuthError('Passwords do not match.'); return; }
-  const { blocked, reason } = detectMalicious(cleanName);
-  if (blocked) { setAuthError(`Invalid input: ${reason}`); return; }
   try {
     await runBackendTask('Creating your account...', async () => {
       const existing = auth.currentUser;
       const user = existing?.email === cleanEmail && !currentUser?.userName
         ? existing
         : (await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password)).user;
-      await initializeAccountProfileFn({ name: cleanName, userName: cleanUserName });
+      // Mirror the username for compatibility with older deployed backends.
+      await initializeAccountProfileFn({ name: cleanUserName, userName: cleanUserName });
       setCurrentUser({
-        id: user.uid, name: cleanName, userName: cleanUserName,
+        id: user.uid, name: cleanUserName, userName: cleanUserName,
         email: cleanEmail, emailVerified: user.emailVerified === true,
         moderated: false, reportedContent: {},
         profileStatus: 'active',
@@ -254,7 +261,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     });
     setShowAuthModal(false);
-    setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
+    setAuthForm({ userName: '', email: '', password: '', confirmPassword: '' });
   } catch (err) {
     setAuthError(callableErrorMessage(err, 'Could not create account.'));
     logError(err, 'handleCreateAccount', { email: cleanEmail });
@@ -385,7 +392,7 @@ const handleReply = async (postId) => {
   const { blocked, reason } = detectMalicious(cleanText);
   if (blocked) { setPostError(`Reply blocked: ${reason}`); return; }
   try {
-    const result = await runBackendTask('Posting reply...', () => submitReplyFn({ postId, text: replyText }));
+    const result = await runBackendTask('Posting reply...', () => submitReplyFn({ postId, text: replyText, anonymous: replyAnonymous }));
     setReplyText('');
     if ((result.data as any)?.status === 'pending') {
       setPostError('Your reply is awaiting administrator approval.');
@@ -408,8 +415,8 @@ const handleNewPost = async (e) => {
   if (!clean.title) { setPostError('Please enter a valid title.'); return; }
   if (!clean.content) { setPostError('Please enter post content.'); return; }
   try {
-    await runBackendTask('Creating forum post...', () => submitForumPostFn({ title: newPostForm.title, content: newPostForm.content }));
-    setNewPostForm({ title: '', content: '' });
+    await runBackendTask('Creating forum post...', () => submitForumPostFn({ title: newPostForm.title, content: newPostForm.content, anonymous: newPostForm.anonymous === true }));
+    setNewPostForm({ title: '', content: '', anonymous: false });
     setShowNewPostModal(false);
   } catch (err) {
     setPostError(callableErrorMessage(err, 'Could not submit post. Please try again.'));
@@ -502,7 +509,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Signing you in...', () => signInWithEmailAndPassword(auth, authForm.email, authForm.password));
       setShowAuthModal(false);
-      setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
+      setAuthForm({ userName: '', email: '', password: '', confirmPassword: '' });
     } catch (err) {
       const challenge = totpChallengeFromError(auth, err);
       if (challenge) {
@@ -525,7 +532,7 @@ const submitReport = async (e) => {
       setMfaChallenge(null);
       setMfaCode('');
       setShowAuthModal(false);
-      setAuthForm({ name: '', userName: '', email: '', password: '', confirmPassword: '' });
+      setAuthForm({ userName: '', email: '', password: '', confirmPassword: '' });
     } catch (err) {
       setMfaCode('');
       setAuthError('That authenticator code was not accepted. Wait for a new code and try again.');
@@ -1151,6 +1158,8 @@ const submitReport = async (e) => {
     editingEventId,
     setEditingEventId,
     replyText,
+    replyAnonymous,
+    setReplyAnonymous,
     setReplyText,
     accountMenuOpen,
     setAccountMenuOpen,

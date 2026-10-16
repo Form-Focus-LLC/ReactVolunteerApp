@@ -450,7 +450,7 @@ export default function AdminPolls() {
             </label>
             {!draft.privateVotes && (
               <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">
-                Public responses show a signed-in member's display name and answer. Guest answers are labelled “Guest neighbor.”
+                Public responses show a signed-in member's username and answer. Guest answers are labelled “Guest neighbor.”
                 Responses cast while privacy was enabled remain private.
               </p>
             )}

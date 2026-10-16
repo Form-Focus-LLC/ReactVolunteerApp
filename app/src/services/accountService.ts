@@ -6,10 +6,10 @@ import {
   updatePassword,
   signOut,
 } from 'firebase/auth';
-import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { auth, db } from '@runtime/firebase';
 import { logError } from '../utils/logError';
-import { sanitizeEmail, sanitizeText, sanitizeUserName, enforceLimit, LIMITS, detectMalicious } from '../utils/sanitize';
+import { sanitizeEmail, sanitizeUserName } from '../utils/sanitize';
 import { deleteOwnAccountDataFn, initializeAccountProfileFn, syncUserEmailFn, updateAccountProfileFn } from '../libs/callables';
 import {
   AccountNotSignedInError,
@@ -84,11 +84,9 @@ export async function requestEmailChange(newEmail: string, currentPassword: stri
   }
 }
 
-export function sanitizeAccountProfile(input: { name?: string; userName?: string }) {
-  const name = enforceLimit(sanitizeText(input.name || ''), LIMITS.name);
+export function sanitizeAccountProfile(input: { userName?: string }) {
   const userName = sanitizeUserName(input.userName || '');
 
-  if (!name) throw new AccountError('account/invalid-name', 'Please enter a valid name.');
   if (!userName) {
     throw new AccountError(
       'account/invalid-username',
@@ -96,14 +94,13 @@ export function sanitizeAccountProfile(input: { name?: string; userName?: string
     );
   }
 
-  const nameCheck = detectMalicious(name);
-  if (nameCheck.blocked) throw new AccountError('account/invalid-name', `Invalid name: ${nameCheck.reason}`);
-
-  return { name, userName };
+  // Existing backends/consumers still accept `name`; it is an alias, not a
+  // separately collected identity. The username remains the source of truth.
+  return { name: userName, userName };
 }
 
 /** Update the user's public profile in Auth and Firestore. */
-export async function updateAccountProfile(profile: { name?: string; userName?: string }): Promise<{ name: string; userName: string }> {
+export async function updateAccountProfile(profile: { userName?: string }): Promise<{ name: string; userName: string }> {
   const user = auth.currentUser;
   if (!user) throw new AccountNotSignedInError();
 
@@ -114,7 +111,7 @@ export async function updateAccountProfile(profile: { name?: string; userName?: 
 }
 
 /** Explicit, verified-user setup; never silently creates a profile during posting. */
-export async function completeAccountProfile(profile: { name?: string; userName?: string }): Promise<void> {
+export async function completeAccountProfile(profile: { userName?: string }): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw new AccountNotSignedInError();
   if (!user.emailVerified) throw new AccountError('account/unverified', 'Verify your email before completing your profile.');
@@ -126,24 +123,6 @@ export async function completeAccountProfile(profile: { name?: string; userName?
   }
   if (snap.exists()) await updateAccountProfileFn(clean);
   else await initializeAccountProfileFn(clean);
-}
-
-/** Update only the user's display name in Firestore. Kept for older call sites. */
-export async function updateDisplayName(newName: string): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new AccountNotSignedInError();
-
-  const clean = enforceLimit(sanitizeText(newName), LIMITS.name);
-  if (!clean) throw new AccountError('account/invalid-name', 'Please enter a valid name.');
-
-  const { blocked, reason } = detectMalicious(clean);
-  if (blocked) throw new AccountError('account/invalid-name', `Invalid name: ${reason}`);
-
-  const snap = await getDoc(doc(db, 'users', user.uid));
-  const userName = snap.data()?.userName
-    || sanitizeUserName(user.email?.split('@')[0] || '')
-    || `user-${user.uid.slice(0, 8).toLowerCase()}`;
-  await updateAccountProfileFn({ name: clean, userName });
 }
 
 /** Change the user's password directly (requires re-auth). */

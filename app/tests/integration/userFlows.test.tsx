@@ -437,11 +437,11 @@ describe('visitor navigation and public content', () => {
   });
 
   it('shows a signed-in greeting in the account menu trigger', () => {
-    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane Walker', email: 'jane@example.com', moderated: false };
+    mocks.state.auth.currentUser = { id: 'user-1', name: 'Jane Walker', userName: 'jane-walker', email: 'jane@example.com', moderated: false };
 
     renderWithProvider(<UserView />);
 
-    expect(screen.getByRole('button', { name: /account menu/i })).toHaveTextContent('Hi, Jane');
+    expect(screen.getByRole('button', { name: /account menu/i })).toHaveTextContent('Hi, jane-walker');
   });
 });
 
@@ -534,8 +534,8 @@ describe('authentication flows', () => {
     expect(screen.queryByPlaceholderText('Confirm Password')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /don't have an account/i }));
-    expect(screen.getByPlaceholderText('Full Name')).toHaveAttribute('autocomplete', 'name');
-    expect(screen.getByPlaceholderText('User Name')).toHaveAttribute('autocomplete', 'nickname');
+    expect(screen.queryByPlaceholderText('Full Name')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Username')).toHaveAttribute('autocomplete', 'nickname');
     expect(screen.getByPlaceholderText('Email')).toHaveAttribute('autocomplete', 'username');
     expect(screen.getByPlaceholderText('Password')).toHaveAttribute('autocomplete', 'new-password');
     expect(screen.getByPlaceholderText('Password')).toHaveAttribute('minlength', '15');
@@ -554,15 +554,14 @@ describe('authentication flows', () => {
     const user = userEvent.setup();
 
     await user.click(screen.getByText('open auth'));
-    await user.type(screen.getByPlaceholderText('Full Name'), 'Jane Walker');
-    await user.type(screen.getByPlaceholderText('User Name'), 'jane-walker');
+    await user.type(screen.getByPlaceholderText('Username'), 'jane-walker');
     await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
     await user.type(screen.getByPlaceholderText('Password'), 'secret123456789');
     await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret123456789');
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
     await waitFor(() => expect(mocks.initializeAccountProfileFn).toHaveBeenCalledWith({
-      name: 'Jane Walker',
+      name: 'jane-walker',
       userName: 'jane-walker',
     }));
     expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith({}, 'jane@example.com', 'secret123456789');
@@ -741,10 +740,17 @@ describe('event and forum flows', () => {
 
     await user.click(screen.getByText('open thread'));
     await user.type(screen.getByPlaceholderText(/write a reply/i), 'I can bring bags.');
+    await user.click(screen.getByLabelText('Reply anonymously'));
+    await user.click(screen.getByPlaceholderText(/write a reply/i));
     await user.keyboard('{Enter}');
 
     expect(await screen.findByText(/could not post reply/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /cleanup thread/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Reply anonymously')).toBeChecked();
+    expect(mocks.submitReplyFn).toHaveBeenCalledWith({ postId: 'post-1', text: 'I can bring bags.', anonymous: true });
+    await user.click(screen.getByRole('button', { name: 'Send reply' }));
+    await waitFor(() => expect(screen.getByPlaceholderText(/write a reply/i)).toHaveValue(''));
+    expect(screen.getByLabelText('Reply anonymously')).toBeChecked();
   });
 
   it('collects a report reason and marks the post reported for the signed-in user', async () => {

@@ -15,7 +15,7 @@ import {
   sanitizeVolunteerForm,
 } from '@app/utils/sanitize';
 import { sanitizeGeoJSON } from '@app/utils/geojson';
-import { adminLogTimestampMillis, countOpenEventReports } from '@watershed/shared';
+import { adminLogTimestampMillis, countOpenEventReports, mergeForumAuthors, mergePendingForumAuthors } from '@watershed/shared';
 import { logError } from '@app/utils/logError';
 import { requestPasswordReset } from '@app/services/accountService';
 import BackendProgressOverlay from '@app/components/shared/BackendProgressOverlay';
@@ -79,7 +79,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return user ? { id: user.uid, name: user.displayName || '', email: user.email || '' } : null;
   });
   const [events, setEvents] = useState<any[]>([]);
-  const [forumPosts, setForumPosts] = useState<any[]>([]);
+  const [publicForumPosts, setForumPosts] = useState<any[]>([]);
+  const [forumAuthors, setForumAuthors] = useState<any[]>([]);
   const [overlayGroups, setOverlayGroups] = useState<any[]>([]);
   const [allUsers, setAllUsers] = useState<any[]>([]);
   const [adminRsvps, setAdminRsvps] = useState<any[]>([]);
@@ -90,7 +91,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [mailingList, setMailingList] = useState<any[]>([]);
   const [profileMessages, setProfileMessages] = useState<any[]>([]);
   const [forumReports, setForumReports] = useState<any[]>([]);
-  const [pendingForumReplies, setPendingForumReplies] = useState<any[]>([]);
+  const [rawPendingReplies, setPendingForumReplies] = useState<any[]>([]);
+  const forumPosts = useMemo(() => mergeForumAuthors(publicForumPosts, forumAuthors), [publicForumPosts, forumAuthors]);
+  const pendingForumReplies = useMemo(() => mergePendingForumAuthors(rawPendingReplies, forumAuthors), [rawPendingReplies, forumAuthors]);
   const [overlayUploads, setOverlayUploads] = useState<any[]>([]);
   const [eventCommentReports, setEventCommentReports] = useState<any[]>([]);
   const [siteContent, setSiteContent] = useState<any>(EMPTY_SITE_CONTENT);
@@ -168,6 +171,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         .slice(0, 100));
     };
     const subscriptions = [
+      onSnapshot(collection(db, 'forumAuthors'),
+        snapshot => setForumAuthors(snapshotRows(snapshot)),
+        error => { setForumAuthors([]); logError(error, 'desktop-forum-authors-listener'); }),
       onSnapshot(query(collection(db, 'events'), orderBy('date', 'asc')),
         snapshot => setEvents(snapshotRows(snapshot)), error => logError(error, 'desktop-events-listener')),
       onSnapshot(query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
