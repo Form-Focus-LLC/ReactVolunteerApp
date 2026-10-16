@@ -6,11 +6,11 @@ import {
   updatePassword,
   signOut,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import { auth, db } from '@runtime/firebase';
 import { logError } from '../utils/logError';
 import { sanitizeEmail, sanitizeText, sanitizeUserName, enforceLimit, LIMITS, detectMalicious } from '../utils/sanitize';
-import { deleteOwnAccountDataFn, syncUserEmailFn, updateAccountProfileFn } from '../libs/callables';
+import { deleteOwnAccountDataFn, initializeAccountProfileFn, syncUserEmailFn, updateAccountProfileFn } from '../libs/callables';
 import {
   AccountNotSignedInError,
   ReauthFailedError,
@@ -111,6 +111,21 @@ export async function updateAccountProfile(profile: { name?: string; userName?: 
 
   const res = await updateAccountProfileFn(clean);
   return res.data as { name: string; userName: string };
+}
+
+/** Explicit, verified-user setup; never silently creates a profile during posting. */
+export async function completeAccountProfile(profile: { name?: string; userName?: string }): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new AccountNotSignedInError();
+  if (!user.emailVerified) throw new AccountError('account/unverified', 'Verify your email before completing your profile.');
+  const clean = sanitizeAccountProfile(profile);
+  const snap = await getDocFromServer(doc(db, 'users', user.uid));
+  if (auth.currentUser?.uid !== user.uid) throw new AccountNotSignedInError();
+  if (snap.data()?.accountStatus === 'deleting') {
+    throw new AccountError('account/deleting', 'This account is being deleted. Contact an administrator for help.');
+  }
+  if (snap.exists()) await updateAccountProfileFn(clean);
+  else await initializeAccountProfileFn(clean);
 }
 
 /** Update only the user's display name in Firestore. Kept for older call sites. */

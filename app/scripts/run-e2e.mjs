@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -16,6 +16,7 @@ const runtimeFirebaseJson = path.join(
 );
 const firebaseConfigHome = path.join(appDir, '.firebase-config');
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const localPreview = process.argv.includes('--local-preview');
 
 function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -133,6 +134,7 @@ try {
     VITE_FIREBASE_APP_ID: '1:000000000000:web:0000000000000000000000',
     VITE_FIREBASE_MEASUREMENT_ID: 'G-0000000000',
     VITE_RECAPTCHA_SITE_KEY: 'unused-in-emulator',
+    VITE_LOCAL_EMAIL_AUTO_VERIFY: localPreview ? 'true' : 'false',
     XDG_CONFIG_HOME: firebaseConfigHome,
     APPDATA: firebaseConfigHome,
   };
@@ -143,6 +145,11 @@ try {
     cwd: repoRoot,
     env: emulatorEnvironment,
   });
+  if (localPreview) {
+    // Isolate the served demo artifact from subsequent hosted-preview builds.
+    await rm(path.join(appDir, '.local-preview-dist'), { recursive: true, force: true });
+    await cp(path.join(appDir, 'dist'), path.join(appDir, '.local-preview-dist'), { recursive: true });
+  }
 
   await Promise.all(Object.values(reservations).map(({ release }) => release()));
   reservations = undefined;
@@ -155,7 +162,7 @@ try {
     '--config', runtimeFirebaseJson,
     '--project', 'demo-watershed',
     '--only', 'functions,firestore,auth,storage',
-    'node scripts/run-e2e-suite.mjs',
+    localPreview ? 'node scripts/run-local-preview-suite.mjs' : 'node scripts/run-e2e-suite.mjs',
   ], { cwd: appDir, env: emulatorEnvironment });
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

@@ -3,6 +3,7 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { randomUUID } from 'node:crypto';
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp } from 'firebase-admin/app';
 import { getStorage as getAdminStorage } from 'firebase-admin/storage';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -766,6 +767,38 @@ test('content callables fail closed when an authenticated account profile is mis
     eventId: 'orphan-event', body: 'Should fail.',
   }, user.token, /profile is unavailable/i);
   expect(await collectionData('forumPendingReplies')).toEqual([]);
+});
+
+test('explicit profile recovery preserves deletion and username safeguards', async ({ request }) => {
+  const user = await createSignedInUser({ name: 'Recover Member', userName: 'recover-member' });
+  await withAdminDb(async firestore => firestore.doc(`users/${user.uid}`).delete());
+  await callFunction(request, 'initializeAccountProfile', { name: 'Recover Member', userName: 'recover-member' }, user.token);
+  expect(await getDocData(`users/${user.uid}`)).toMatchObject({ name: 'Recover Member', accountStatus: 'active', moderated: false });
+  await setDoc(`users/${user.uid}`, { name: 'Recover Member', userName: 'recover-member', accountStatus: 'deleting', moderated: true });
+  await expectCallableError(request, 'initializeAccountProfile', { name: 'Recover Member', userName: 'recover-member' }, user.token, /being deleted/i);
+  await expectCallableError(request, 'updateAccountProfile', { name: 'Renamed', userName: 'renamed' }, user.token, /profile is unavailable/i);
+  expect((await getDocData(`users/${user.uid}`))?.accountStatus).toBe('deleting');
+
+  const app = initializeAdminApp({ projectId }, `deleted-profile-test-${randomUUID()}`);
+  try {
+    await withAdminDb(async firestore => firestore.doc(`users/${user.uid}`).delete());
+    await getAdminAuth(app).updateUser(user.uid, { disabled: true });
+    await expectCallableError(request, 'initializeAccountProfile', { name: 'Recover Member', userName: 'recover-member' }, user.token, /sign in again|unauthenticated/i);
+    await expectDocExists(`users/${user.uid}`, false);
+    await getAdminAuth(app).deleteUser(user.uid);
+    await expectCallableError(request, 'initializeAccountProfile', { name: 'Recover Member', userName: 'recover-member' }, user.token, /no longer available|unauthenticated/i);
+    await expectDocExists(`users/${user.uid}`, false);
+  } finally { await deleteAdminApp(app); }
+});
+
+test('profile and forum client errors are stored with searchable categories', async ({ request }) => {
+  const user = await createSignedInUser();
+  for (const context of ['handleNewPost', 'AccountSettings-saveProfile']) {
+    await callFunction(request, 'logClientError', { context, message: 'Your account profile is unavailable.' }, user.token);
+  }
+  const logs = await collectionData('errorLogs');
+  expect(logs.find(log => log.context === 'handleNewPost')).toMatchObject({ actorEmail: user.email, tags: ['error', 'handlenewpost', 'forum-post', 'web'] });
+  expect(logs.find(log => log.context === 'AccountSettings-saveProfile')).toMatchObject({ actorEmail: user.email, tags: ['error', 'accountsettings-saveprofile', 'account-profile', 'web'] });
 });
 
 test('document tickets verify stored metadata, derive records, and enforce admin lifecycle actions', async ({ request }) => {

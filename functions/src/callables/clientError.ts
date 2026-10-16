@@ -9,31 +9,8 @@ import {
   sanitizeTelemetryText,
   sanitizeTelemetryUrl,
   sanitizeText,
+  clientErrorTags,
 } from '../shared';
-
-function errorTag(value: unknown): string {
-  return sanitizeText(value)
-    .toLowerCase()
-    .replace(/[^a-z0-9._:-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-}
-
-function contextTags(context: string): string[] {
-  const normalized = errorTag(context);
-  const categories = [
-    ['forum', 'forum-post'],
-    ['event', 'event'],
-    ['poll', 'poll'],
-    ['document', 'document'],
-    ['overlay', 'overlay'],
-    ['auth', 'authentication'],
-    ['mail', 'mailing-list'],
-    ['volunteer', 'volunteer'],
-  ] as const;
-  const category = categories.find(([needle]) => normalized.includes(needle))?.[1];
-  return Array.from(new Set(['error', normalized, category].filter((tag): tag is string => !!tag)));
-}
 
 export const logClientError = onCall(callableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
@@ -55,7 +32,7 @@ export const logClientError = onCall(callableOptions, async (request) => {
     actorEmail: sanitizeText(token?.email).slice(0, 320),
     actorName: sanitizeText(token?.name).slice(0, 120),
     surface,
-    tags: [...contextTags(context), surface],
+    tags: [...clientErrorTags(context), surface],
     extra: sanitizeTelemetryExtras(request.data?.extra),
     createdAt: FieldValue.serverTimestamp(),
   });

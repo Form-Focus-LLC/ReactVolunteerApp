@@ -3,6 +3,7 @@ import { MessageSquare, User, ArrowLeft, Plus, Flag, Send } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { LIMITS } from '../../../utils/sanitize';
 import VoteButtons from '../../shared/VoteButtons';
+import ForumPostContent from '../../shared/ForumPostContent';
 
 export default function ForumPage() {
   const {
@@ -35,16 +36,10 @@ export default function ForumPage() {
       {selectedPost ? (
         <div>
           <button onClick={() => setSelectedPost(null)} className="flex items-center gap-2 text-teal-600 hover:text-teal-700 mb-4"><ArrowLeft size={18} />Back</button>
-          <div className="border-b pb-4 mb-4">
-            <h2 className="text-2xl font-bold text-gray-800 mb-2">{selectedPost.title}</h2>
-            <div className="flex items-center gap-4 text-sm text-gray-500 flex-wrap">
-              <span className="flex items-center gap-1"><User size={14} />{selectedPost.author}{selectedPost.authorUserName ? ` @${selectedPost.authorUserName}` : ''}</span>
-              <span>{selectedPost.date}</span>
-              <VoteButtons postId={selectedPost.id} upvotes={selectedPost.upvotes} downvotes={selectedPost.downvotes} />
-              {reportButton({ type: 'post', postId: selectedPost.id, authorId: selectedPost.authorId, title: selectedPost.title })}
-            </div>
-          </div>
-          <p className="text-gray-700 mb-6">{selectedPost.content}</p>
+          <ForumPostContent post={selectedPost}>
+            <VoteButtons postId={selectedPost.id} upvotes={selectedPost.upvotes} downvotes={selectedPost.downvotes} />
+            {reportButton({ type: 'post', postId: selectedPost.id, authorId: selectedPost.authorId, title: selectedPost.title })}
+          </ForumPostContent>
           <h3 className="font-semibold text-gray-800 mb-4">{(selectedPost.replies || []).length} Replies</h3>
           <div className="space-y-4 mb-6">{(selectedPost.replies || []).map(r => (
             <div key={r.id} className="flex gap-3">

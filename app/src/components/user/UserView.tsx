@@ -23,7 +23,7 @@ import AccountMenu from '../shared/AccountMenu';
 import AppLink from '../shared/AppLink';
 import VerifyEmailBanner from './VerifyEmailBanner';
 import { pathForPage } from '../../router/routes';
-import { PUBLIC_DOCUMENTS_ENABLED } from '../../features';
+import { LOCAL_EMAIL_TEST_MODE, PUBLIC_DOCUMENTS_ENABLED } from '../../features';
 
 const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 
@@ -87,6 +87,7 @@ export default function UserView() {
         </div>
       </header>
 
+      {LOCAL_EMAIL_TEST_MODE && <p role="status" className="bg-amber-100 px-6 py-3 text-sm text-amber-950">Local test mode: disposable data, automatic email verification. Use fake emails and test passwords—not real credentials.</p>}
       <VerifyEmailBanner />
 
       <main className="p-6 sm:p-8 overflow-auto">

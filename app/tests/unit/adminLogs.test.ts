@@ -6,9 +6,17 @@ import {
   countOpenEventReports,
   normalizeAdminLog,
   normalizeAdminLogs,
+  clientErrorTags,
 } from '../../../shared/src/adminLogs';
 
 describe('administrator log normalization and export', () => {
+  it.each([
+    ['handleNewPost', 'forum-post'], ['handleReply', 'forum-post'],
+    ['AccountSettings-saveProfile', 'account-profile'], ['ProfileSetup-saveProfile', 'account-profile'],
+  ])('classifies both new and legacy %s errors as %s', (context, category) => {
+    expect(clientErrorTags(context)).toContain(category);
+    expect(normalizeAdminLog('errorLogs', 'legacy', { context, tags: ['error'] }).tags).toContain(category);
+  });
   it('normalizes current audit entries with actor, action, and resource tags', () => {
     const log = normalizeAdminLog('adminAuditLogs', 'a1', {
       type: 'admin-action',

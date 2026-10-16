@@ -178,6 +178,8 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   const safeTitle = `First cleanup ${suffix}`;
   await newPostDialog.getByPlaceholder('Title').fill(safeTitle);
   await newPostDialog.getByPlaceholder("What's on your mind?").fill('Meet at the creek at 9 AM.');
+  await newPostDialog.getByRole('button', { name: /^preview post$/i }).click();
+  await expect(newPostDialog.getByRole('region', { name: 'Post preview' })).toContainText('E2E Tester');
   await newPostDialog.getByRole('button', { name: /^create post$/i }).click();
   await expect(page.getByText(safeTitle)).toBeVisible();
 
@@ -185,8 +187,70 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   const unsafeDialog = page.getByRole('dialog', { name: /new post/i });
   await unsafeDialog.getByPlaceholder('Title').fill('Unsafe post');
   await unsafeDialog.getByPlaceholder("What's on your mind?").fill('<script>alert(1)</script>');
-  await unsafeDialog.getByRole('button', { name: /^create post$/i }).click();
+  await unsafeDialog.getByRole('button', { name: /^preview post$/i }).click();
   await expect(page.getByText(/post blocked/i)).toBeVisible();
+});
+
+test('an Auth-only account verifies email, completes its profile, and previews before posting', async ({ page }, testInfo) => {
+  const suffix = Date.now();
+  const email = `incomplete_${suffix}@example.test`;
+  const password = 'secret123456789';
+  const account = await getAdminAuth(adminApp).createUser({ email, password, emailVerified: false });
+  const userName = `river-friend-${suffix}`;
+  await page.goto('/forum');
+  await page.getByRole('button', { name: /sign in/i }).click();
+  const signIn = page.getByRole('dialog', { name: /sign in/i });
+  await signIn.getByPlaceholder('Email').fill(email);
+  await signIn.getByPlaceholder('Password').fill(password);
+  await signIn.getByRole('button', { name: /^sign in$/i }).click();
+  await expect(signIn).toHaveCount(0);
+  await expect(page.getByText(/verify your email address first/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Complete your public profile' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Resend verification email' }).click();
+  await expect(page.getByText(/verification email sent/i)).toBeVisible();
+
+  // Consume the emulator's actual verification action code, without a real inbox.
+  const authOrigin = `http://127.0.0.1:${Number(process.env.E2E_AUTH_PORT || 9099)}`;
+  const codes = await page.request.get(`${authOrigin}/emulator/v1/projects/${projectId}/oobCodes`);
+  const code = (await codes.json()).oobCodes.find((item: any) => item.email === email && item.requestType === 'VERIFY_EMAIL');
+  expect(code?.oobCode).toBeTruthy();
+  const verified = await page.request.post(`${authOrigin}/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-api-key`, { data: { oobCode: code.oobCode } });
+  expect(verified.ok()).toBe(true);
+  await page.getByRole('button', { name: 'I verified my email' }).click();
+  await expect(page.getByRole('heading', { name: 'Complete your public profile' })).toBeVisible();
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  await page.getByLabel('Display name').fill('River Friend');
+  await page.getByLabel('User name', { exact: true }).fill(userName);
+  const identityPreview = page.getByRole('region', { name: 'Public profile preview' });
+  await expect(identityPreview).toContainText(`River Friend @${userName}`);
+  await expect(identityPreview).not.toContainText(email);
+  await page.screenshot({ path: testInfo.outputPath('profile-setup-desktop.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Save profile and continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Complete your public profile' })).toHaveCount(0);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().doc(`users/${account.uid}`).get()).data()).toMatchObject({ name: 'River Friend', userName, accountStatus: 'active' });
+  });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Forum', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'New Post', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: 'New Post' });
+  await modal.getByPlaceholder('Title').fill('A first post');
+  await modal.getByPlaceholder("What's on your mind?").fill('Line one\nLine two');
+  await modal.getByRole('button', { name: 'Preview post' }).click();
+  await expect(modal.getByRole('region', { name: 'Post preview' })).toContainText(`River Friend @${userName}`);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().collection('forumPosts').get()).empty).toBe(true);
+  });
+  await page.screenshot({ path: testInfo.outputPath('post-preview-mobile.png'), fullPage: true });
+  await modal.getByRole('button', { name: 'Edit post' }).click();
+  await modal.getByPlaceholder('Title').fill('A reviewed first post');
+  await modal.getByRole('button', { name: 'Preview post' }).click();
+  await modal.getByRole('button', { name: 'Create Post' }).click();
+  await expect(modal).toHaveCount(0);
+  await page.getByRole('heading', { name: 'A reviewed first post' }).click();
+  await expect(page.getByText(`River Friend @${userName}`)).toBeVisible();
+  await expect(page.getByText('Line one\nLine two')).toBeVisible();
 });
 
 test('account auth enforces password limits and supports reset, change, and fresh sign-in', async ({ page }) => {

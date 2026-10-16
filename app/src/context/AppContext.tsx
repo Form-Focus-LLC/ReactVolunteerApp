@@ -70,6 +70,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     hasAdminMfaSession,
     adminEnrollmentRequired,
     authLoading,
+    accountLoadError,
+    refreshUserProfile,
     userVotes,
     setUserVotes,
   } = useAuth();
@@ -240,6 +242,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         id: user.uid, name: cleanName, userName: cleanUserName,
         email: cleanEmail, emailVerified: user.emailVerified === true,
         moderated: false, reportedContent: {},
+        profileStatus: 'active',
       });
       if (!user.emailVerified) {
         try { await sendEmailVerification(user); }
@@ -1094,6 +1097,8 @@ const submitReport = async (e) => {
     hasAdminMfaSession,
     adminEnrollmentRequired,
     authLoading,
+    accountLoadError,
+    refreshUserProfile,
     userVotes,
     setUserVotes,
     events,

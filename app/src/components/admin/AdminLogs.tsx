@@ -21,7 +21,13 @@ export default function AdminLogs() {
   const [busy, setBusy] = useState<'load' | 'export' | ''>('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const logs = allLogs ?? recent;
+  // Loading history must not freeze out new live errors/actions.
+  const logs = useMemo(() => {
+    if (!allLogs) return recent;
+    const merged = new Map(allLogs.map(log => [log.id, log]));
+    recent.forEach(log => merged.set(log.id, log));
+    return [...merged.values()].sort((a, b) => b.timestampMs - a.timestampMs || a.id.localeCompare(b.id));
+  }, [allLogs, recent]);
 
   const tags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -108,6 +114,7 @@ export default function AdminLogs() {
             </button>
           ))}
         </div>
+        {(selectedTag || search) && <button type="button" onClick={() => { setSelectedTag(''); setSearch(''); }} className="mt-3 text-sm text-teal-700 underline">Clear filters</button>}
       </div>
 
       <div className="overflow-hidden rounded-xl bg-white shadow-sm">

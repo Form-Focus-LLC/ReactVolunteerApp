@@ -78,7 +78,7 @@ vi.mock('../../src/libs/callables', () => ({
 vi.mock('lucide-react', async () => {
   const React = await import('react');
   const Icon = React.forwardRef((props, ref) => React.createElement('svg', { ...props, ref }));
-  return { __esModule: true, Loader2: Icon, X: Icon };
+  return { __esModule: true, Loader2: Icon, X: Icon, User: Icon };
 });
 
 import { AppProvider, useApp } from '../../src/context/AppContext';
@@ -88,7 +88,7 @@ function Harness({ moderated }) {
   const ctx = useApp();
   return (
     <>
-      <button onClick={() => { ctx.setCurrentUser({ id: 'u1', name: 'Jane', email: 'j@x.com', moderated }); ctx.setShowNewPostModal(true); }}>open</button>
+      <button onClick={() => { ctx.setCurrentUser({ id: 'u1', name: 'Jane', userName: 'jane', email: 'j@x.com', moderated }); ctx.setShowNewPostModal(true); }}>open</button>
       {ctx.showNewPostModal && <NewPostModal />}
     </>
   );
@@ -105,7 +105,7 @@ describe('New post submission (integration)', () => {
     await userEvent.click(screen.getByText('open'));
     await userEvent.type(screen.getByPlaceholderText('Title'), 'Hi');
     await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), '<script>alert(1)</script>');
-    await userEvent.click(screen.getByText('Create Post'));
+    await userEvent.click(screen.getByText('Preview post'));
 
     expect(await screen.findByText(/blocked/i)).toBeInTheDocument();
     expect(submitForumPostFn).not.toHaveBeenCalled();
@@ -116,6 +116,9 @@ describe('New post submission (integration)', () => {
     await userEvent.click(screen.getByText('open'));
     await userEvent.type(screen.getByPlaceholderText('Title'), 'Cleanup');
     await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), 'See you Saturday');
+    await userEvent.click(screen.getByText('Preview post'));
+    expect(screen.getByRole('region', { name: 'Post preview' })).toHaveTextContent('Jane @jane');
+    expect(submitForumPostFn).not.toHaveBeenCalled();
     await userEvent.click(screen.getByText('Create Post'));
 
     await waitFor(() => expect(submitForumPostFn).toHaveBeenCalledWith({
@@ -129,11 +132,31 @@ describe('New post submission (integration)', () => {
     await userEvent.click(screen.getByText('open'));
     await userEvent.type(screen.getByPlaceholderText('Title'), 'Cleanup');
     await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), 'See you Saturday');
+    await userEvent.click(screen.getByText('Preview post'));
+    expect(submitForumPostFn).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText('Edit post'));
+    expect(screen.getByPlaceholderText("What's on your mind?")).toHaveValue('See you Saturday');
+    await userEvent.click(screen.getByText('Preview post'));
     await userEvent.click(screen.getByText('Create Post'));
 
     await waitFor(() => expect(submitForumPostFn).toHaveBeenCalledWith({
       title: 'Cleanup',
       content: 'See you Saturday',
     }));
+  });
+
+  it('preserves the preview and draft after a failed publish', async () => {
+    submitForumPostFn.mockRejectedValueOnce({ code: 'functions/unavailable', message: 'Try again later' });
+    render(<AppProvider><Harness moderated={false} /></AppProvider>);
+    await userEvent.click(screen.getByText('open'));
+    await userEvent.type(screen.getByPlaceholderText('Title'), 'Cleanup');
+    await userEvent.type(screen.getByPlaceholderText("What's on your mind?"), 'See you Saturday');
+    await userEvent.click(screen.getByText('Preview post'));
+    await userEvent.click(screen.getByText('Create Post'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again later');
+    expect(screen.getByRole('region', { name: 'Post preview' })).toHaveTextContent('See you Saturday');
+    await userEvent.click(screen.getByText('Create Post'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(submitForumPostFn).toHaveBeenCalledTimes(2);
   });
 });

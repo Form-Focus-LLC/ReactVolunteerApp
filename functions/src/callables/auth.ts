@@ -37,6 +37,19 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
   const { uid, token } = requireAuth(request);
   await enforceRateLimit({ key: `initializeProfile:${uid}`, max: 10, windowSeconds: 3600 });
 
+  // Recovery is explicit, not a side effect of posting. A still-valid ID token
+  // must not resurrect a profile after its Auth account was disabled/deleted.
+  const authUser = await adminAuth.getUser(uid).catch((error) => {
+    if (error?.code === 'auth/user-not-found') {
+      throw new HttpsError('failed-precondition', 'This account is no longer available.');
+    }
+    throw error;
+  });
+  if (authUser.disabled || (authUser.tokensValidAfterTime
+    && Number(token.auth_time || 0) * 1000 < Date.parse(authUser.tokensValidAfterTime))) {
+    throw new HttpsError('failed-precondition', 'Please sign in again before completing your profile.');
+  }
+
   const { name, userName } = request.data ?? {};
   const cleanName = enforceLimit(sanitizeText(name), LIMITS.name);
   const cleanUserName = sanitizeUserName(userName);
@@ -55,6 +68,9 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
       const userNameRef = userNameReservation(cleanUserName);
       const [userSnap, userNameSnap] = await Promise.all([tx.get(userRef), tx.get(userNameRef)]);
       if (userSnap.exists) {
+        if (userSnap.data()?.accountStatus === 'deleting') {
+          throw new HttpsError('failed-precondition', 'This account is being deleted. Contact an administrator for help.');
+        }
         if (userSnap.data()?.userName === cleanUserName) return;
         throw new HttpsError('already-exists', 'This account already has a profile.');
       }
@@ -105,6 +121,9 @@ export const updateAccountProfile = onCall(callableOptions, async (request) => {
   await db.runTransaction(async (tx) => {
     const userRef = db.collection('users').doc(uid);
     const userSnap = await tx.get(userRef);
+    if (!userSnap.exists || userSnap.data()?.accountStatus === 'deleting') {
+      throw new HttpsError('failed-precondition', 'Your account profile is unavailable. Please complete account setup or contact an administrator.');
+    }
     const currentUserName = sanitizeUserName(userSnap.data()?.userName || '');
     const nextUserNameRef = userNameReservation(cleanUserName);
     const nextUserNameSnap = await tx.get(nextUserNameRef);

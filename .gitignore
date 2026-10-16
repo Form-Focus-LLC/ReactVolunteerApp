@@ -25,3 +25,4 @@ firebase-debug*.log
 # Local Firestore rules analysis generated during security reviews.
 .firestore-audit.local.md
 .firebase/hosting.YXBwL2Rpc3Q.cache
+app/.local-preview-dist/

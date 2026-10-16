@@ -1,5 +1,40 @@
 # React + Vite
 
+## Disposable local preview
+
+From the repository root, run `npm run preview:local`. Open the loopback URL
+printed as **LOCAL TEST PREVIEW**. This builds the production-style interface
+against the `demo-watershed` Auth, Firestore, Functions, and Storage emulators.
+It does not use production accounts or data. Use fake addresses such as
+`member-one@example.test` and test-only passwords (15–25 characters).
+
+New local test accounts are automatically email-verified within a few seconds.
+The page displays a local-test notice. This convenience requires all four
+guards: the explicit local-preview flag, emulators enabled, the exact demo
+project, and the loopback emulator host. Ordinary E2E tests keep verification
+enabled and test its action-code flow. Hosted previews also keep verification
+enabled because they share production Firebase services.
+
+Keep the command running while testing; Ctrl+C stops the preview and emulators.
+Test data is disposable and is not exported. The served local artifact lives in
+ignored `.local-preview-dist`, separate from `dist` used for hosted deployment.
+
+## Account profiles and forum previews
+
+Signup creates the app profile automatically. After email verification, accounts
+missing a profile (or missing a public name/user name) are directed to complete
+setup before entering the app. Failed profile reads do not trigger creation, and
+accounts being deleted cannot use setup. Profile setup previews the public
+identity without exposing the email address. Forum posts require a separate
+preview step before publication, using the same renderer as published posts.
+
+In Admin → Logs, profile failures appear under `account-profile`, and forum
+posting/reply failures under `forum-post`, alongside the `error` tag. Older
+`AccountSettings-saveProfile` and `handleNewPost` records get these categories
+when displayed/exported; no migration of stored logs is required. Clear filters
+and use **Load all** to search beyond the recent entries. New live entries keep
+appearing after history is loaded.
+
 ## Document feature launch gate
 
 Public documents are temporarily disabled in production builds, including the

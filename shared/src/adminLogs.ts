@@ -56,6 +56,8 @@ function tag(value: unknown): string {
 }
 
 function inferredErrorTag(context: string): string {
+  if (['handlenewpost', 'handlereply', 'handlevote', 'submitreport'].includes(context)) return 'forum-post';
+  if (context.includes('profile') || context.startsWith('accountsettings')) return 'account-profile';
   const categories = [
     ['forum', 'forum-post'],
     ['event', 'event'],
@@ -67,6 +69,11 @@ function inferredErrorTag(context: string): string {
     ['volunteer', 'volunteer'],
   ] as const;
   return categories.find(([needle]) => context.includes(needle))?.[1] || '';
+}
+
+export function clientErrorTags(context: string): string[] {
+  const normalized = tag(context);
+  return Array.from(new Set(['error', normalized, inferredErrorTag(normalized)].filter(Boolean)));
 }
 
 function json(value: unknown): string {
@@ -85,8 +92,7 @@ export function normalizeAdminLog(source: AdminLogSource, id: string, data: Reco
   const explicitTags = Array.isArray(data.tags) ? data.tags.map(tag) : [];
   const tags = Array.from(new Set([
     type,
-    type === 'error' ? context : '',
-    type === 'error' ? inferredErrorTag(context) : resourceType,
+    ...(type === 'error' ? clientErrorTags(context) : [resourceType]),
     type === 'admin-action' && action ? `action:${action}` : '',
     ...explicitTags,
   ].filter(Boolean)));

@@ -56,4 +56,21 @@ describe('AdminLogs', () => {
     expect(h.exportAll).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/downloaded 42 entries as logs.csv/i)).toBeInTheDocument();
   });
+
+  it('keeps receiving live errors after loading history and clears restrictive filters', async () => {
+    h.fetchAll.mockResolvedValue([]);
+    const { rerender } = render(<AdminLogs />);
+    await userEvent.click(screen.getByRole('button', { name: /load all/i }));
+    await screen.findByText(/loaded all 0 log entries/i);
+    h.ctx = { ...h.ctx, errorLogs: [...h.ctx.errorLogs, {
+      id: 'new-error', context: 'AccountSettings-saveProfile', message: 'Your account profile is unavailable.',
+      actorEmail: 'member@example.test', createdAt: 300,
+    }] };
+    rerender(<AdminLogs />);
+    expect(screen.getByText('Your account profile is unavailable.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'account-profile (1)' }));
+    expect(screen.queryByText('Deleted forum post')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('Deleted forum post')).toBeInTheDocument();
+  });
 });

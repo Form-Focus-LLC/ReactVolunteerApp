@@ -24,6 +24,10 @@ export default defineConfig({
       reporter: ['text', 'html'],
       include: [
         'src/auth/**',
+        'src/hooks/useAuth.ts',
+        'src/components/ProfileSetup.tsx',
+        'src/components/shared/ForumPostContent.tsx',
+        'src/components/modals/NewPostModal.tsx',
         'src/utils/**',
         'src/context/**',
         'src/components/AdminMfaEnrollment.tsx',
