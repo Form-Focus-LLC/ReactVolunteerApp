@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('pdfjs-dist', () => ({
+  version: 'test-version',
   GlobalWorkerOptions: { workerSrc: '' },
   getDocument: mocks.getDocument,
 }));
@@ -78,6 +79,12 @@ describe('PdfPreview rendering', () => {
     render(<PdfPreview blob={blob} docId="doc-1" title="Restoration plan" />);
 
     await waitFor(() => expect(renderedCanvases).toHaveLength(1));
+    expect(mocks.getDocument).toHaveBeenCalledWith(expect.objectContaining({
+      standardFontDataUrl: expect.stringContaining('/pdfjs/test-version/standard_fonts/'),
+      wasmUrl: expect.stringContaining('/pdfjs/test-version/wasm/'),
+      cMapUrl: expect.stringContaining('/pdfjs/test-version/cmaps/'),
+      useSystemFonts: false,
+    }));
     expect(screen.getByRole('status')).toHaveTextContent(/rendering page 1/i);
     expect(screen.getByRole('group', { name: /pdf page display/i })).toHaveClass('p-6', 'sm:p-8');
     await act(async () => { tasks[0].resolve(); await tasks[0].promise; });

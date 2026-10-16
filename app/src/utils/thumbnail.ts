@@ -1,19 +1,4 @@
-// Polyfill for pdfjs-dist v5+ (TC39 Map upsert proposal, not yet shipped).
-type MapWithUpsert = Map<any, any> & {
-  getOrInsertComputed?: (key: any, callback: (key: any) => any) => any;
-};
-
-if (typeof (Map.prototype as MapWithUpsert).getOrInsertComputed !== 'function') {
-  (Map.prototype as MapWithUpsert).getOrInsertComputed = function (key, callback) {
-    if (!this.has(key)) this.set(key, callback(key));
-    return this.get(key);
-  };
-}
-
-import * as pdfjsLib from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+import { loadPdf } from './pdfjs';
 
 const MAX = 320;
 const toBlob = (canvas: HTMLCanvasElement) => new Promise<Blob | null>(res => canvas.toBlob(res, 'image/jpeg', 0.7));
@@ -31,17 +16,22 @@ async function imageThumb(file: File) {
 
 async function pdfThumb(file: File) {
   const buf = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-  const page = await pdf.getPage(1);
-  const base = page.getViewport({ scale: 1 });
-  const scale = Math.min(1, MAX / Math.max(base.width, base.height)) * 2;
-  const v = page.getViewport({ scale });
-  const c = document.createElement('canvas');
-  c.width = v.width; c.height = v.height;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  await page.render({ canvas: c, canvasContext: ctx, viewport: v }).promise;
-  return toBlob(c);
+  const loadingTask = loadPdf(buf);
+  try {
+    const pdf = await loadingTask.promise;
+    const page = await pdf.getPage(1);
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(1, MAX / Math.max(base.width, base.height)) * 2;
+    const v = page.getViewport({ scale });
+    const c = document.createElement('canvas');
+    c.width = v.width; c.height = v.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    await page.render({ canvas: c, canvasContext: ctx, viewport: v }).promise;
+    return await toBlob(c);
+  } finally {
+    await loadingTask.destroy();
+  }
 }
 
 export async function makeThumbnail(file: File): Promise<Blob | null> {

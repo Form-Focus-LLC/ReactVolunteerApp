@@ -1,23 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
-import * as pdfjsLib from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { loadPdf } from '../utils/pdfjs';
 import { logError } from '../utils/logError';
 
-type MapWithUpsert = Map<any, any> & {
-  getOrInsertComputed?: (key: any, callback: (key: any) => any) => any;
-};
-
-if (typeof (Map.prototype as MapWithUpsert).getOrInsertComputed !== 'function') {
-  (Map.prototype as MapWithUpsert).getOrInsertComputed = function (key, callback) {
-    if (!this.has(key)) this.set(key, callback(key));
-    return this.get(key);
-  };
-}
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
-
-type PdfDocument = Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']>;
+type PdfDocument = Awaited<ReturnType<typeof loadPdf>['promise']>;
 
 type PdfPreviewProps = {
   blob: Blob;
@@ -49,7 +35,7 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
 
   useEffect(() => {
     let active = true;
-    let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
+    let loadingTask: ReturnType<typeof loadPdf> | null = null;
 
     setLoading(true);
     setRendering(false);
@@ -64,7 +50,7 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
         if (!active) return null;
         // This component only renders the page display list to a canvas; it
         // never instantiates PDF.js' annotation/scripting viewer layers.
-        loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+        loadingTask = loadPdf(new Uint8Array(buffer));
         return loadingTask.promise;
       })
       .then((loadedPdf) => {

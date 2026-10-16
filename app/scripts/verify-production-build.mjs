@@ -1,12 +1,27 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const distRoot = path.join(appRoot, 'dist')
 const assetExtensions = new Set(['.js', '.css'])
 const minifiedAssetPaths = []
 const failures = []
+const require = createRequire(import.meta.url)
+const { version: pdfjsVersion } = require('pdfjs-dist/package.json')
+
+// These are fetched at runtime, so a successful JS bundle is insufficient.
+for (const asset of ['standard_fonts/FoxitDingbats.pfb', 'standard_fonts/LiberationSans-Regular.ttf',
+  'cmaps/Adobe-Japan1-UCS2.bcmap', 'wasm/jbig2.wasm', 'wasm/jbig2_nowasm_fallback.js',
+  'wasm/openjpeg.wasm', 'wasm/openjpeg_nowasm_fallback.js', 'wasm/qcms_bg.wasm']) {
+  try {
+    const contents = await readFile(path.join(distRoot, 'pdfjs', pdfjsVersion, asset))
+    if (!contents.length) failures.push(`PDF runtime asset is empty: ${asset}`)
+  } catch {
+    failures.push(`Missing PDF runtime asset: ${asset}`)
+  }
+}
 
 async function collectFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true })

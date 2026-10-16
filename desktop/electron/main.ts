@@ -11,7 +11,8 @@ const DEVELOPMENT_CSP = [
   "connect-src 'self' http: https: ws: wss:",
   "img-src 'self' http: https: data: blob:",
   "style-src 'self' 'unsafe-inline'",
-  "script-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+  "font-src 'self' blob: data:",
   "worker-src 'self' blob:",
 ].join('; ');
 const PRODUCTION_CSP = [
@@ -19,7 +20,8 @@ const PRODUCTION_CSP = [
   "connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://firebasestorage.googleapis.com",
   "img-src 'self' https: data: blob:",
   "style-src 'self' 'unsafe-inline'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "font-src 'self' blob: data:",
   "worker-src 'self' blob:",
 ].join('; ');
 

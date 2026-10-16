@@ -51,6 +51,7 @@ jobs:
           npm ci --workspaces=false --no-audit
           npm audit --omit=dev --workspaces=false
           npm run build --workspaces=false
+          node ../scripts/verify-storage-runtime-auth.mjs
 
       - name: Verify Firebase/runtime configuration
         run: |
