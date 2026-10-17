@@ -45,7 +45,7 @@ Functions deploy in batches of ten. If a first deployment is interrupted, verify
 
 ## GitHub previews
 
-The prepared `dev` branch CI job uses the `development` GitHub Environment to deploy the dev backend plus its persistent dev site after the quality gate. The GitHub identity provider and deployment service account exist. The operator reported a successful run of `configure-dev-ci-permissions.mjs --apply` on 2026-10-16; the first GitHub-authenticated deployment remains pending. Local deployment uses the authenticated operator instead. Before enabling automation, its Firebase variables must all reference `tillerystreettrail-dev`, including `VITE_RECAPTCHA_PROVIDER=enterprise`. Google authentication uses the Environment's `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`; no service-account key belongs in the repository. Scope that identity to this repository, `refs/heads/dev`, and the `development` Environment.
+The `dev` branch CI job uses the `development` GitHub Environment to deploy the dev backend plus its persistent dev site after the quality gate. The operator applied `configure-dev-ci-permissions.mjs --apply` on 2026-10-16, and the first complete GitHub-authenticated deployment passed in [run 38989290564](https://github.com/mjohnsonatx/ReactVolunteerApp/actions/runs/38989290564) for `b169fa59`. Local deployment uses the authenticated operator instead. Its Firebase variables must all reference `tillerystreettrail-dev`, including `VITE_RECAPTCHA_PROVIDER=enterprise`. Google authentication uses the Environment's `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`; no service-account key belongs in the repository. The provider restricts that identity to this repository, `refs/heads/dev`, and the `development` Environment.
 
 Staging continues to use its existing preview-channel job. Production deployment still requires its separate main-branch workflows.
 
@@ -53,11 +53,11 @@ The `development` Environment's public Firebase values were aligned with the tes
 dev configuration on 2026-10-16, including the public VAPID key and Enterprise
 provider. The unused Analytics measurement ID was removed from that Environment.
 
-The first complete GitHub quality gate passed for `023bdee6`: 352 frontend tests,
-34 rules tests, 15 desktop tests, and 50 browser/callable tests. Workload Identity
-authentication succeeded. Deployment stopped during default Storage bucket
-discovery before publishing new resources; the explicit bucket configuration
-above addresses that lookup and still needs a successful CI deployment.
+The first complete GitHub quality gate passed for `023bdee6`, but its deployment
+stopped during default Storage bucket discovery. The retry for `b169fa59` passed
+352 frontend tests, 34 rules tests, 15 desktop tests, and 50 browser/callable tests,
+then deployed rules, indexes, all 84 Functions, and Hosting. The explicit bucket
+configuration above resolved the lookup failure without additional IAM grants.
 
 The build/test CI job runs on GitHub and needs no GCP deployment identity. To enable automatic dev deployment, create these resources in `tillerystreettrail-dev`:
 
@@ -97,7 +97,7 @@ The plan grants these roles to `tillery-volunteer-group`:
 
 The script checks that the legacy account has no unexpected project grants, there is no App Engine application, all deployed Functions have the expected runtime/build identities, and the inspected Cloud Run services and Scheduler jobs in `us-central1` use the six runtime accounts. It removes the legacy account's Editor binding before adding any `actAs` grant. The metadata role permits listing empty legacy Runtime Config; it does not permit reading variable values. Preflight fails if legacy config exists or if a preexisting custom role differs from the reviewed permissions.
 
-The script creates no keys and grants no project IAM administration, API-disable permission, broad Storage data access, or direct secret-payload access. Its default mode and cloud preflight have been checked. The operator's successful apply output confirms removal of the legacy Editor grant, creation of the metadata role, and application of the scoped deployment grants; an actual CI deployment has not yet validated them. All APIs and service agents are already provisioned. Firebase CLI still calls the legacy Service Usage `generateServiceIdentity` endpoint on deploy; permission requirements for that call must be checked during the first deployment, without automatically expanding CI privileges if it fails.
+The script creates no keys and grants no project IAM administration, API-disable permission, broad Storage data access, or direct secret-payload access. Its default mode and cloud preflight have been checked. The operator's successful apply output confirms removal of the legacy Editor grant, creation of the metadata role, and application of the scoped deployment grants. The successful GitHub deployment validated those grants against the existing dev resources, including Firebase CLI's legacy Service Usage `generateServiceIdentity` calls. All APIs and service agents were already provisioned; this does not validate first-time provisioning of new APIs or service agents.
 
 ## Gmail setup is separate
 
@@ -122,4 +122,13 @@ The hosted dev site exercises real Firebase services. Emulator transaction tests
 - Lint, frontend/Functions builds, development-isolation checks, and runtime-identity checks passed. The unit suite passed 327 tests; the emulator E2E suite passed 44 tests.
 - Eight live backend checks passed using two disposable fixture accounts: App Check acceptance/rejection, Firebase sign-in, the email-verification guard, notification preferences, device registration/removal and private-data rules, administrator access protection, forum posting/replies with Eventarc dispatch, and opt-out persistence. The exact test documents and accounts were removed afterward.
 
-Fixture emails were verified administratively for the backend check; this did not test inbox receipt. The device-registration check used a synthetic token that was removed before posting, so it did not test FCM delivery or an operating-system notification. Complete the manual two-browser flow above to verify those visible alerts. Gmail digest delivery remains disabled pending its separate dev secret.
+Fixture emails were verified administratively for the backend check; this did not test inbox receipt. The initial device-registration check used a synthetic token that was removed before posting, so it did not test FCM delivery or an operating-system notification.
+
+Later validation of the polling and responsive-layout release:
+
+- GitHub run `38989290564` passed the full quality gate and deployed `b169fa59`. All 84 Functions were then confirmed active with the expected dev runtime identities.
+- Live browser checks used real App Check and Firestore to submit multi-select and ranked ballots, reload their selections, replace votes, and verify server totals. A partial ranked ballot retained the configured K-point first-choice score. Both temporary polls and their votes were removed.
+- Profile and header layouts were checked with a signed-in emulator account at widths of 320, 390, 640, 768, 1024, 1100, 1280, and 1440 pixels. No horizontal overflow appeared; the account button stayed in the first header row, notification labels remained readable, and preference saving worked.
+- The user confirmed the browser permission dialog appeared on the hosted dev site. The real two-account forum-reply check then delivered exactly one notification, and clicking it opened the correct forum thread. This confirms that push path; it does not establish delivery for every browser, operating system, or notification topic.
+
+Gmail digest delivery remains disabled pending its separate dev secret.
