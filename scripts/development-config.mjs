@@ -21,6 +21,10 @@ export function validateDevelopmentEnvironment(env) {
 
 export function developmentFirebaseConfig(base) {
   const config = structuredClone(base);
+  // Pin the existing dev bucket instead of relying on default-bucket discovery,
+  // which returns 404 for the restricted deployment identity.
+  assert.equal(typeof base.storage?.rules, 'string', 'Expected the shared Storage rules file');
+  config.storage = [{ bucket: `${developmentProject}.firebasestorage.app`, rules: base.storage.rules }];
   for (const rule of config.hosting.headers || []) {
     for (const header of rule.headers || []) {
       header.value = header.value.replaceAll(

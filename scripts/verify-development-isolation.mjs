@@ -26,6 +26,8 @@ assert.throws(() => validateDevelopmentEnvironment({ ...valid, VITE_FIREBASE_VAP
 const base = JSON.parse(readFileSync(new URL('../firebase.json', import.meta.url), 'utf8'));
 const config = developmentFirebaseConfig(base);
 assert.equal(config.hosting.site, developmentProject);
+assert.deepEqual(config.storage, [{ bucket: `${developmentProject}.firebasestorage.app`, rules: base.storage.rules }]);
+assert.ok(!Array.isArray(base.storage), 'Production Storage config was mutated');
 assert.ok(!JSON.stringify(config).includes('https://us-central1-tillerystreettrail.cloudfunctions.net'));
 assert.ok(JSON.stringify(base).includes('https://us-central1-tillerystreettrail.cloudfunctions.net'), 'Production config was mutated');
 const script = `

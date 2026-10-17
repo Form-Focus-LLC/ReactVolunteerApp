@@ -34,6 +34,11 @@ npm run deploy:dev -- --apply --hosting-only
 
 The development deploy command rejects production project IDs, mismatched Auth/Storage/app settings, and emulator or automatic-verification flags. It generates a temporary Hosting configuration with the dev Functions origin in the content security policy. The production Hosting configuration remains separate.
 
+The generated Storage configuration explicitly targets
+`tillerystreettrail-dev.firebasestorage.app` with the shared rules file. This avoids
+Firebase CLI default-bucket discovery, which returned 404 under the restricted CI
+identity even though the bucket and its Firebase registration were present.
+
 `npm run verify:development` checks deployment targeting, runtime identities, CORS, App Check enforcement, and notification link isolation after Functions are built. The normal E2E suite continues to use disposable emulators.
 
 Functions deploy in batches of ten. If a first deployment is interrupted, verify the completed batches and rerun with `--backend-only --start-batch=N` to resume at the first incomplete batch. Afterward, `FIREBASE_PROJECT_ID=tillerystreettrail-dev node scripts/security-cloud.mjs verify-functions` checks the complete live inventory.
@@ -47,6 +52,12 @@ Staging continues to use its existing preview-channel job. Production deployment
 The `development` Environment's public Firebase values were aligned with the tested
 dev configuration on 2026-10-16, including the public VAPID key and Enterprise
 provider. The unused Analytics measurement ID was removed from that Environment.
+
+The first complete GitHub quality gate passed for `023bdee6`: 352 frontend tests,
+34 rules tests, 15 desktop tests, and 50 browser/callable tests. Workload Identity
+authentication succeeded. Deployment stopped during default Storage bucket
+discovery before publishing new resources; the explicit bucket configuration
+above addresses that lookup and still needs a successful CI deployment.
 
 The build/test CI job runs on GitHub and needs no GCP deployment identity. To enable automatic dev deployment, create these resources in `tillerystreettrail-dev`:
 
