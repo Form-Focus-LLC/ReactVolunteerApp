@@ -37,7 +37,8 @@ for (const [name, fn] of Object.entries(functions)) {
           : notifyFunctions.has(name) ? runtimeIdentity.notify : runtimeIdentity.data;
   assert.equal(endpoint.serviceAccountEmail, expected, `${name} runtime identity`);
   const secrets = endpoint.secretEnvironmentVariables || [];
-  const expectedSecret = secretFunctions.has(name) ? 'POLL_VOTE_SALT' : emailSecretFunctions.has(name) ? 'GMAIL_APP_PASSWORD' : null;
+  const expectedSecret = secretFunctions.has(name) ? 'POLL_VOTE_SALT'
+    : emailSecretFunctions.has(name) && process.env.WATERSHED_EMAIL_ENABLED === 'true' ? 'GMAIL_APP_PASSWORD' : null;
   assert.equal(secrets.length, expectedSecret ? 1 : 0, `${name} secret isolation`);
   if (expectedSecret) assert.equal(secrets[0].key, expectedSecret);
 }

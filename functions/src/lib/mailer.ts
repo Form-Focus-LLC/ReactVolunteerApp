@@ -5,15 +5,13 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { db } from './firebaseAdmin';
 import { sanitizeEmail, sanitizeSenderName } from '../shared';
 import { assertNotificationLease, type NotificationLease } from './notificationLease';
-import { projectId } from './environment';
 
 // The Gmail app password stays in Secret Manager. Only the notify identity can
 // read it, and only the digest and the admin status/test Functions bind it.
-// A fresh dev project can exercise push and admin settings before Gmail is set
-// up. Do not declare an unavailable secret: the CLI validates all declarations,
-// even when deploying an unrelated subset of Functions. Production always binds it.
-export const gmailAppPassword = projectId === 'tillerystreettrail-dev'
-  && process.env.WATERSHED_EMAIL_ENABLED !== 'true' ? undefined : defineSecret('GMAIL_APP_PASSWORD');
+// Email remains deferred in every real project until explicitly enabled.
+// Firebase validates secret declarations even when deploying other Functions.
+export const gmailAppPassword = process.env.WATERSHED_EMAIL_ENABLED === 'true'
+  ? defineSecret('GMAIL_APP_PASSWORD') : undefined;
 export const gmailSecrets = gmailAppPassword ? [gmailAppPassword] : [];
 
 const isEmulator = () => process.env.FUNCTIONS_EMULATOR === 'true';
