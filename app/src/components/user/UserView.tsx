@@ -69,7 +69,7 @@ export default function UserView() {
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6 lg:px-8 xl:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
           <div className="col-start-1 row-start-1 flex items-center gap-2">
             <Droplets className="text-teal-600" size={28} />
-            <span className="font-bold text-gray-800 whitespace-nowrap">WatershedCrew</span>
+            <span className="font-bold text-gray-800 whitespace-nowrap">Friends of Tillery Fields</span>
           </div>
           <nav aria-label="Primary navigation" className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1 sm:col-span-3 sm:justify-center sm:gap-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
           {navItems.map(n => (
@@ -116,7 +116,7 @@ export default function UserView() {
             <p className="mt-2">
               Contact: <a className="hover:text-teal-600" href="mailto:tilleryvolunteeradmin@gmail.com">tilleryvolunteeradmin@gmail.com</a>
             </p>
-            <p className="mt-2">(c) {new Date().getFullYear()} WatershedCrew</p>
+            <p className="mt-2">© {new Date().getFullYear()} Friends of Tillery Fields</p>
           </footer>
         </div>
       </main>

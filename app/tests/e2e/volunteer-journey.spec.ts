@@ -435,6 +435,12 @@ test('home shows current activity and supports voting and RSVP on desktop and mo
     });
     const poll = {
       question: 'Where should we plant native trees?', status: 'published',
+      description: [
+        'We are planning several volunteer sessions at Tillery Fields and want to learn when neighbors can join us. Please share the times that work best for you so we can plan accessible, useful work days together.',
+        'A typical session lasts about two hours. We will bring tools and supplies, and volunteers can help with cleanup, planting, or other projects at a pace that works for them. All experience levels are welcome.',
+        'Once dates are selected, we will coordinate with local partners and post event details. Your answers will help us make sure there is enough equipment and support for everyone who wants to take part.',
+        'If you have ideas for future work around the pond, trail, or native habitat, share them with the group. We hope to offer several chances to volunteer throughout the year.',
+      ].join('\n\n'),
       options: [{ id: 'pond', label: 'By the pond', order: 0 }, { id: 'trail', label: 'Along the trail', order: 1 }],
       audience: 'anyone', resultVisibility: 'afterVote', resultAudience: 'public',
       privateVotes: true, allowVoteChange: false, showParticipation: true,
