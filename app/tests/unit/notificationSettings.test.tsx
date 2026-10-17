@@ -39,18 +39,19 @@ beforeEach(() => {
 });
 
 describe('NotificationSettings', () => {
-  it('saves a topic choice as soon as it is toggled', async () => {
+  it('shows only push choices and saves a topic choice as soon as it is toggled', async () => {
     const user = userEvent.setup();
     render(<NotificationSettings />);
 
-    const box = await screen.findByLabelText('Daily email: Replies to my forum threads');
+    const box = await screen.findByLabelText('Push: Replies to my forum threads');
     expect(box).not.toBeChecked();
+    expect(screen.queryByText('Daily email')).not.toBeInTheDocument();
     await user.click(box);
 
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
-    expect(h.save.mock.calls[0][0].forumReplies).toEqual({ push: false, digest: true });
+    expect(h.save.mock.calls[0][0].forumReplies).toEqual({ push: true, digest: false });
     expect(await screen.findByText('Saved')).toBeInTheDocument();
-    expect(screen.getByText(/goes to member@example.com at 7 PM Central/)).toBeInTheDocument();
+    expect(screen.getByText(/push updates need at least one device/i)).toBeInTheDocument();
   });
 
   it('rolls back and explains when saving fails', async () => {
@@ -72,7 +73,7 @@ describe('NotificationSettings', () => {
     await user.click(await screen.findByRole('button', { name: /turn on/i }));
     await waitFor(() => expect(h.enable).toHaveBeenCalled());
     expect(await screen.findByRole('button', { name: /turn off/i })).toBeInTheDocument();
-    expect(screen.getByText(/choose which updates to push/i)).toBeInTheDocument();
+    expect(screen.getByText(/choose which updates to push in the settings below/i)).toBeInTheDocument();
   });
 
   it('tells iPhone visitors to add the site to the Home Screen first', async () => {
@@ -82,14 +83,13 @@ describe('NotificationSettings', () => {
     expect(screen.queryByRole('button', { name: /turn on/i })).not.toBeInTheDocument();
   });
 
-  it('requires a verified email and explains a digest that is not switched on yet', async () => {
+  it('requires a verified email to change push settings', async () => {
     h.ctx = { currentUser: { id: 'u1', email: 'member@example.com', emailVerified: false } };
     h.load.mockResolvedValue({ preferences: defaultNotificationPreferences(), digestAvailable: false, pushDevices: 0 });
     render(<NotificationSettings />);
 
     expect(await screen.findByText(/verify your email address/i)).toBeInTheDocument();
     expect(screen.getByLabelText('Push: New forum posts')).toBeDisabled();
-    expect(screen.getByLabelText('Daily email: New forum posts')).toBeDisabled();
-    expect(screen.getByText(/has not been switched on by the site administrators/i)).toBeInTheDocument();
+    expect(screen.queryByText('Daily email')).not.toBeInTheDocument();
   });
 });

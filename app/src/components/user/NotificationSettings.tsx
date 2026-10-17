@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellOff, Check, Loader2, Mail, Share, Smartphone } from 'lucide-react';
+import { Bell, BellOff, Check, Loader2, Share, Smartphone } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
   disablePushOnThisDevice,
@@ -14,7 +14,6 @@ import {
 } from '../../services/notifications';
 import { logError } from '../../utils/logError';
 import {
-  DIGEST_TIME_LABEL,
   NOTIFICATION_TOPICS,
   NOTIFICATION_TOPIC_LABELS,
   type NotificationPreferences,
@@ -74,10 +73,10 @@ export default function NotificationSettings() {
     }
   };
 
-  const toggle = (topic: NotificationTopic, channel: 'push' | 'digest') => {
+  const toggle = (topic: NotificationTopic) => {
     if (!settings) return;
     const current = settings.preferences[topic];
-    save({ ...settings.preferences, [topic]: { ...current, [channel]: !current[channel] } });
+    save({ ...settings.preferences, [topic]: { ...current, push: !current.push } });
   };
 
   const toggleDevice = async () => {
@@ -160,16 +159,15 @@ export default function NotificationSettings() {
         {!settings && !loadError && <p className="text-sm text-gray-500"><Loader2 size={14} className="inline animate-spin" /> Loading…</p>}
         {settings && (
           <fieldset className="min-w-0 text-sm">
-            <legend className="sr-only">Choose how you hear about each kind of update</legend>
-            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_5rem_7rem] gap-3 pb-2 text-xs font-medium text-gray-500 sm:grid">
+            <legend className="sr-only">Choose which updates to push</legend>
+            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_5rem] gap-3 pb-2 text-xs font-medium text-gray-500 sm:grid">
               <span>Update</span>
               <span className="flex items-center justify-center gap-1 whitespace-nowrap"><Bell size={14} /> Push</span>
-              <span className="flex items-center justify-center gap-1 whitespace-nowrap"><Mail size={14} /> Daily email</span>
             </div>
             <div className="divide-y divide-gray-100">
               {NOTIFICATION_TOPICS.map(topic => (
-                <div key={topic} role="group" aria-labelledby={`notification-topic-${topic}`} className="grid grid-cols-2 items-center gap-x-3 gap-y-1 py-3 sm:grid-cols-[minmax(0,1fr)_5rem_7rem]">
-                  <div className="col-span-2 min-w-0 sm:col-span-1">
+                <div key={topic} role="group" aria-labelledby={`notification-topic-${topic}`} className="grid grid-cols-[minmax(0,1fr)_5rem] items-center gap-x-3 gap-y-1 py-3">
+                  <div className="min-w-0">
                     <span id={`notification-topic-${topic}`} className="block font-medium text-gray-800">{NOTIFICATION_TOPIC_LABELS[topic].label}</span>
                     <span className="block text-xs text-gray-500">{NOTIFICATION_TOPIC_LABELS[topic].description}</span>
                   </div>
@@ -179,33 +177,19 @@ export default function NotificationSettings() {
                       aria-label={`Push: ${NOTIFICATION_TOPIC_LABELS[topic].label}`}
                       checked={settings.preferences[topic].push}
                       disabled={!verified || saving}
-                      onChange={() => toggle(topic, 'push')}
+                      onChange={() => toggle(topic)}
                       className="w-4 h-4 accent-teal-600"
                     />
                     <span className="sm:sr-only">Push</span>
-                  </label>
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-gray-600 sm:justify-center">
-                    <input
-                      type="checkbox"
-                      aria-label={`Daily email: ${NOTIFICATION_TOPIC_LABELS[topic].label}`}
-                      checked={settings.preferences[topic].digest}
-                      disabled={!verified || saving || (!settings.digestAvailable && !settings.preferences[topic].digest)}
-                      onChange={() => toggle(topic, 'digest')}
-                      className="w-4 h-4 accent-teal-600"
-                    />
-                    <span className="whitespace-nowrap sm:sr-only">Daily email</span>
                   </label>
                 </div>
               ))}
             </div>
           </fieldset>
         )}
-        {settings && (
+        {settings && pushChosen && settings.pushDevices === 0 && (
           <p className="text-xs text-gray-500 mt-3 break-words [overflow-wrap:anywhere]">
-            {settings.digestAvailable
-              ? `The daily email goes to ${currentUser.email} at ${DIGEST_TIME_LABEL}, only on days with something new.`
-              : 'The daily email digest has not been switched on by the site administrators yet.'}
-            {pushChosen && settings.pushDevices === 0 && ' Push updates need at least one device turned on above.'}
+            Push updates need at least one device turned on above.
           </p>
         )}
       </div>

@@ -20,7 +20,7 @@ const sections = [
       'To review and respond to messages you submit from your user profile, including the topic you choose and the freeform message you provide.',
       'To protect the site from abuse, enforce moderation decisions, maintain security, troubleshoot errors, measure site usage with Google Analytics, and improve reliability.',
       'To send messages related to volunteer coordination, account activity, mailing-list subscriptions, or changes to services and policies.',
-      'Only if you opt in: to send push notifications to the devices you enable and a once-a-day digest email to your account email address about replies in your forum threads, new forum posts, and new volunteer events. Digest emails are sent through the site’s Gmail account.',
+      'Only if you opt in: to send push notifications to the devices you enable about replies in your forum threads, new forum posts, and new volunteer events.',
     ],
   },
   {
@@ -47,7 +47,7 @@ const sections = [
       'You can message the site administrator from your signed-in profile by choosing a topic and sending a short freeform message.',
       'You can delete your account from account settings or request help from an administrator. This removes your sign-in, profile, uploads, RSVPs, support messages, event comments, member vote records, notification settings and push registrations, error logs linked to your account, and matching volunteer or mailing-list entries. Your forum posts and replies are retained with their author details and text removed; aggregate poll totals may remain.',
       'You can unsubscribe from mailing-list communications by contacting the site administrator or using any unsubscribe process provided in a message.',
-      'Notifications are off unless you turn them on. You can change or stop push notifications and the daily digest at any time from the Notifications section of your profile; signing out also turns off push on that browser.',
+      'Notifications are off unless you turn them on. You can change or stop push notifications at any time from the Notifications section of your profile; signing out also turns off push on that browser.',
       'You can control cookies and similar storage through your browser, though blocking essential storage may prevent sign-in or security features from working.',
     ],
   },
