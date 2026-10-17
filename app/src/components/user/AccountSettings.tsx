@@ -72,7 +72,7 @@ export default function AccountSettings() {
           <div className="px-6 py-4">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3 min-w-0">
-                <User size={18} className="text-gray-400 mt-0.5" />
+                <User size={18} className="shrink-0 text-gray-400 mt-0.5" />
                 <div className="min-w-0">
                   <p className="text-xs text-gray-500">Username</p>
                   {editingProfile ? (
@@ -114,7 +114,7 @@ export default function AccountSettings() {
           <div className="px-6 py-4">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
-                <Mail size={18} className="text-gray-400" />
+                <Mail size={18} className="shrink-0 text-gray-400" />
                 <div className="min-w-0">
                   <p className="text-xs text-gray-500">Email Address</p>
                   <p className="text-sm font-medium text-gray-800 truncate">{currentUser.email}</p>
@@ -129,7 +129,7 @@ export default function AccountSettings() {
           <div className="px-6 py-4">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
-                <KeyRound size={18} className="text-gray-400" />
+                <KeyRound size={18} className="shrink-0 text-gray-400" />
                 <div>
                   <p className="text-xs text-gray-500">Password</p>
                   <p className="text-sm text-gray-600">********</p>
@@ -156,7 +156,7 @@ export default function AccountSettings() {
         <div className="px-6 py-5 bg-red-50/50 border-t border-red-100">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <Trash2 size={18} className="text-red-400" />
+              <Trash2 size={18} className="shrink-0 text-red-400" />
               <div>
                 <p className="text-sm font-semibold text-red-700">Delete Account</p>
                 <p className="text-xs text-red-500">Permanently remove your account and associated data.</p>

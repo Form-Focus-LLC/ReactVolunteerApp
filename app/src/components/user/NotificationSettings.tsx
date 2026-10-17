@@ -105,7 +105,7 @@ export default function NotificationSettings() {
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-      <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
+      <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2"><Bell size={18} className="text-teal-600" />Notifications</h3>
         <span className="text-xs text-gray-500" aria-live="polite">
           {saving && <><Loader2 size={12} className="inline animate-spin" /> Saving…</>}
@@ -113,10 +113,10 @@ export default function NotificationSettings() {
         </span>
       </div>
 
-      <div className="px-6 py-4 border-b border-gray-50">
-        <div className="flex items-start justify-between gap-4">
+      <div className="px-4 sm:px-6 py-4 border-b border-gray-50">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
           <div className="flex items-start gap-3 min-w-0">
-            <Smartphone size={18} className="text-gray-400 mt-0.5" />
+            <Smartphone size={18} className="shrink-0 text-gray-400 mt-0.5" />
             <div className="min-w-0">
               <p className="text-sm font-medium text-gray-800">Push notifications on this device</p>
               {support === 'supported' && (
@@ -149,33 +149,31 @@ export default function NotificationSettings() {
           )}
         </div>
         {deviceEnabled && !pushChosen && settings && (
-          <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mt-3">Choose which updates to push in the table below.</p>
+          <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mt-3">Choose which updates to push in the settings below.</p>
         )}
       </div>
 
-      <div className="px-6 py-4">
+      <div className="px-4 sm:px-6 py-4">
         {!verified && <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mb-3">Verify your email address to turn on notifications.</p>}
         {loadError && <p className="text-xs text-red-500 mb-3">{loadError}</p>}
         {error && <p className="text-xs text-red-500 mb-3" role="alert">{error}</p>}
         {!settings && !loadError && <p className="text-sm text-gray-500"><Loader2 size={14} className="inline animate-spin" /> Loading…</p>}
         {settings && (
-          <table className="w-full text-sm">
-            <caption className="sr-only">Choose how you hear about each kind of update</caption>
-            <thead>
-              <tr className="text-xs text-gray-500">
-                <th scope="col" className="text-left font-medium pb-2">Update</th>
-                <th scope="col" className="font-medium pb-2 w-16"><Bell size={14} className="inline" /> Push</th>
-                <th scope="col" className="font-medium pb-2 w-20"><Mail size={14} className="inline" /> Daily email</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
+          <fieldset className="min-w-0 text-sm">
+            <legend className="sr-only">Choose how you hear about each kind of update</legend>
+            <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_5rem_7rem] gap-3 pb-2 text-xs font-medium text-gray-500 sm:grid">
+              <span>Update</span>
+              <span className="flex items-center justify-center gap-1 whitespace-nowrap"><Bell size={14} /> Push</span>
+              <span className="flex items-center justify-center gap-1 whitespace-nowrap"><Mail size={14} /> Daily email</span>
+            </div>
+            <div className="divide-y divide-gray-100">
               {NOTIFICATION_TOPICS.map(topic => (
-                <tr key={topic}>
-                  <th scope="row" className="text-left font-normal py-3 pr-3">
-                    <span className="block font-medium text-gray-800">{NOTIFICATION_TOPIC_LABELS[topic].label}</span>
+                <div key={topic} role="group" aria-labelledby={`notification-topic-${topic}`} className="grid grid-cols-2 items-center gap-x-3 gap-y-1 py-3 sm:grid-cols-[minmax(0,1fr)_5rem_7rem]">
+                  <div className="col-span-2 min-w-0 sm:col-span-1">
+                    <span id={`notification-topic-${topic}`} className="block font-medium text-gray-800">{NOTIFICATION_TOPIC_LABELS[topic].label}</span>
                     <span className="block text-xs text-gray-500">{NOTIFICATION_TOPIC_LABELS[topic].description}</span>
-                  </th>
-                  <td className="text-center">
+                  </div>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-gray-600 sm:justify-center">
                     <input
                       type="checkbox"
                       aria-label={`Push: ${NOTIFICATION_TOPIC_LABELS[topic].label}`}
@@ -184,8 +182,9 @@ export default function NotificationSettings() {
                       onChange={() => toggle(topic, 'push')}
                       className="w-4 h-4 accent-teal-600"
                     />
-                  </td>
-                  <td className="text-center">
+                    <span className="sm:sr-only">Push</span>
+                  </label>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-gray-600 sm:justify-center">
                     <input
                       type="checkbox"
                       aria-label={`Daily email: ${NOTIFICATION_TOPIC_LABELS[topic].label}`}
@@ -194,14 +193,15 @@ export default function NotificationSettings() {
                       onChange={() => toggle(topic, 'digest')}
                       className="w-4 h-4 accent-teal-600"
                     />
-                  </td>
-                </tr>
+                    <span className="whitespace-nowrap sm:sr-only">Daily email</span>
+                  </label>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </fieldset>
         )}
         {settings && (
-          <p className="text-xs text-gray-500 mt-3">
+          <p className="text-xs text-gray-500 mt-3 break-words [overflow-wrap:anywhere]">
             {settings.digestAvailable
               ? `The daily email goes to ${currentUser.email} at ${DIGEST_TIME_LABEL}, only on days with something new.`
               : 'The daily email digest has not been switched on by the site administrators yet.'}

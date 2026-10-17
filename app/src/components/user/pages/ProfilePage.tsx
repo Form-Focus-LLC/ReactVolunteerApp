@@ -44,15 +44,15 @@ export default function ProfilePage() {
   const myRsvps = rsvps.filter(r => r.userId === currentUser.id);
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-4xl space-y-6">
       <AccountSettings />
       <NotificationSettings />
       <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <div className="flex items-center gap-4 mb-6">
-          <div className="w-16 h-16 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={32} /></div>
-          <div><h2 className="text-2xl font-bold text-gray-800">{currentUser.userName ? `@${currentUser.userName}` : 'My Profile'}</h2><p className="text-gray-500">{currentUser.email}</p>
+        <div className="flex flex-wrap items-center gap-4 mb-6">
+          <div className="w-16 h-16 shrink-0 rounded-full bg-teal-100 flex items-center justify-center text-teal-600"><User size={32} /></div>
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]"><h2 className="text-2xl font-bold text-gray-800">{currentUser.userName ? `@${currentUser.userName}` : 'My Profile'}</h2><p className="text-gray-500">{currentUser.email}</p>
             {isAdmin && <span className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full mt-1"><Shield size={10} />Admin</span>}</div>
-          <button onClick={handleSignOut} className="ml-auto flex items-center gap-2 px-4 py-2 text-gray-500 hover:bg-gray-100 rounded-xl text-sm"><LogOut size={16} />Sign Out</button>
+          <button onClick={handleSignOut} className="flex w-full shrink-0 items-center justify-center gap-2 px-4 py-2 text-gray-500 hover:bg-gray-100 rounded-xl text-sm sm:ml-auto sm:w-auto"><LogOut size={16} />Sign Out</button>
         </div>
         <div className={`grid ${PUBLIC_DOCUMENTS_ENABLED ? 'grid-cols-3' : 'grid-cols-2'} gap-4 text-center`}>
           <div className="bg-gray-50 rounded-xl p-4"><div className="text-2xl font-bold text-teal-600">{myComments.length}</div><div className="text-sm text-gray-500">Comments</div></div>

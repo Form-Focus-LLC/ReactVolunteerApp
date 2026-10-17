@@ -66,22 +66,24 @@ export default function UserView() {
   return (
     <div className="public-site-theme min-h-screen bg-gradient-to-br from-gray-100 via-amber-50 to-teal-50 text-gray-800">
       <header className="sticky top-0 z-[1800] bg-white/95 backdrop-blur border-b border-gray-200 shadow-sm">
-        <div className="px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2 mr-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6 lg:px-8 xl:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
+          <div className="col-start-1 row-start-1 flex items-center gap-2">
             <Droplets className="text-teal-600" size={28} />
             <span className="font-bold text-gray-800 whitespace-nowrap">WatershedCrew</span>
           </div>
-          <nav aria-label="Primary navigation" className="flex flex-wrap items-center gap-2 min-w-0">
+          <nav aria-label="Primary navigation" className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1 sm:col-span-3 sm:justify-center sm:gap-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
           {navItems.map(n => (
             <AppLink key={n.id} to={pathForPage(n.id)} onClick={() => setSelectedPost(null)}
               aria-current={page === n.id || page === `${n.id.replace(/s$/, '')}Detail` ? 'page' : undefined}
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap ${page === n.id ? 'bg-teal-100 text-teal-700' : 'text-gray-600 hover:bg-gray-100'}`}>
+              className={`flex items-center gap-2 px-2 py-2 sm:px-3 rounded-lg text-sm font-medium whitespace-nowrap ${page === n.id ? 'bg-teal-100 text-teal-700' : 'text-gray-600 hover:bg-gray-100'}`}>
               <n.icon size={18} />{n.label}
             </AppLink>
           ))}
           </nav>
-          <AboutMe variant="topbar" />
-          <div className="ml-auto">
+          <div className="col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:justify-self-end xl:col-start-3">
+            <AboutMe variant="topbar" />
+          </div>
+          <div className="col-start-2 row-start-1 justify-self-end sm:col-start-3 xl:col-start-4">
             <AccountMenu embedded />
           </div>
         </div>
@@ -91,7 +93,7 @@ export default function UserView() {
       {DEVELOPMENT_PREVIEW && <p role="status" className="bg-amber-100 px-6 py-3 text-sm text-amber-950">Development preview: test data only. Use an email address you control to verify your account.</p>}
       <VerifyEmailBanner />
 
-      <main className="p-6 sm:p-8 overflow-auto">
+      <main className="p-4 sm:p-8 overflow-auto">
         <div>
           {page === 'home' && <HomePage />}
           {page === 'events' && <EventsPage />}
