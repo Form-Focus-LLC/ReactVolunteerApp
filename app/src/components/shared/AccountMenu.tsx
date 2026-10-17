@@ -19,7 +19,7 @@ export default function AccountMenu({ embedded = false, adminOnly = false }: { e
             className="h-11 max-w-[11rem] rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center gap-2 px-3 shadow-lg ring-2 ring-white"
           >
             <User size={20} className="flex-shrink-0" />
-            <span className="text-sm font-semibold truncate">Hi, {username}</span>
+            <span className={`text-sm font-semibold truncate ${embedded ? 'hidden sm:block' : ''}`}>Hi, {username}</span>
           </button>
           {accountMenuOpen && (
             <>

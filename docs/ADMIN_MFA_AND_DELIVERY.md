@@ -82,14 +82,16 @@ Set the following Environment variables where applicable:
 - `VITE_FIREBASE_APP_ID`
 - `VITE_FIREBASE_MEASUREMENT_ID`
 - `VITE_RECAPTCHA_SITE_KEY`
+- `VITE_RECAPTCHA_PROVIDER` (`enterprise` for the isolated dev project)
+- `VITE_FIREBASE_VAPID_KEY` (required by the dev deployment guard; enables browser push notifications, see `docs/NOTIFICATIONS.md`)
 
 Use GitHub OIDC/Google Workload Identity Federation; do not store a service-account JSON key in GitHub. Use separate deployment service accounts for Hosting and backend environments when possible, granting each only its required deploy roles.
 
-The current app and Functions contain production-project assumptions, so `dev` and `staging` deploy only Firebase Hosting preview channels and still talk to the production Firebase backend. Treat those previews as production-data surfaces and use disposable test records only. Full isolated dev/staging Firebase projects require a separate configuration/runtime-identity refactor before enabling backend deployment to them.
+The `dev` configuration now uses the isolated `tillerystreettrail-dev` Firebase project and persistent development site. See [DEVELOPMENT_FIREBASE.md](DEVELOPMENT_FIREBASE.md) for its setup and current CI access status. The `staging` Hosting preview still uses the production Firebase backend; treat that preview as a production-data surface.
 
 ## Workflow behavior
 
-- `.github/workflows/ci.yml`: full quality gate for pushes and pull requests targeting `dev`, `staging`, or `main`; a successful push to `dev` or `staging` then updates the matching 30-day Hosting preview channel.
+- `.github/workflows/ci.yml`: full quality gate for pushes and pull requests targeting `dev`, `staging`, or `main`; once its deployment identity is configured, a successful `dev` push deploys the isolated dev backend and persistent site. A successful `staging` push updates its 30-day Hosting preview channel.
 - `.github/workflows/deploy-hosting.yml`: live Hosting is a confirmed, protected, manual action from `main`.
 - `.github/workflows/deploy-backend.yml`: reruns audits, builds, unit/rules/integration tests, then deploys Functions in bounded batches and deploys Firestore/Storage policy. It is a confirmed, protected, manual action from `main`.
 - `.github/workflows/release.yml`: tags continue to produce GitHub releases; tags do not deploy Firebase.

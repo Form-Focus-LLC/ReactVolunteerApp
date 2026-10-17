@@ -4,7 +4,7 @@ import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
 import { connectStorageEmulator, getStorage } from "firebase/storage";
 import { getAnalytics } from "firebase/analytics";
-import { getToken, initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
+import { getToken, initializeAppCheck, ReCaptchaV3Provider, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -51,7 +51,9 @@ if (import.meta.env.DEV && !useEmulators) {
 export const appCheck = useEmulators
   ? null
   : initializeAppCheck(app, {
-      provider: new ReCaptchaV3Provider(import.meta.env.VITE_RECAPTCHA_SITE_KEY),
+      provider: import.meta.env.VITE_RECAPTCHA_PROVIDER === 'enterprise'
+        ? new ReCaptchaEnterpriseProvider(import.meta.env.VITE_RECAPTCHA_SITE_KEY)
+        : new ReCaptchaV3Provider(import.meta.env.VITE_RECAPTCHA_SITE_KEY),
       isTokenAutoRefreshEnabled: true,
     });
 if (import.meta.env.DEV && appCheck) {
@@ -62,5 +64,5 @@ if (import.meta.env.DEV && appCheck) {
 
 
 // The credential handoff page intentionally has no analytics or third-party tracking.
-export const analytics = useEmulators || window.location.pathname === '/desktop-sign-in' ? null : getAnalytics(app);
+export const analytics = useEmulators || !firebaseConfig.measurementId || window.location.pathname === '/desktop-sign-in' ? null : getAnalytics(app);
 export default app;

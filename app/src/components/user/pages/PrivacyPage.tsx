@@ -10,6 +10,7 @@ const sections = [
       'Volunteer activity details, including signups, event RSVPs, mailing-list subscriptions, forum posts and replies, event comments and reports, poll answers, flags, profile updates, messages you send to the site administrator, and documents or files you choose to upload.',
       'When you view polls, a random identifier stored in your browser is sent with poll requests. For guest votes, the voting function hashes it with the poll ID and a server-side secret before storing a voter key. This limits repeat votes from one browser; it does not identify one person.',
       'Technical and usage data, including browser and device details, page URLs and error diagnostics, IP addresses used for abuse limits, Firebase App Check information, and Google Analytics usage events. Error records can include your account ID when you are signed in.',
+      'If you turn on notifications: your choices for each kind of update and, for each browser or device where you enable push notifications, a push registration token issued by Firebase Cloud Messaging.',
     ],
   },
   {
@@ -19,6 +20,7 @@ const sections = [
       'To review and respond to messages you submit from your user profile, including the topic you choose and the freeform message you provide.',
       'To protect the site from abuse, enforce moderation decisions, maintain security, troubleshoot errors, measure site usage with Google Analytics, and improve reliability.',
       'To send messages related to volunteer coordination, account activity, mailing-list subscriptions, or changes to services and policies.',
+      'Only if you opt in: to send push notifications to the devices you enable about replies in your forum threads, new forum posts, and new volunteer events.',
     ],
   },
   {
@@ -43,8 +45,9 @@ const sections = [
     items: [
       'You can update account profile details from your profile or account settings when signed in.',
       'You can message the site administrator from your signed-in profile by choosing a topic and sending a short freeform message.',
-      'You can delete your account from account settings or request help from an administrator. This removes your sign-in, profile, uploads, RSVPs, support messages, event comments, member vote records, error logs linked to your account, and matching volunteer or mailing-list entries. Your forum posts and replies are retained with their author details and text removed; aggregate poll totals may remain.',
+      'You can delete your account from account settings or request help from an administrator. This removes your sign-in, profile, uploads, RSVPs, support messages, event comments, member vote records, notification settings and push registrations, error logs linked to your account, and matching volunteer or mailing-list entries. Your forum posts and replies are retained with their author details and text removed; aggregate poll totals may remain.',
       'You can unsubscribe from mailing-list communications by contacting the site administrator or using any unsubscribe process provided in a message.',
+      'Notifications are off unless you turn them on. You can change or stop push notifications at any time from the Notifications section of your profile; signing out also turns off push on that browser.',
       'You can control cookies and similar storage through your browser, though blocking essential storage may prevent sign-in or security features from working.',
     ],
   },
@@ -54,6 +57,7 @@ const sections = [
       'We keep active records while needed to provide the site. Account deletion removes or anonymizes the records described above. Guest poll votes and records submitted independently without your account may not be linked to your account deletion request.',
       'Account-linked rate-limit records are removed on account deletion. Other rate-limit records carry expiration timestamps and depend on the configured database cleanup policy. Service-provider logs and backups may persist under the provider’s retention settings; contact us if you need help with a specific record or deletion request.',
       'We use Firebase security rules, server-side callable functions, authentication checks, and role-based admin access to limit who can read or change data.',
+      'Queued digest items are deleted after they are emailed or within three days. Push registrations are deleted when you turn push off, sign out, or the browser reports them as no longer valid.',
       'No online service can guarantee perfect security, but we work to protect information using reasonable technical and organizational safeguards.',
     ],
   },

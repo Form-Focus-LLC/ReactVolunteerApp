@@ -29,6 +29,7 @@ import { useUserData } from '../hooks/useUserData';
 import { useRoute } from '../hooks/useRoute';
 import { pathForAdminTab, pathForPage } from '../router/routes';
 import { requestPasswordReset } from '../services/accountService';
+import { disablePushOnThisDevice } from '../services/notifications';
 import BackendProgressOverlay from '../components/shared/BackendProgressOverlay';
 import {
   resolveTotpChallenge,
@@ -547,7 +548,11 @@ const submitReport = async (e) => {
 
   const handleSignOut = async () => {
     try {
-      await runBackendTask('Signing you out...', () => signOut(auth));
+      await runBackendTask('Signing you out...', async () => {
+        // A shared browser should stop receiving this member's notifications.
+        await disablePushOnThisDevice().catch(err => logError(err, 'handleSignOut-push'));
+        await signOut(auth);
+      });
       setPage('home');
       setView('user');
     } catch (err) {

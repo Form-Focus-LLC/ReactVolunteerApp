@@ -34,7 +34,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `firebase_rules/`
 
-- `firebase_rules/firestore.rules` - Keeps event comments, comment reports, polls, and poll votes admin-read/callable-write only, restricts direct Firestore writes, closes username reservations/report records to clients, hides unapproved forum posts and unpublished overlays from non-admins, limits contact messages to their sender or admins, and leaves sensitive mutations to callable Functions while preserving allowed reads.
+- `firebase_rules/firestore.rules` - Keeps event comments, comment reports, polls, and poll votes admin-read/callable-write only, restricts direct Firestore writes, closes username reservations/report records to clients, hides unapproved forum posts and unpublished overlays from non-admins, limits contact messages to their sender or admins, denies every client access to notification settings, push tokens, digest queues, and email settings, and leaves sensitive mutations to callable Functions while preserving allowed reads.
 - `firebase_rules/storage.rules` - Enforces Firebase Storage access for documents, background images, site-content profile images, and admin-only event images (JPEG/PNG/WebP up to 5 MB) with public read.
 
 ## `shared/`
@@ -53,6 +53,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `shared/src/eventComments.ts` - Validates event comment bodies, batch sizes, report reasons, and the public/anonymous author label.
 - `shared/src/polls.ts` - Defines poll status/audience/result-visibility enums, option limits (2-15), sanitizers, window-state helpers, and the deterministic vote document id.
 - `shared/src/csvSafe.ts` - Escapes CSV fields against spreadsheet formula injection and builds the mailing-list export plus its predictable file name.
+- `shared/src/notifications.ts` - Defines opt-in notification topics, default-off preferences, reply recipients, push/digest message wording, same-site link checks, the 7 PM Central digest schedule, and the escaped digest email.
 
 ## `functions/`
 
@@ -80,6 +81,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `functions/src/callables/eventComments.ts` - Callables for listing (batched), posting, editing, deleting, reporting, and moderating event discussion comments.
 - `functions/src/callables/polls.ts` - Admin poll CRUD/status callables plus public poll listing, retrieval, server-side tallies, and duplicate-proof vote casting.
 - `functions/src/callables/mailingList.ts` - Admin-only mailing-list CSV export callable with formula-injection-safe escaping.
+- `functions/src/callables/notifications.ts` - Member notification preference and push-token callables, plus admin digest email settings, status, and test-email callables (the Gmail app password stays in Secret Manager).
 - `functions/src/callables/forum.ts` - Implements forum post, reply, vote, and report callables with private report records and per-user reported-state tracking.
 - `functions/src/callables/public.ts` - Implements public volunteer signup, mailing-list subscription, and signed-in profile message callables.
 
@@ -88,6 +90,8 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `functions/src/lib/firebaseAdmin.ts` - Initializes Firebase Admin Auth, Firestore, and Storage clients.
 - `functions/src/lib/guards.ts` - Provides auth, admin, App Check, and client IP guards for callable Functions.
 - `functions/src/lib/ids.ts` - Generates lowercase alphanumeric ids used for event image object names.
+- `functions/src/lib/mailer.ts` - Loads admin email settings and sends Gmail SMTP mail with the `GMAIL_APP_PASSWORD` secret (rendered locally under the emulator).
+- `functions/src/lib/notify.ts` - Looks up member preferences and subscribers, sends FCM push (pruning dead tokens), queues digest lines, and dedupes announcements.
 - `functions/src/lib/options.ts` - Defines shared callable Function runtime options, CORS allowlist, and production App Check enforcement.
 - `functions/src/lib/rateLimiter.ts` - Provides Firestore-backed rate limiting for callable endpoints.
 - `functions/src/lib/userData.ts` - Deletes or anonymizes user-owned Firestore, forum report metadata, and Storage data from trusted server code.
@@ -95,6 +99,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 ## `functions/src/triggers/`
 
 - `functions/src/triggers/eventMediaCleanup.ts` - Firestore trigger that deletes orphaned event images from Storage when an admin removes them, and clears the whole event folder when an event is deleted.
+- `functions/src/triggers/notifications.ts` - Announces approved forum posts, new forum replies, and new events to opted-in members, and sends the daily digest email at 7 PM Central.
 
 ## `app/`
 
@@ -112,7 +117,9 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 ## `app/public/`
 
-- `app/public/favicon.svg` - Browser favicon served directly by Vite.
+- `app/public/icons/` - WatershedCrew app icon (SVG favicon, 192/512 PNG, maskable, Apple touch icon, and notification badge).
+- `app/public/manifest.webmanifest` - Installable-app manifest used for Add to Home Screen and iPhone/iPad web push.
+- `app/public/sw.js` - Push-only service worker that shows notifications and opens their same-site link; it caches nothing.
 - `app/public/icons.svg` - Public SVG icon asset copied into production builds.
 
 ## `app/scripts/`
@@ -166,6 +173,8 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/services/eventComments.ts` - Callable-backed wrappers for listing, posting, editing, deleting, reporting, and moderating event comments.
 - `app/src/services/eventImages.ts` - Client image pipeline: validation, upload ticket, resumable upload with progress, thumbnail, and callable-confirmed attachment plus caption/cover/delete helpers.
 - `app/src/services/mailingListExport.ts` - Requests the admin CSV export callable and turns the response into a browser download.
+- `app/src/services/notifications.ts` - Detects push support (including iPhone Home Screen installs), registers/unregisters this browser with FCM, and loads/saves member notification preferences.
+- `app/src/services/emailDelivery.ts` - Admin wrappers for digest email settings and the test email, safe for the desktop app to reuse.
 - `app/src/services/polls.ts` - Callable-backed poll listing, retrieval, results, voting, and admin poll management wrappers.
 - `app/src/services/storageUrls.ts` - Resolves and caches download URLs from trusted Storage paths at render time.
 - `app/src/services/forumAnonymization.ts` - Compatibility wrapper that delegates forum anonymization to callable Functions.
@@ -204,6 +213,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/components/admin/AdminEvents.tsx` - Lists events, opens create/edit/delete flows, and exposes per-event image management, comment moderation, and comment reports.
 - `app/src/components/admin/AdminForum.tsx` - Lets admins moderate forum posts, replies, report reasons, flags, votes, and user context.
 - `app/src/components/admin/AdminMailing.tsx` - Shows mailing-list subscribers with subscription dates/status, an empty-state message, and a formula-safe CSV export with success/failure feedback.
+- `app/src/components/admin/AdminEmailSettings.tsx` - Admin daily-digest settings: sender Gmail address/name, on/off switch, password-configured status, last run, and a test email.
 - `app/src/components/admin/AdminEventImages.tsx` - Admin event image manager with validation, upload progress, captions, cover selection, deletion, and empty/failure states.
 - `app/src/components/admin/AdminOverlays.tsx` - Lets admins import, preview, approve, reject, toggle, and delete GeoJSON overlay groups.
 - `app/src/components/admin/AdminPolls.tsx` - Admin poll console for creating, editing, publishing, closing, archiving, and deleting polls.
@@ -252,6 +262,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 
 - `app/src/components/user/AboutMe.tsx` - Renders editable about-me content in card or inline variants.
 - `app/src/components/user/AccountSettings.tsx` - Provides user-facing account settings for email, password, profile, deletion, and backend progress-backed account actions.
+- `app/src/components/user/NotificationSettings.tsx` - Profile card for turning push on per device and choosing push/daily-email per topic.
 - `app/src/components/user/UserView.tsx` - Provides the volunteer shell, route-driven page switching (including Events and Polls), auth/profile actions, and shared user/report modals.
 
 ## `app/src/components/user/pages/`
@@ -302,6 +313,9 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/tests/unit/geojson.test.ts` - Unit tests GeoJSON sanitization and property pruning.
 - `app/tests/unit/htmlEscape.test.ts` - Unit tests HTML escaping and attribute breakout defense.
 - `app/tests/unit/mapSafe.test.ts` - Unit tests map color, number, label, and image URL safety helpers.
+- `app/tests/unit/notifications.test.ts` - Unit tests notification preferences, reply recipients, message wording, link safety, and digest email escaping.
+- `app/tests/unit/notificationSettings.test.tsx` - Unit tests the profile notification card's saving, rollback, device enablement, iPhone guidance, and verification gating.
+- `app/tests/unit/adminEmailSettings.test.tsx` - Unit tests the admin digest settings (no password field, save, test email, admin-only).
 - `app/tests/unit/overlayApprovalService.test.ts` - Unit tests callable-backed overlay approval service wrappers.
 - `app/tests/unit/sanitize.test.ts` - Unit tests input limits, sanitizers, malicious-pattern detection, markdown safety, and site-content shape.
 

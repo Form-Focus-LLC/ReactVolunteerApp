@@ -504,3 +504,53 @@ test('sign-in failures stay friendly and recoverable', async ({ page }) => {
   await expect(page.getByText(/invalid email or password/i)).toBeVisible();
   await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible();
 });
+
+for (const votingMode of ['multiple', 'ranked']) {
+  test(`visitor submits and updates a ${votingMode} ballot on mobile`, async ({ page }, testInfo) => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await context.firestore().doc(`polls/${votingMode}-availability`).set({
+        question: 'Which dates work for you?', votingMode, maxRankedChoices: votingMode === 'ranked' ? 2 : null,
+        options: [
+          { id: 'sat', label: 'Saturday morning', order: 0 },
+          { id: 'sun', label: 'Sunday afternoon', order: 1 },
+          { id: 'mon', label: 'Monday evening', order: 2 },
+        ],
+        status: 'published', audience: 'anyone', resultVisibility: 'afterVote', resultAudience: 'public',
+        privateVotes: false, allowVoteChange: true, showParticipation: true,
+        tallies: { sat: 0, sun: 0, mon: 0 }, totalVotes: 0, createdAt: new Date(),
+      });
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/polls/${votingMode}-availability`);
+    await page.getByRole('checkbox', { name: 'Saturday morning', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Sunday afternoon', exact: true }).check();
+    if (votingMode === 'ranked') {
+      await expect(page.getByRole('checkbox', { name: 'Monday evening' })).toBeDisabled();
+      await page.getByRole('button', { name: 'Move Sunday afternoon up' }).click();
+    }
+    await page.getByRole('button', { name: 'Submit vote' }).click();
+    await expect(page.getByText('You voted', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 response', { exact: true })).toBeVisible();
+    const results = page.getByRole('region', { name: 'Poll results' });
+    await expect(results).toBeVisible();
+    if (votingMode === 'ranked') await expect(results.getByRole('meter', { name: 'Sunday afternoon: 2 points' })).toHaveAttribute('aria-valuenow', '2');
+    else await expect(results.getByText('1 (100%)', { exact: true })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Show public responses' }).click();
+    await expect(page.getByRole('list', { name: 'Public poll responses' })).toContainText(votingMode === 'ranked'
+      ? '1. Sunday afternoon → 2. Saturday morning' : 'Saturday morning, Sunday afternoon');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: testInfo.outputPath(`${votingMode}-mobile.png`), fullPage: true });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('checkbox', { name: 'Sunday afternoon' })).toBeChecked();
+    if (votingMode === 'ranked') await expect(page.getByRole('list', { name: 'Your ranked choices' }).getByRole('listitem').first()).toContainText('Sunday afternoon');
+    await page.getByRole('checkbox', { name: 'Saturday morning' }).uncheck();
+    await page.getByRole('button', { name: 'Update my vote' }).click();
+    await expect(page.getByText('Your vote was updated.', { exact: true }).last()).toBeVisible();
+    await expect(page.getByText('1 response', { exact: true })).toBeVisible();
+    await expect(results.getByRole('meter', { name: `Saturday morning: 0 ${votingMode === 'ranked' ? 'points' : 'responses'}` })).toHaveAttribute('aria-valuenow', '0');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: testInfo.outputPath(`${votingMode}-desktop.png`), fullPage: true });
+  });
+}

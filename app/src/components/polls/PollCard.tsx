@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { BarChart3, CheckCircle2, Clock, Eye, Loader2, Lock } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, BarChart3, CheckCircle2, Clock, Eye, Loader2, Lock } from 'lucide-react';
+import { pollVoteOptionIds, pollVotingModeOrDefault } from '../../utils/sanitize';
+import PollResults from './PollResults';
 import { useApp } from '../../context/AppContext';
 import {
   castPollVote,
@@ -34,7 +36,7 @@ type PollCardProps = {
 
 export default function PollCard({ poll, onChange, showLink = true }: PollCardProps) {
   const { currentUser, setShowAuthModal, goToPoll } = useApp();
-  const [selected, setSelected] = useState(poll.myVote || '');
+  const [selected, setSelected] = useState<string[]>(poll.myVotes ?? (poll.myVote ? [poll.myVote] : []));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -45,6 +47,16 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
   const [publicVotes, setPublicVotes] = useState<PublicPollVote[] | null>(null);
   const [publicVotesError, setPublicVotesError] = useState('');
   const [loadingPublicVotes, setLoadingPublicVotes] = useState(false);
+  useEffect(() => {
+    setSelected(poll.myVotes ?? (poll.myVote ? [poll.myVote] : []));
+    setResults(poll.results);
+    setTotalVotes(poll.totalVotes);
+    setPublicVotes(null);
+  }, [poll]);
+
+  const mode = pollVotingModeOrDefault(poll.votingMode);
+  const ranked = mode === 'ranked';
+  const maxChoices = ranked ? Number(poll.maxRankedChoices) : poll.options.length;
 
   const badge = stateBadge(poll.state);
   const membersOnly = poll.audience === 'members';
@@ -59,7 +71,7 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
   const submitVote = async (event) => {
     event.preventDefault();
     if (needsSignIn) { setShowAuthModal(true); return; }
-    if (!selected) { setError('Please choose an option first.'); return; }
+    if (!selected.length) { setError('Please choose at least one option first.'); return; }
     setError('');
     setStatus('');
     setBusy(true);
@@ -67,6 +79,8 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
       const updated = await castPollVote(poll.id, selected);
       setResults(updated.results);
       setTotalVotes(updated.totalVotes);
+      setSelected(updated.myVotes);
+      setPublicVotes(null);
       setStatus(poll.hasVoted ? 'Your vote was updated.' : 'Thanks - your vote was recorded.');
       if (onChange) onChange(updated);
     } catch (err) {
@@ -103,7 +117,19 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
     }
   };
 
-  const total = typeof totalVotes === 'number' ? totalVotes : 0;
+  const toggleOption = (id: string) => {
+    setError('');
+    setSelected(previous => mode === 'single' ? [id]
+      : previous.includes(id) ? previous.filter(value => value !== id)
+        : previous.length < maxChoices ? [...previous, id] : previous);
+  };
+  const moveOption = (index: number, direction: number) => {
+    setSelected(previous => {
+      const next = [...previous];
+      [next[index], next[index + direction]] = [next[index + direction], next[index]];
+      return next;
+    });
+  };
 
   return (
     <article className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
@@ -151,42 +177,47 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
       )}
 
       <form onSubmit={submitVote} className="mt-4 space-y-3">
+        <p id={`${groupName}-instructions`} className="text-sm font-medium text-teal-800">
+          {mode === 'single' && 'Choose one option.'}
+          {mode === 'multiple' && 'Select all options that work for you.'}
+          {ranked && `Choose up to ${maxChoices} options, then put your favorite first.`}
+        </p>
+        {ranked && <p className="text-xs text-gray-500">First choice earns {maxChoices} points, each next choice earns one fewer. Unranked choices earn zero.</p>}
         <fieldset disabled={!canVote || busy} className="space-y-2">
           <legend className="sr-only">{poll.question}</legend>
-          {poll.options.map((option) => {
-            const count = results ? Number(results[option.id] || 0) : null;
-            const percent = count !== null && total > 0 ? Math.round((count / total) * 100) : 0;
-            return (
+          {poll.options.map((option) => (
               <div key={option.id} className="rounded-lg border border-gray-100 px-3 py-2">
                 <label className="flex items-center gap-3 text-sm text-gray-700">
                   <input
-                    type="radio"
+                    type={mode === 'single' ? 'radio' : 'checkbox'}
                     name={groupName}
                     value={option.id}
-                    checked={selected === option.id}
-                    onChange={() => { setError(''); setSelected(option.id); }}
+                    checked={selected.includes(option.id)}
+                    disabled={ranked && selected.length >= maxChoices && !selected.includes(option.id)}
+                    aria-describedby={`${groupName}-instructions`}
+                    onChange={() => toggleOption(option.id)}
                     className="h-4 w-4"
                   />
-                  <span className="flex-1">{option.label}</span>
-                  {count !== null && (
-                    <span className="text-xs text-gray-500">{count} ({percent}%)</span>
-                  )}
+                  <span className="min-w-0 flex-1 break-words">{option.label}</span>
                 </label>
-                {count !== null && (
-                  <div
-                    className="mt-2 h-2 w-full overflow-hidden rounded-full bg-gray-100"
-                    role="meter"
-                    aria-valuenow={percent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-label={`${option.label}: ${percent}%`}
-                  >
-                    <div className="h-full rounded-full bg-teal-500" style={{ width: `${percent}%` }} />
-                  </div>
-                )}
               </div>
-            );
-          })}
+          ))}
+          {ranked && selected.length > 0 && (
+            <div className="rounded-xl bg-teal-50 p-3">
+              <p className="mb-2 text-sm font-semibold text-teal-900">Your ranking ({selected.length} of {maxChoices})</p>
+              <ol aria-label="Your ranked choices" className="space-y-2">
+                {selected.map((id, index) => {
+                  const label = poll.options.find(option => option.id === id)?.label || id;
+                  return <li key={id} className="flex items-center gap-2 rounded-lg bg-white p-2 text-sm">
+                    <span className="font-semibold text-teal-800">{index + 1}.</span>
+                    <span className="min-w-0 flex-1 break-words">{label}</span>
+                    <button type="button" onClick={() => moveOption(index, -1)} disabled={index === 0} aria-label={`Move ${label} up`} className="rounded border border-teal-200 p-2 disabled:opacity-30"><ArrowUp size={16} aria-hidden="true" /></button>
+                    <button type="button" onClick={() => moveOption(index, 1)} disabled={index === selected.length - 1} aria-label={`Move ${label} down`} className="rounded border border-teal-200 p-2 disabled:opacity-30"><ArrowDown size={16} aria-hidden="true" /></button>
+                  </li>;
+                })}
+              </ol>
+            </div>
+          )}
         </fieldset>
 
         <p className="sr-only" role="status" aria-live="polite">{status}</p>
@@ -207,8 +238,8 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
         {!poll.privateVotes && (
           <p className="text-xs text-blue-700">
             {currentUser
-              ? 'Your username and selected answer will be visible with the public responses.'
-              : 'Your selected answer will be public, but guest identifiers are not displayed.'}
+              ? 'Your username and selected choices will be visible with the public responses.'
+              : 'Your selected choices will be public, but guest identifiers are not displayed.'}
           </p>
         )}
         {poll.hasVoted && !poll.allowVoteChange && (
@@ -226,6 +257,8 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
           </button>
         )}
       </form>
+
+      <PollResults {...poll} votingMode={mode} results={results} totalVotes={totalVotes} />
 
       {!results && poll.canSeeResults && (
         <button
@@ -267,7 +300,10 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
                 <li key={vote.id} className="flex justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2">
                   <span className="font-medium text-gray-700">{vote.voterLabel}</span>
                   <span className="text-gray-500">
-                    {poll.options.find(option => option.id === vote.optionId)?.label || 'Unknown option'}
+                    {pollVoteOptionIds(vote).map((id, index) => {
+                      const label = poll.options.find(option => option.id === id)?.label || 'Unknown option';
+                      return ranked ? `${index + 1}. ${label}` : label;
+                    }).join(ranked ? ' → ' : ', ')}
                   </span>
                 </li>
               ))}

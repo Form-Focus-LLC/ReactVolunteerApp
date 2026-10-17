@@ -3,6 +3,8 @@ import {
   pollResultAudienceOrDefault,
   pollResultVisibilityOrDefault,
   pollStatusOrDraft,
+  pollVotingModeOrDefault,
+  type PollVotingMode,
   pollWindowState,
   toMillis,
 } from '../utils/sanitize';
@@ -15,6 +17,8 @@ export type PollView = {
   description: string;
   notes: string;
   options: PollOption[];
+  votingMode: PollVotingMode;
+  maxRankedChoices: number | null;
   status: string;
   state: 'draft' | 'upcoming' | 'open' | 'closed' | 'archived';
   audience: string;
@@ -29,6 +33,7 @@ export type PollView = {
   createdAt: number | null;
   updatedAt: number | null;
   myVote: string | null;
+  myVotes: string[];
   myVoteAt: number | null;
   hasVoted: boolean;
   canSeeResults: boolean;
@@ -64,6 +69,8 @@ export function mapAdminPollDocument(id: string, data: AdminPollDocument): PollV
     description: String(data.description || ''),
     notes: String(data.notes || ''),
     options,
+    votingMode: pollVotingModeOrDefault(data.votingMode),
+    maxRankedChoices: data.votingMode === 'ranked' ? Number(data.maxRankedChoices) : null,
     status,
     state: pollWindowState({ status, opensAt, closesAt }),
     audience: pollAudienceOrDefault(data.audience),
@@ -78,6 +85,7 @@ export function mapAdminPollDocument(id: string, data: AdminPollDocument): PollV
     createdAt: toMillis(data.createdAt),
     updatedAt: toMillis(data.updatedAt),
     myVote: null,
+    myVotes: [],
     myVoteAt: null,
     hasVoted: false,
     canSeeResults: true,

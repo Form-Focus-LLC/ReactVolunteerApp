@@ -7,6 +7,8 @@ import {
   POLL_AUDIENCE_LABELS,
   POLL_MAX_OPTIONS,
   POLL_MIN_OPTIONS,
+  POLL_VOTING_MODES,
+  POLL_VOTING_MODE_LABELS,
   POLL_RESULT_AUDIENCES,
   POLL_RESULT_AUDIENCE_LABELS,
   POLL_RESULT_VISIBILITIES,
@@ -20,6 +22,7 @@ import {
   setPollStatus,
   type PollView,
 } from '../../services/polls';
+import PollResults from '../polls/PollResults';
 
 const emptyDraft = {
   id: '',
@@ -27,6 +30,8 @@ const emptyDraft = {
   description: '',
   notes: '',
   options: ['', ''],
+  votingMode: 'single',
+  maxRankedChoices: 2,
   audience: 'members',
   resultVisibility: 'afterVote',
   resultAudience: 'public',
@@ -100,6 +105,9 @@ export default function AdminPolls() {
       notes: poll.notes,
       options: poll.options.map(option => option.label),
       optionIds: poll.options.map(option => option.id),
+      votingMode: poll.votingMode,
+      maxRankedChoices: poll.maxRankedChoices ?? Math.min(3, poll.options.length),
+      hasVotes: Number(poll.totalVotes || 0) > 0,
       audience: poll.audience,
       resultVisibility: poll.resultVisibility,
       resultAudience: poll.resultAudience,
@@ -130,6 +138,8 @@ export default function AdminPolls() {
           .map((label: string, index: number) => ({ label, id: draft.optionIds?.[index] }))
           .filter((option: { label: string }) => option.label.trim()),
         audience: draft.audience,
+        votingMode: draft.votingMode,
+        maxRankedChoices: draft.votingMode === 'ranked' ? Number(draft.maxRankedChoices) : null,
         resultVisibility: draft.resultVisibility,
         resultAudience: draft.resultAudience,
         allowVoteChange: draft.allowVoteChange,
@@ -220,7 +230,7 @@ export default function AdminPolls() {
                 <div>
                   <h3 className="font-semibold text-gray-800">{poll.question}</h3>
                   <p className="text-xs text-gray-500">
-                    {statusLabel(poll)} - {poll.options.length} options - {poll.totalVotes ?? 0} votes
+                    {statusLabel(poll)} - {POLL_VOTING_MODE_LABELS[poll.votingMode]} - {poll.options.length} options - {poll.totalVotes ?? 0} responses
                     {poll.eventId ? ' - linked to an event' : ''}
                   </p>
                   <p className="text-xs text-gray-400">
@@ -247,13 +257,7 @@ export default function AdminPolls() {
                 </div>
               </div>
 
-              {poll.results && (
-                <ul className="mt-3 space-y-1 text-xs text-gray-600">
-                  {poll.options.map(option => (
-                    <li key={option.id}>{option.label}: {poll.results?.[option.id] ?? 0}</li>
-                  ))}
-                </ul>
-              )}
+              <PollResults {...poll} />
             </div>
           ))}
         </div>
@@ -302,7 +306,8 @@ export default function AdminPolls() {
             />
           </label>
 
-          <fieldset className="space-y-2">
+          {draft.hasVotes && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">This poll has responses. Create a new poll to change its options, voting method, or ranking limit.</p>}
+          <fieldset disabled={draft.hasVotes || busy} className="space-y-2 disabled:opacity-60">
             <legend className="text-sm font-medium text-gray-700">
               Answer options ({POLL_MIN_OPTIONS}-{POLL_MAX_OPTIONS})
             </legend>
@@ -328,6 +333,7 @@ export default function AdminPolls() {
                     ...draft,
                     options: draft.options.filter((_: string, position: number) => position !== index),
                     optionIds: draft.optionIds?.filter((_: string, position: number) => position !== index),
+                    maxRankedChoices: Math.min(Number(draft.maxRankedChoices), draft.options.length - 1),
                   })}
                   disabled={!canRemoveOption}
                   aria-label={`Remove option ${index + 1}`}
@@ -345,6 +351,24 @@ export default function AdminPolls() {
             >
               Add option
             </button>
+          </fieldset>
+
+          <fieldset disabled={draft.hasVotes || busy} className="space-y-3 disabled:opacity-60">
+            <legend className="sr-only">Voting setup</legend>
+            <label className="block text-sm font-medium text-gray-700">
+              Voting method
+              <select value={draft.votingMode} onChange={event => setDraft({ ...draft, votingMode: event.target.value })} className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2">
+                {POLL_VOTING_MODES.map(mode => <option key={mode} value={mode}>{POLL_VOTING_MODE_LABELS[mode]}</option>)}
+              </select>
+            </label>
+            {draft.votingMode === 'multiple' && <p className="text-sm text-gray-500">People can select every date or option that works for them. Each selection counts equally.</p>}
+            {draft.votingMode === 'ranked' && <>
+              <label className="block text-sm font-medium text-gray-700">
+                Maximum ranked choices (K)
+                <input type="number" required min={1} max={optionCount} step={1} value={draft.maxRankedChoices} onChange={event => setDraft({ ...draft, maxRankedChoices: event.target.value })} className="mt-1 block w-28 rounded-lg border border-gray-200 px-3 py-2" />
+              </label>
+              <p className="text-sm text-gray-500">Voters rank 1 to {draft.maxRankedChoices || 'K'} choices. First choice earns {draft.maxRankedChoices || 'K'} points, each next choice earns one fewer, and unranked options earn zero. Equal scores tie.</p>
+            </>}
           </fieldset>
 
           <div className="grid gap-4 md:grid-cols-2">

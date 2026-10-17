@@ -181,6 +181,11 @@ export async function deleteAccountData(uid: string, fallbackEmail = ''): Promis
   await attempt('documents and Storage', () => deleteUserDocuments(uid));
   await attempt('support messages', () => deleteByQuery(db.collection('profileMessages').where('userId', '==', uid)));
   await attempt('error logs', () => deleteByQuery(db.collection('errorLogs').where('uid', '==', uid)));
+  await attempt('notification settings', async () => {
+    await deleteByQuery(db.collection('notificationTokens').where('uid', '==', uid));
+    await deleteByQuery(db.collection('notificationDigestItems').where('uid', '==', uid));
+    await db.collection('notificationSettings').doc(uid).delete();
+  });
   await attempt('overlay uploads', async () => {
     await deleteByQuery(db.collection('overlayUploads').where('uploadedBy', '==', uid));
     if (email) await deleteByQuery(db.collection('overlayUploads').where('uploadedByEmail', '==', email));

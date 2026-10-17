@@ -23,6 +23,7 @@ export type PublicPollVote = {
   id: string;
   voterLabel: string;
   optionId: string;
+  optionIds: string[];
   createdAt: number | null;
   updatedAt: number | null;
 };
@@ -51,7 +52,10 @@ export async function fetchPoll(pollId: string): Promise<PollView> {
 export async function fetchPollResults(pollId: string) {
   try {
     const response = await getPollResultsFn({ pollId, participantId: getParticipantId() });
-    return response.data as { results: Record<string, number>; totalVotes: number; myVote: string | null; state: string };
+    return response.data as Pick<PollView, 'myVote' | 'myVotes' | 'votingMode' | 'maxRankedChoices' | 'state'> & {
+      results: Record<string, number>;
+      totalVotes: number;
+    };
   } catch (err) {
     recordCrash(err, 'polls-results', { pollId });
     throw new Error(callableErrorMessage(err, 'Results are not available right now.'));
@@ -69,12 +73,12 @@ export async function fetchPublicPollVotes(pollId: string): Promise<{ votes: Pub
   }
 }
 
-export async function castPollVote(pollId: string, optionId: string): Promise<PollView> {
+export async function castPollVote(pollId: string, optionIds: string[]): Promise<PollView> {
   try {
-    const response = await castPollVoteFn({ pollId, optionId, participantId: getParticipantId() });
+    const response = await castPollVoteFn({ pollId, optionIds, participantId: getParticipantId() });
     return (response.data as { poll: PollView }).poll;
   } catch (err) {
-    recordCrash(err, 'polls-vote', { pollId, optionId });
+    recordCrash(err, 'polls-vote', { pollId });
     throw new Error(callableErrorMessage(err, 'Could not record your vote. Please try again.'));
   }
 }

@@ -6,6 +6,7 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebaseAdmin';
 import { runtimeConfig } from '../generatedConfig';
 import { runtimeIdentity } from '../lib/runtimeIdentity';
+import { desktopAppId } from '../lib/environment';
 import { callableOptions } from '../lib/options';
 import { hasAdminMfaClaims, hasDirectTotpMfa, requireAuth } from '../lib/guards';
 
@@ -34,7 +35,7 @@ export const issueDesktopSignInToken = onCall(
 
 // The desktop client reuses the existing web app registration. Only a signed-in
 // administrator can mint a short-lived token for that app id.
-const DESKTOP_APP_ID = runtimeConfig.desktopAppId;
+const DESKTOP_APP_ID = desktopAppId;
 
 const allowedOrigins = [
   'app://admin-desktop',

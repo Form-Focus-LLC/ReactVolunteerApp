@@ -1,13 +1,14 @@
 import type { CallableOptions } from 'firebase-functions/v2/https';
 import { runtimeConfig } from '../generatedConfig';
 import { runtimeIdentity } from './runtimeIdentity';
+import { projectId } from './environment';
 
 const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
 
 const allowedOrigins: (string | RegExp)[] = [
-  'https://tillerystreettrail.web.app',
-  'https://tillerystreettrail.firebaseapp.com',
-  /^https:\/\/tillerystreettrail--[a-z0-9-]+\.web\.app$/,
+  `https://${projectId}.web.app`,
+  `https://${projectId}.firebaseapp.com`,
+  new RegExp(`^https://${projectId}--[a-z0-9-]+\\.web\\.app$`),
   /^http:\/\/localhost:\d+$/,
   /^http:\/\/127\.0\.0\.1:\d+$/,
   'app://admin-desktop',  
