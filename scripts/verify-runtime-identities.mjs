@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const functions = require('../functions/lib/functions/src/index.js');
 const { runtimeIdentity } = require('../functions/lib/functions/src/lib/runtimeIdentity.js');
+const { NOTIFICATION_LEASE_MS } = require('../functions/lib/functions/src/lib/notificationLease.js');
 const identityFunctions = new Set([
   'createAccount', 'initializeAccountProfile', 'updateAccountProfile',
   'syncUserEmail', 'deleteOwnAccountData', 'adminDeleteUserData',
@@ -41,4 +42,10 @@ for (const [name, fn] of Object.entries(functions)) {
   if (expectedSecret) assert.equal(secrets[0].key, expectedSecret);
 }
 assert.equal(Object.keys(functions).length, 84, 'Review the inventory when adding a function');
+for (const name of ['notifyForumActivity', 'notifyNewEvent', 'sendDailyDigest']) {
+  const endpoint = functions[name].__endpoint;
+  assert.ok(endpoint.timeoutSeconds > 0 && endpoint.timeoutSeconds * 1000 < NOTIFICATION_LEASE_MS,
+    `${name} must time out before another worker can reclaim its notification lease`);
+  if (endpoint.eventTrigger) assert.equal(endpoint.eventTrigger.retry, true, `${name} must retry failed dispatches`);
+}
 console.log('Verified explicit runtime identities and secret isolation for all 84 Functions.');

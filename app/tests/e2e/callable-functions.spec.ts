@@ -1645,3 +1645,92 @@ test('admins can reply to member contact messages and the reply is stored on the
     status: 'replied',
   });
 });
+
+test('multi-select polls atomically replace entire ballots and count respondents once', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const first = await createSignedInUser({ userName: 'availability-one' });
+  const second = await createSignedInUser({ userName: 'availability-two' });
+  const config = {
+    question: 'Which dates work?', options: ['Saturday', 'Sunday', 'Monday'],
+    votingMode: 'multiple', audience: 'members', allowVoteChange: true,
+    resultVisibility: 'afterVote', privateVotes: false, status: 'published',
+  };
+  const { id } = await callFunction<{ id: string }>(request, 'savePoll', config, admin.token);
+  for (const optionIds of [[], ['saturday', 'saturday'], ['unknown'], 'saturday']) {
+    await expectCallableError(request, 'castPollVote', { pollId: id, optionIds }, first.token, /choose|option|ballot/i);
+  }
+  await Promise.all([
+    callFunction(request, 'castPollVote', { pollId: id, optionIds: ['saturday', 'sunday'], tallies: { monday: 999 }, totalVotes: 999 }, first.token),
+    callFunction(request, 'castPollVote', { pollId: id, optionIds: ['sunday', 'monday'] }, second.token),
+    callFunction(request, 'savePoll', { ...config, id, description: 'Updated while voting.' }, admin.token),
+  ]);
+  expect(await getDocData(`polls/${id}`)).toMatchObject({ totalVotes: 2, tallies: { saturday: 1, sunday: 2, monday: 1 }, description: 'Updated while voting.' });
+  const result = await callFunction<{ poll: Record<string, any> }>(request, 'castPollVote', { pollId: id, optionIds: ['monday'] }, first.token);
+  expect(result.poll).toMatchObject({ myVotes: ['monday'], totalVotes: 2, results: { saturday: 0, sunday: 1, monday: 2 } });
+  await callFunction(request, 'castPollVote', { pollId: id, optionIds: ['monday'] }, first.token);
+  expect(await getDocData(`pollVotes/${id}__u:${first.uid}`)).toMatchObject({ optionIds: ['monday'], changeCount: 1 });
+  await expectCallableError(request, 'savePoll', { ...config, id, votingMode: 'ranked', maxRankedChoices: 2 }, admin.token, /already has votes/i);
+  await expectCallableError(request, 'savePoll', { ...config, id, options: ['Saturday', 'Sunday'] }, admin.token, /already has votes/i);
+  const roster = await callFunction<{ votes: Array<Record<string, any>> }>(request, 'listPublicPollVotes', { pollId: id }, first.token);
+  expect(roster.votes.find(vote => vote.voterLabel === '@availability-two')?.optionIds).toEqual(['sunday', 'monday']);
+});
+
+test('ranked polls preserve preference order, fixed-K scores, privacy, and replacement totals', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const first = await createSignedInUser({ userName: 'rank-one' });
+  const second = await createSignedInUser({ userName: 'rank-two' });
+  const config = {
+    question: 'Rank the dates', options: ['Saturday', 'Sunday', 'Monday'], votingMode: 'ranked', maxRankedChoices: 2,
+    audience: 'members', allowVoteChange: true, resultVisibility: 'afterClose', privateVotes: true, status: 'published',
+  };
+  const { id } = await callFunction<{ id: string }>(request, 'savePoll', config, admin.token);
+  await expectCallableError(request, 'castPollVote', { pollId: id, optionIds: ['saturday', 'sunday', 'monday'] }, first.token, /at most 2/i);
+  await expectCallableError(request, 'castPollVote', { pollId: id, optionIds: ['sunday', 'sunday'] }, first.token, /only once/i);
+  await Promise.all([
+    callFunction(request, 'castPollVote', { pollId: id, optionIds: ['sunday', 'saturday'] }, first.token),
+    callFunction(request, 'castPollVote', { pollId: id, optionIds: ['saturday', 'sunday'] }, second.token),
+  ]);
+  expect(await getDocData(`polls/${id}`)).toMatchObject({ totalVotes: 2, tallies: { saturday: 3, sunday: 3, monday: 0 } });
+  const hidden = await callFunction<{ poll: Record<string, any> }>(request, 'getPoll', { pollId: id }, first.token);
+  expect(hidden.poll).toMatchObject({ myVotes: ['sunday', 'saturday'], results: null, canSeeResults: false, votingMode: 'ranked', maxRankedChoices: 2 });
+  await expectCallableError(request, 'getPollResults', { pollId: id }, first.token, /not available/i);
+  await expectCallableError(request, 'listPublicPollVotes', { pollId: id }, first.token, /private/i);
+  await callFunction(request, 'castPollVote', { pollId: id, optionIds: ['monday'] }, first.token);
+  expect(await getDocData(`polls/${id}`)).toMatchObject({ totalVotes: 2, tallies: { saturday: 2, sunday: 1, monday: 2 } });
+  await expectCallableError(request, 'savePoll', { ...config, id, maxRankedChoices: 3 }, admin.token, /already has votes/i);
+  await callFunction(request, 'setPollStatus', { pollId: id, status: 'closed' }, admin.token);
+  const results = await callFunction<Record<string, any>>(request, 'getPollResults', { pollId: id }, first.token);
+  expect(results).toMatchObject({ results: { saturday: 2, sunday: 1, monday: 2 }, myVotes: ['monday'], totalVotes: 2, votingMode: 'ranked', maxRankedChoices: 2 });
+  await expectCallableError(request, 'castPollVote', { pollId: id, optionIds: ['saturday'] }, first.token, /closed/i);
+});
+
+test('legacy single-choice votes can be changed without corrupting totals', async ({ request }) => {
+  const voter = await createSignedInUser();
+  await setDoc('polls/legacy', {
+    question: 'Old poll', status: 'published', audience: 'members', resultVisibility: 'afterVote', allowVoteChange: true,
+    options: [{ id: 'old', label: 'Old', order: 0 }, { id: 'new', label: 'New', order: 1 }], tallies: { old: 1, new: 0 }, totalVotes: 1,
+  });
+  await setDoc(`pollVotes/legacy__u:${voter.uid}`, { pollId: 'legacy', userId: voter.uid, optionId: 'old', changeCount: 0 });
+  const before = await callFunction<{ poll: Record<string, any> }>(request, 'getPoll', { pollId: 'legacy' }, voter.token);
+  expect(before.poll).toMatchObject({ votingMode: 'single', myVote: 'old', myVotes: ['old'] });
+  await expectCallableError(request, 'castPollVote', { pollId: 'legacy', optionIds: ['old', 'new'] }, voter.token, /exactly one/i);
+  const changed = await callFunction<{ poll: Record<string, any> }>(request, 'castPollVote', { pollId: 'legacy', optionId: 'new' }, voter.token);
+  expect(changed.poll).toMatchObject({ myVote: 'new', myVotes: ['new'], totalVotes: 1, results: { old: 0, new: 1 } });
+});
+
+test('simultaneous ranked edits from one voter leave one complete ballot', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const voter = await createSignedInUser();
+  const { id } = await callFunction<{ id: string }>(request, 'savePoll', {
+    question: 'Rank dates concurrently', options: ['Saturday', 'Sunday', 'Monday'], votingMode: 'ranked', maxRankedChoices: 2,
+    audience: 'members', allowVoteChange: true, status: 'published',
+  }, admin.token);
+  await Promise.all([
+    callFunction(request, 'castPollVote', { pollId: id, optionIds: ['saturday', 'sunday'] }, voter.token),
+    callFunction(request, 'castPollVote', { pollId: id, optionIds: ['monday', 'saturday'] }, voter.token),
+  ]);
+  const ballot = await getDocData(`pollVotes/${id}__u:${voter.uid}`);
+  const expected = ballot?.optionIds[0] === 'saturday' ? { saturday: 2, sunday: 1, monday: 0 } : { saturday: 1, sunday: 0, monday: 2 };
+  expect(await getDocData(`polls/${id}`)).toMatchObject({ totalVotes: 1, tallies: expected });
+  expect((await collectionData('pollVotes')).filter(vote => vote.pollId === id)).toHaveLength(1);
+});

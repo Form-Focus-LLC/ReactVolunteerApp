@@ -1,6 +1,7 @@
 // Explicit identities keep runtime access separate from the build account.
 // Use full emails: the CLI's secret-IAM path does not expand short account names.
-const domain = 'tillerystreettrail.iam.gserviceaccount.com';
+import { projectId } from './environment';
+const domain = `${projectId}.iam.gserviceaccount.com`;
 export const runtimeIdentity = {
   data: `tsv-data@${domain}`,
   identity: `tsv-identity@${domain}`,

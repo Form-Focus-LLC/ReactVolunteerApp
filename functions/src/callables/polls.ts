@@ -8,6 +8,7 @@ import { clientIp, isMfaAdmin, requireAdmin, requireAppCheck, requireAuth, requi
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
 import { recordAdminAction } from '../lib/adminAudit';
+import { ballotPoints } from '../lib/pollBallot';
 import {
   LIMITS,
   POLL_STATUSES,
@@ -19,10 +20,13 @@ import {
   pollResultAudienceOrDefault,
   pollResultVisibilityOrDefault,
   pollStatusOrDraft,
+  pollVotingModeOrDefault,
+  pollVoteOptionIds,
   pollVoteDocId,
   pollWindowState,
   sanitizeText,
   validatePoll,
+  validatePollBallot,
 } from '../shared';
 
 const POLLS = 'polls';
@@ -78,19 +82,17 @@ type PollDoc = FirebaseFirestore.DocumentData;
 
 function tallyMap(poll: PollDoc): Record<string, number> {
   const raw = (poll.tallies ?? {}) as Record<string, unknown>;
-  const out: Record<string, number> = {};
-  for (const option of poll.options ?? []) {
+  return Object.fromEntries((poll.options ?? []).map((option: { id?: unknown }) => {
     const id = String((option as { id?: unknown }).id || '');
-    if (id) out[id] = Number(raw[id] || 0);
-  }
-  return out;
+    return [id, Object.prototype.hasOwnProperty.call(raw, id) ? Number(raw[id] || 0) : 0];
+  }));
 }
 
 function shapePoll(
   id: string,
   poll: PollDoc,
   viewer: { uid: string | null; isAdmin: boolean },
-  myVote: { optionId: string; updatedAt: number | null } | null,
+  myVote: { optionIds: string[]; updatedAt: number | null } | null,
   now = Date.now(),
 ) {
   const state = pollWindowState(
@@ -125,6 +127,8 @@ function shapePoll(
     })),
     status: pollStatusOrDraft(poll.status),
     state,
+    votingMode: pollVotingModeOrDefault(poll.votingMode),
+    maxRankedChoices: poll.votingMode === 'ranked' ? Number(poll.maxRankedChoices) : null,
     audience: pollAudienceOrDefault(poll.audience),
     resultVisibility: pollResultVisibilityOrDefault(poll.resultVisibility),
     resultAudience: pollResultAudienceOrDefault(poll.resultAudience),
@@ -136,7 +140,8 @@ function shapePoll(
     eventId: String(poll.eventId || ''),
     createdAt: millis(poll.createdAt),
     updatedAt: millis(poll.updatedAt),
-    myVote: myVote ? myVote.optionId : null,
+    myVote: myVote?.optionIds[0] ?? null,
+    myVotes: myVote?.optionIds ?? [],
     myVoteAt: myVote ? myVote.updatedAt : null,
     hasVoted: !!myVote,
     canSeeResults: showResults,
@@ -153,7 +158,7 @@ async function loadMyVote(pollId: string, voterKey: string | null) {
   const snap = await db.collection(VOTES).doc(pollVoteDocId(pollId, voterKey)).get();
   if (!snap.exists) return null;
   return {
-    optionId: String(snap.data()?.optionId || ''),
+    optionIds: pollVoteOptionIds(snap.data()),
     updatedAt: millis(snap.data()?.updatedAt) ?? millis(snap.data()?.createdAt),
   };
 }
@@ -190,6 +195,8 @@ export const savePoll = onCall(callableOptions, async (request) => {
     description: poll.description,
     notes: poll.notes,
     options: poll.options,
+    votingMode: poll.votingMode,
+    maxRankedChoices: poll.maxRankedChoices,
     audience: poll.audience,
     resultVisibility: poll.resultVisibility,
     resultAudience: poll.resultAudience,
@@ -204,8 +211,7 @@ export const savePoll = onCall(callableOptions, async (request) => {
   };
 
   if (!pollId) {
-    const tallies: Record<string, number> = {};
-    for (const option of poll.options) tallies[option.id] = 0;
+    const tallies = Object.fromEntries(poll.options.map(option => [option.id, 0]));
     const ref = await db.collection(POLLS).add({
       ...payload,
       status: pollStatusOrDraft(request.data?.status),
@@ -221,31 +227,34 @@ export const savePoll = onCall(callableOptions, async (request) => {
   }
 
   const ref = db.collection(POLLS).doc(pollId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'Poll not found.');
-  const existing = snap.data() ?? {};
-  const existingOptions = (existing.options ?? []).map((option: PollDoc) => ({
-    id: String(option.id || ''),
-    label: String(option.label || ''),
-  }));
-  const nextOptions = poll.options.map(option => ({ id: option.id, label: option.label }));
-  const optionsChanged = existingOptions.length !== nextOptions.length
-    || existingOptions.some((option: { id: string; label: string }, index: number) => (
-      option.id !== nextOptions[index]?.id || option.label !== nextOptions[index]?.label
-    ));
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Poll not found.');
+    const existing = snap.data() ?? {};
+    const existingOptions = (existing.options ?? []).map((option: PollDoc) => ({
+      id: String(option.id || ''),
+      label: String(option.label || ''),
+    }));
+    const nextOptions = poll.options.map(option => ({ id: option.id, label: option.label }));
+    const optionsChanged = existingOptions.length !== nextOptions.length
+      || existingOptions.some((option: { id: string; label: string }, index: number) => (
+        option.id !== nextOptions[index]?.id || option.label !== nextOptions[index]?.label
+      ));
 
-  if (optionsChanged && Number(existing.totalVotes || 0) > 0) {
-    throw new HttpsError(
-      'failed-precondition',
-      'This poll already has votes. Close it and create a new poll to change the answer options.',
-    );
-  }
+    const votingChanged = pollVotingModeOrDefault(existing.votingMode) !== poll.votingMode
+      || (existing.maxRankedChoices ?? null) !== poll.maxRankedChoices;
+    if ((optionsChanged || votingChanged) && Number(existing.totalVotes || 0) > 0) {
+      throw new HttpsError(
+        'failed-precondition',
+        'This poll already has votes. Create a new poll to change the answer options, voting method, or ranking limit.',
+      );
+    }
 
-  const tallies: Record<string, number> = {};
-  const previous = tallyMap(existing);
-  for (const option of poll.options) tallies[option.id] = Number(previous[option.id] || 0);
+    const previous = tallyMap(existing);
+    const tallies = Object.fromEntries(poll.options.map(option => [option.id, Object.prototype.hasOwnProperty.call(previous, option.id) ? previous[option.id] : 0]));
 
-  await ref.update({ ...payload, tallies });
+    tx.update(ref, { ...payload, tallies });
+  });
   await recordAdminAction(request, {
     action: 'poll.update', summary: 'Updated poll', resourceType: 'poll', resourceId: pollId,
   });
@@ -334,6 +343,7 @@ export const listPollVotes = onCall(callableOptions, async (request) => {
       pollId,
       userId: String(doc.data().userId || ''),
       optionId: String(doc.data().optionId || ''),
+      optionIds: pollVoteOptionIds(doc.data()),
       voterType: String(doc.data().voterType || 'member'),
       createdAt: millis(doc.data().createdAt),
       updatedAt: millis(doc.data().updatedAt),
@@ -410,6 +420,9 @@ export const getPollResults = onCall(pollCallableOptions, async (request) => {
     results: shaped.results,
     totalVotes: Number(poll.totalVotes || 0),
     myVote: shaped.myVote,
+    myVotes: shaped.myVotes,
+    votingMode: shaped.votingMode,
+    maxRankedChoices: shaped.maxRankedChoices,
     state: shaped.state,
   };
 });
@@ -470,6 +483,7 @@ export const listPublicPollVotes = onCall(pollCallableOptions, async (request) =
         id: createHash('sha256').update(`${pollId}:${vote.id}`).digest('hex').slice(0, 20),
         voterLabel: member ? (labels.get(String(data.userId || '')) || 'Member') : 'Guest neighbor',
         optionId: String(data.optionId || ''),
+        optionIds: pollVoteOptionIds(data),
         createdAt: millis(data.createdAt),
         updatedAt: millis(data.updatedAt),
       };
@@ -483,8 +497,9 @@ export const castPollVote = onCall(pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
   const isAdmin = isMfaAdmin(request);
   const pollId = requirePollId(request.data?.pollId);
-  const optionId = String(request.data?.optionId || '').trim();
-  if (!optionId) throw new HttpsError('invalid-argument', 'Please choose an option.');
+  const submitted = request.data?.optionIds !== undefined
+    ? request.data.optionIds
+    : (typeof request.data?.optionId === 'string' ? [request.data.optionId.trim()] : []);
 
   const pollRef = db.collection(POLLS).doc(pollId);
   const pollSnap = await pollRef.get();
@@ -509,10 +524,8 @@ export const castPollVote = onCall(pollCallableOptions, async (request) => {
     throw new HttpsError('failed-precondition', message);
   }
 
-  const options = (poll.options ?? []) as PollDoc[];
-  if (!options.some(option => String(option.id || '') === optionId)) {
-    throw new HttpsError('invalid-argument', 'That option does not belong to this poll.');
-  }
+  const initialBallot = validatePollBallot({ ...poll, options: poll.options ?? [] }, submitted);
+  if (!initialBallot.ok) throw new HttpsError('invalid-argument', initialBallot.reason);
 
   const { key: voterKey, type: voterType } = voterKeyFor(pollId, uid, request.data?.participantId);
   await enforceRateLimit({ key: `pollVote:${voterKey}`, max: 30, windowSeconds: 3600 });
@@ -520,7 +533,6 @@ export const castPollVote = onCall(pollCallableOptions, async (request) => {
   await enforceRateLimit({ key: `pollVoteIp:${clientIp(request)}`, max: 60, windowSeconds: 3600 });
 
   const voteRef = db.collection(VOTES).doc(pollVoteDocId(pollId, voterKey));
-  const allowVoteChange = poll.allowVoteChange === true;
 
   await db.runTransaction(async (tx) => {
     const [freshPoll, voteSnap] = await Promise.all([tx.get(pollRef), tx.get(voteRef)]);
@@ -530,45 +542,50 @@ export const castPollVote = onCall(pollCallableOptions, async (request) => {
       { status: current.status, opensAt: millis(current.opensAt), closesAt: millis(current.closesAt) },
     );
     if (freshState !== 'open') throw new HttpsError('failed-precondition', 'This poll is not accepting votes.');
-
-    const tallies = tallyMap(current);
-    if (!Object.prototype.hasOwnProperty.call(tallies, optionId)) {
-      throw new HttpsError('invalid-argument', 'That option does not belong to this poll.');
+    if (!audienceAllowsVoter(pollAudienceOrDefault(current.audience), !!uid)) {
+      throw new HttpsError('permission-denied', 'You are not eligible to vote in this poll.');
+    }
+    const ballot = validatePollBallot({ ...current, options: current.options ?? [] }, submitted);
+    if (!ballot.ok) throw new HttpsError('invalid-argument', ballot.reason);
+    const optionIds = ballot.optionIds;
+    const previousIds = voteSnap.exists ? pollVoteOptionIds(voteSnap.data()) : [];
+    if (voteSnap.exists) {
+      if (current.allowVoteChange !== true) throw new HttpsError('already-exists', 'You already voted in this poll.');
+      if (JSON.stringify(previousIds) === JSON.stringify(optionIds)) return;
     }
 
+    const tallies = tallyMap(current);
+    const previousPoints = ballotPoints(current, previousIds);
+    const nextPoints = ballotPoints(current, optionIds);
+    for (const id of Object.keys(tallies)) {
+      tallies[id] += (Object.prototype.hasOwnProperty.call(nextPoints, id) ? nextPoints[id] : 0)
+        - (Object.prototype.hasOwnProperty.call(previousPoints, id) ? previousPoints[id] : 0);
+    }
+    tx.update(pollRef, {
+      tallies,
+      totalVotes: Number(current.totalVotes || 0) + (voteSnap.exists ? 0 : 1),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
     if (voteSnap.exists) {
-      const previousOption = String(voteSnap.data()?.optionId || '');
-      if (!allowVoteChange) throw new HttpsError('already-exists', 'You already voted in this poll.');
-      if (previousOption === optionId) return;
-      const updates: Record<string, unknown> = {
-        [`tallies.${optionId}`]: FieldValue.increment(1),
-        updatedAt: FieldValue.serverTimestamp(),
-      };
-      if (Object.prototype.hasOwnProperty.call(tallies, previousOption)) {
-        updates[`tallies.${previousOption}`] = FieldValue.increment(-1);
-      }
-      tx.update(pollRef, updates);
       tx.update(voteRef, {
-        optionId,
+        optionId: optionIds[0],
+        optionIds,
         updatedAt: FieldValue.serverTimestamp(),
         changeCount: FieldValue.increment(1),
       });
       return;
     }
 
-    tx.update(pollRef, {
-      [`tallies.${optionId}`]: FieldValue.increment(1),
-      totalVotes: FieldValue.increment(1),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
     tx.set(voteRef, {
       pollId,
       userId: uid || voterKey,
       voterKey,
       voterType,
-      optionId,
+      optionId: optionIds[0],
+      optionIds,
       anonymousVoter: !uid,
-      privateVote: poll.privateVotes !== false,
+      privateVote: current.privateVotes !== false,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
       changeCount: 0,

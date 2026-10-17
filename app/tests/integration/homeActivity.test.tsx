@@ -26,6 +26,7 @@ function poll(overrides: Partial<PollView> = {}): PollView {
   return {
     id: 'poll-1', question: 'Where should we plant trees?', description: '', notes: '',
     options: [{ id: 'pond', label: 'By the pond', order: 0 }, { id: 'trail', label: 'Along the trail', order: 1 }],
+    votingMode: 'single', maxRankedChoices: null, myVotes: [],
     status: 'published', state: 'open', audience: 'anyone', resultVisibility: 'afterVote', resultAudience: 'public',
     allowVoteChange: false, showParticipation: true, privateVotes: true,
     opensAt: null, closesAt: null, eventId: '', createdAt: null, updatedAt: null,
@@ -64,17 +65,17 @@ describe('home activity cards', () => {
 
   it('lets visitors vote inline and immediately reflects their recorded vote', async () => {
     mocks.fetchPolls.mockResolvedValue([poll(), poll({ id: 'old', question: 'Closed question', state: 'closed' })]);
-    mocks.castPollVote.mockResolvedValue(poll({ hasVoted: true, myVote: 'pond', canSeeResults: true, results: { pond: 1, trail: 0 }, totalVotes: 1 }));
+    mocks.castPollVote.mockResolvedValue(poll({ hasVoted: true, myVote: 'pond', myVotes: ['pond'], canSeeResults: true, results: { pond: 1, trail: 0 }, totalVotes: 1 }));
     render(<HomeActivity />);
     expect(screen.getByText('Loading current polls...')).toBeInTheDocument();
     const choice = await screen.findByRole('radio', { name: 'By the pond' });
     expect(screen.queryByText('Closed question')).not.toBeInTheDocument();
     await userEvent.click(choice);
     await userEvent.click(screen.getByRole('button', { name: 'Submit vote' }));
-    await waitFor(() => expect(mocks.castPollVote).toHaveBeenCalledWith('poll-1', 'pond'));
+    await waitFor(() => expect(mocks.castPollVote).toHaveBeenCalledWith('poll-1', ['pond']));
     expect(await screen.findByText('You voted')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit vote' })).not.toBeInTheDocument();
-    expect(screen.getByRole('meter', { name: 'By the pond: 100%' })).toBeInTheDocument();
+    expect(screen.getByRole('meter', { name: 'By the pond: 1 responses' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'All polls' })).toHaveAttribute('href', '/polls');
   });
 

@@ -1,6 +1,7 @@
 {
   "projects": {
-    "default": "tillerystreettrail"
+    "default": "tillerystreettrail",
+    "development": "tillerystreettrail-dev"
   },
   "targets": {},
   "etags": {}

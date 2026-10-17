@@ -8,6 +8,14 @@ import { LIMITS, detectMalicious, enforceLimit, sanitizeMultiline, sanitizeText 
 export const POLL_MIN_OPTIONS = 2;
 export const POLL_MAX_OPTIONS = 15;
 
+export const POLL_VOTING_MODES = ['single', 'multiple', 'ranked'] as const;
+export type PollVotingMode = (typeof POLL_VOTING_MODES)[number];
+export const POLL_VOTING_MODE_LABELS: Readonly<Record<PollVotingMode, string>> = {
+  single: 'Single choice',
+  multiple: 'Select all that work',
+  ranked: 'Rank up to K choices',
+};
+
 export const POLL_STATUSES = ['draft', 'published', 'closed', 'archived'] as const;
 export type PollStatus = (typeof POLL_STATUSES)[number];
 
@@ -49,6 +57,8 @@ export type PollInput = {
   description?: unknown;
   notes?: unknown;
   options?: unknown;
+  votingMode?: unknown;
+  maxRankedChoices?: unknown;
   audience?: unknown;
   resultVisibility?: unknown;
   resultAudience?: unknown;
@@ -65,6 +75,8 @@ export type SanitizedPoll = {
   description: string;
   notes: string;
   options: PollOption[];
+  votingMode: PollVotingMode;
+  maxRankedChoices: number | null;
   audience: PollAudience;
   resultVisibility: PollResultVisibility;
   resultAudience: PollResultAudience;
@@ -79,6 +91,38 @@ export type SanitizedPoll = {
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   const candidate = typeof value === 'string' ? value.trim() : '';
   return (allowed as readonly string[]).includes(candidate) ? (candidate as T) : fallback;
+}
+
+export function pollVotingModeOrDefault(value: unknown): PollVotingMode {
+  return oneOf(value, POLL_VOTING_MODES, 'single');
+}
+
+// Legacy ballots store a single optionId; new ballots store optionIds in rank order.
+export function pollVoteOptionIds(vote: { optionIds?: unknown; optionId?: unknown } | null | undefined): string[] {
+  if (Array.isArray(vote?.optionIds)) return vote.optionIds.filter((id): id is string => typeof id === 'string');
+  return typeof vote?.optionId === 'string' && vote.optionId ? [vote.optionId] : [];
+}
+
+export function validatePollBallot(
+  poll: { options: Array<{ id: string }>; votingMode?: unknown; maxRankedChoices?: unknown },
+  value: unknown,
+): { ok: boolean; reason: string; optionIds: string[] } {
+  const fail = (reason: string) => ({ ok: false, reason, optionIds: [] });
+  if (!Array.isArray(value) || !value.length) return fail('Please choose at least one option.');
+  if (value.length > POLL_MAX_OPTIONS || value.some(id => typeof id !== 'string')) return fail('Invalid ballot.');
+  const ids = value as string[];
+  if (new Set(ids).size !== ids.length) return fail('Choose each option only once.');
+  const allowed = new Set(poll.options.map(option => option.id));
+  if (ids.some(id => !allowed.has(id))) return fail('That option does not belong to this poll.');
+  const mode = pollVotingModeOrDefault(poll.votingMode);
+  if (mode === 'single' && ids.length !== 1) return fail('Please choose exactly one option.');
+  if (mode === 'ranked') {
+    const k = poll.maxRankedChoices;
+    if (typeof k !== 'number' || !Number.isInteger(k) || k < 1 || k > poll.options.length) return fail('This poll has an invalid ranking limit.');
+    if (ids.length > k) return fail(`Rank at most ${k} choices.`);
+  }
+  // Unranked selection order has no meaning. Canonical order makes retries idempotent.
+  return { ok: true, reason: '', optionIds: mode === 'multiple' ? poll.options.filter(option => ids.includes(option.id)).map(option => option.id) : [...ids] };
 }
 
 export function pollStatusOrDraft(value: unknown): PollStatus {
@@ -140,6 +184,8 @@ export function sanitizePollOptions(value: unknown): PollOption[] {
 
 export function sanitizePollInput(raw: PollInput | unknown): SanitizedPoll {
   const data = (raw && typeof raw === 'object' ? raw : {}) as PollInput;
+  const options = sanitizePollOptions(data.options);
+  const votingMode = pollVotingModeOrDefault(data.votingMode);
   const eventId = typeof data.eventId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(data.eventId.trim())
     ? data.eventId.trim()
     : '';
@@ -147,7 +193,9 @@ export function sanitizePollInput(raw: PollInput | unknown): SanitizedPoll {
     question: enforceLimit(sanitizeText(data.question), LIMITS.pollQuestion),
     description: enforceLimit(sanitizeMultiline(data.description), LIMITS.pollDescription),
     notes: enforceLimit(sanitizeMultiline(data.notes), LIMITS.pollNotes),
-    options: sanitizePollOptions(data.options),
+    options,
+    votingMode,
+    maxRankedChoices: votingMode === 'ranked' ? Number(data.maxRankedChoices) : null,
     audience: pollAudienceOrDefault(data.audience),
     resultVisibility: pollResultVisibilityOrDefault(data.resultVisibility),
     resultAudience: pollResultAudienceOrDefault(data.resultAudience),
@@ -169,6 +217,13 @@ export function validatePoll(raw: PollInput | unknown): PollValidation {
   // Inspect the raw values too: sanitizing first would quietly strip an
   // injected payload and let the poll through with mangled text.
   const source = (raw && typeof raw === 'object' ? raw : {}) as PollInput;
+  if (source.votingMode !== undefined && !(POLL_VOTING_MODES as readonly unknown[]).includes(source.votingMode)) {
+    return fail('Choose a valid voting method.');
+  }
+  if (poll.votingMode === 'ranked' && (
+    typeof source.maxRankedChoices !== 'number' || !Number.isInteger(poll.maxRankedChoices)
+    || Number(poll.maxRankedChoices) < 1 || Number(poll.maxRankedChoices) > poll.options.length
+  )) return fail('The ranking limit must be a whole number from 1 to the number of options.');
   const hasValue = (value: unknown) => value !== null
     && value !== undefined
     && (typeof value !== 'string' || value.trim() !== '');

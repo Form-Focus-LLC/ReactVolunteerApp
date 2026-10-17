@@ -200,6 +200,8 @@ disclosure ("Questions & comments (n)") and rendered inline on the event detail 
 {
   "question": "...", "description": "...", "notes": "...",
   "options": [{ "id": "saturday", "label": "Saturday", "order": 0 }],   // 2..15
+  "votingMode": "single | multiple | ranked",
+  "maxRankedChoices": null,             // ranked: integer 1..number of options
   "status": "draft | published | closed | archived",
   "audience": "members | guests | anyone",
   "resultVisibility": "beforeVote | afterVote | afterClose | adminOnly",
@@ -219,13 +221,30 @@ disclosure ("Questions & comments (n)") and rendered inline on the event detail 
 ```jsonc
 {
   "pollId": "...", "userId": "<uid or hashed guest key>", "voterKey": "u:<uid> | g:<hash>",
-  "voterType": "member | guest", "optionId": "saturday",
+  "voterType": "member | guest", "optionId": "saturday", // first choice, for legacy clients
+  "optionIds": ["saturday"],            // selected options, in preference order for ranked polls
   "anonymousVoter": false, "privateVote": true,
   "createdAt": "...", "updatedAt": "...", "changeCount": 0
 }
 ```
 
-**The uid used to enforce one vote per poll per person**
+Polls without `votingMode` remain single-choice. Existing ballots containing only
+`optionId` remain readable and can be changed when the poll permits it.
+
+**Voting methods and results**
+
+- **Single choice**: exactly one option, worth one vote.
+- **Select all that work**: any nonempty subset of options, each worth one vote.
+  Percentages use the number of respondents, so their sum can exceed 100%.
+- **Rank up to K choices**: one through K distinct options, ordered by preference.
+  First choice earns K points, second K−1, and so on; unranked options earn zero.
+  Partial ballots use the same fixed K. Results sort by points and show equal scores
+  as ties, without choosing an arbitrary winner.
+
+`totalVotes` always counts respondents, not selections or points. `tallies` stores
+selection counts for single/multiple polls and points for ranked polls.
+
+**The voter key used to enforce one ballot per poll per member or guest browser**
 
 - Signed-in members: `u:<firebase uid>`.
 - Guests: `g:` + `sha256(POLL_VOTE_SALT + ':' + pollId + ':' + participantId)` truncated to
@@ -248,20 +267,24 @@ Public: `listPolls`, `getPoll`, `getPollResults`, `listPublicPollVotes`,
   input (so an injected payload is rejected instead of quietly stripped).
 - **Open/close**: `pollWindowState()` combines `status`, `opensAt`, and `closesAt` and is
   re-evaluated **inside the vote transaction**, so a poll that closes mid-request rejects.
-- **Option ownership**: the submitted `optionId` must exist in the poll's own tally map.
+- **Ballot validation**: all submitted `optionIds` must belong to the poll. Empty,
+  duplicate, unknown, and over-limit choices are rejected. The server applies the
+  voting method and K inside the transaction, without trusting client-supplied scores.
 - **Duplicates and counter manipulation**: the deterministic vote id plus a Firestore
-  transaction means a second vote either fails (`already-exists`) or moves exactly one
-  tally when `allowVoteChange` is on. Counters are only ever changed with
-  `FieldValue.increment` inside that transaction; clients cannot write `polls` or
-  `pollVotes` at all.
+  transaction means a second vote either fails (`already-exists`) or replaces the
+  entire ballot when `allowVoteChange` is on. Replacement subtracts the previous
+  ballot's contributions and adds the new ones atomically without increasing the
+  respondent count. Retrying the same ballot is a no-op when changes are enabled.
+  Poll edits also use transactions, so an organizer save cannot overwrite concurrent
+  vote totals. Clients cannot write `polls` or `pollVotes` at all.
 - **Auth/audience toggle**: `members`, `guests`, or `anyone`; `castPollVote` additionally
   calls `requireAppCheck()` so even guest votes must carry a valid App Check token
   (App Check is enforced platform-wide by `callableOptions` outside the emulator).
 - **Abuse/rate limiting**: 30 votes/hour per voter key, 10/hour per poll/IP,
   60/hour per IP across polls, plus generous read limits on list/get/results callables.
 - **Result visibility**: `canSeeResults()` (shared) is applied server-side; tallies are
-  omitted from the payload entirely when they are not allowed to be seen. Editing options
-  is blocked once votes exist, which protects historical tallies.
+  omitted from the payload entirely when they are not allowed to be seen. Editing options,
+  voting method, or K is blocked once votes exist, which protects historical tallies.
 - **Everything admin-only**: create/edit/publish/close/archive/delete and private-vote
   inspection all require the `admin` claim. Organizer notes are stripped from every
   non-admin response.
@@ -271,12 +294,15 @@ Public: `listPolls`, `getPoll`, `getPollResults`, `listPublicPollVotes`,
 `/polls` and `/polls/:pollId` list published (and recently closed) polls with clear
 states - **open**, **opens soon** (with the date), **closed**, **you voted**,
 **members only**, and the participation count when the poll allows it.
-Voting uses a labelled radio group with a `role="meter"` result bar per option.
+Single-choice voting uses radios; multiple and ranked voting use checkboxes. Ranked
+ballots have an ordered selection list with labelled up/down buttons and a K limit.
+Each result has a `role="meter"` bar, with points shown for ranked polls.
 **Totals always come from `listPolls` / `getPoll` / `getPollResults`** - the client never
 computes or reads them from Firestore. Polls linked to an event also appear on that
 event's detail page.
 
-Admin console (`/admin/polls`): create/edit with description, notes, opening/closing
+Admin console (`/admin/polls`): create/edit with voting method, ranking limit,
+description, notes, opening/closing
 dates, audience, result visibility, result audience, "allow answer changes",
 "show participation", "keep votes private", and an optional linked event.
 
@@ -284,6 +310,20 @@ When individual vote privacy is disabled, the poll warns voters and exposes a
 callable-backed response roster only after that viewer may see results. Signed-in
 members are shown by display name; guest identifiers and all UIDs remain hidden. Votes
 cast while privacy was enabled stay private if the setting later changes.
+
+### Manual availability-poll check
+
+1. Create a poll with three dates, choose **Select all that work**, enable answer
+   changes, and publish. Select two dates as a voter: both should receive one vote,
+   and participation should show one response. Replace the selection and confirm
+   the old choice is removed while participation stays at one.
+2. Create another poll with **Rank up to K choices**, set K to 2, and publish.
+   Select two dates, move the second to first place, and submit. Results should give
+   the first date 2 points and the second 1. Reload to confirm the saved order.
+   Submit just one date to confirm partial rankings are accepted and still earn 2 points.
+3. Respond from a second browser/account and verify the combined points and any ties.
+   Check that results and public responses follow the chosen visibility/privacy settings.
+   Once responses exist, the admin editor must disable options, voting method, and K.
 
 ---
 

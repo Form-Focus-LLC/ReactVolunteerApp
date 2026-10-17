@@ -4,10 +4,17 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { db } from './firebaseAdmin';
 import { sanitizeEmail, sanitizeSenderName } from '../shared';
+import { assertNotificationLease, type NotificationLease } from './notificationLease';
+import { projectId } from './environment';
 
 // The Gmail app password stays in Secret Manager. Only the notify identity can
 // read it, and only the digest and the admin status/test Functions bind it.
-export const gmailAppPassword = defineSecret('GMAIL_APP_PASSWORD');
+// A fresh dev project can exercise push and admin settings before Gmail is set
+// up. Do not declare an unavailable secret: the CLI validates all declarations,
+// even when deploying an unrelated subset of Functions. Production always binds it.
+export const gmailAppPassword = projectId === 'tillerystreettrail-dev'
+  && process.env.WATERSHED_EMAIL_ENABLED !== 'true' ? undefined : defineSecret('GMAIL_APP_PASSWORD');
+export const gmailSecrets = gmailAppPassword ? [gmailAppPassword] : [];
 
 const isEmulator = () => process.env.FUNCTIONS_EMULATOR === 'true';
 
@@ -42,18 +49,21 @@ export async function loadEmailConfig(): Promise<EmailConfig> {
   };
 }
 
-export async function recordDigestRun(status: string, sent = 0, failed = 0): Promise<void> {
-  await emailConfigRef().set({
-    lastDigestRunAt: FieldValue.serverTimestamp(),
-    lastDigestStatus: status,
-    lastDigestSent: sent,
-    lastDigestFailed: failed,
-  }, { merge: true });
+export async function recordDigestRun(status: string, sent: number, failed: number, lease: NotificationLease): Promise<void> {
+  await db.runTransaction(async tx => {
+    await assertNotificationLease(tx, lease);
+    tx.set(emailConfigRef(), {
+      lastDigestRunAt: FieldValue.serverTimestamp(),
+      lastDigestStatus: status,
+      lastDigestSent: sent,
+      lastDigestFailed: failed,
+    }, { merge: true });
+  });
 }
 
 /** The app password with Gmail's display spacing removed, or '' when it is not set. */
 export function appPassword(): string {
-  const raw = isEmulator() ? process.env.GMAIL_APP_PASSWORD || '' : gmailAppPassword.value();
+  const raw = isEmulator() ? process.env.GMAIL_APP_PASSWORD || '' : gmailAppPassword?.value() || '';
   return raw.replace(/\s+/g, '');
 }
 

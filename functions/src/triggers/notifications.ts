@@ -4,12 +4,17 @@ import { logger } from 'firebase-functions/v2';
 import { Timestamp } from 'firebase-admin/firestore';
 import { runtimeConfig } from '../generatedConfig';
 import { runtimeIdentity } from '../lib/runtimeIdentity';
+import { siteUrl } from '../lib/environment';
 import { adminAuth, db } from '../lib/firebaseAdmin';
 import {
-  claimDispatch, deliver, preferencesFor, subscribersFor, DIGEST_ITEMS,
+  dispatchNotification, deliver, preferencesFor, subscribersFor, DIGEST_ITEMS,
 } from '../lib/notify';
 import {
-  appPassword, createMailer, gmailAppPassword, loadEmailConfig, recordDigestRun,
+  acquireNotificationLease, assertNotificationLease, checkNotificationLease, finishNotificationLease,
+  NOTIFICATION_TIMEOUT_SECONDS, type NotificationLease,
+} from '../lib/notificationLease';
+import {
+  appPassword, createMailer, gmailSecrets, loadEmailConfig, recordDigestRun,
 } from '../lib/mailer';
 import {
   addedReplies, buildDigestEmail, eventMessage, forumAuthorKey, forumPostMessage, forumReplyMessage,
@@ -17,7 +22,10 @@ import {
   type DigestItem, type NotificationTopic,
 } from '../shared';
 
-const triggerOptions = { region: runtimeConfig.region, serviceAccount: runtimeIdentity.notify };
+const triggerOptions = {
+  region: runtimeConfig.region, serviceAccount: runtimeIdentity.notify,
+  timeoutSeconds: NOTIFICATION_TIMEOUT_SECONDS,
+};
 
 // Gmail limits consumer accounts to roughly 500 recipients a day.
 const MAX_DIGEST_EMAILS_PER_RUN = 400;
@@ -40,7 +48,7 @@ async function anonymousAuthors(postId: string): Promise<Map<string, string>> {
 // was just approved or an approved post gained replies. Pending replies live
 // outside the post until an admin approves them, so they announce on approval.
 export const notifyForumActivity = onDocumentWritten(
-  { ...triggerOptions, document: 'forumPosts/{postId}' },
+  { ...triggerOptions, document: 'forumPosts/{postId}', retry: true },
   async (event) => {
     const before = event.data?.before;
     const after = event.data?.after;
@@ -59,46 +67,64 @@ export const notifyForumActivity = onDocumentWritten(
     const postAuthorId: string | undefined = post.authorId || identities.get(forumAuthorKey(postId));
 
     if (!wasApproved) {
-      if (!await claimDispatch(`post_${postId}`)) return;
-      await deliver(forumPostMessage(postId, post.title, post.author), await subscribersFor('forumPosts'), [postAuthorId]);
+      await dispatchNotification(`post_${postId}`, async lease => {
+        await deliver(forumPostMessage(postId, post.title, post.author), await subscribersFor('forumPosts'), lease, [postAuthorId]);
+      });
       return;
     }
 
     const replies: ForumReply[] = Array.isArray(post.replies) ? post.replies : [];
     const authorOf = (reply: ForumReply) => reply?.authorId || identities.get(forumAuthorKey(postId, reply?.id));
     for (const reply of newReplies) {
-      if (!await claimDispatch(`reply_${postId}_${reply.id}`)) continue;
       const earlier = replies.slice(0, Math.max(0, replies.findIndex(r => r?.id === reply.id))).map(authorOf);
       const recipients = replyRecipients([postAuthorId, ...earlier], authorOf(reply));
       if (!recipients.length) continue;
-      await deliver(forumReplyMessage(postId, post.title, reply.author, reply.text), await preferencesFor(recipients));
+      await dispatchNotification(`reply_${postId}_${reply.id}`, async lease => {
+        await deliver(forumReplyMessage(postId, post.title, reply.author, reply.text), await preferencesFor(recipients), lease);
+      });
     }
   },
 );
 
 export const notifyNewEvent = onDocumentCreated(
-  { ...triggerOptions, document: 'events/{eventId}' },
+  { ...triggerOptions, document: 'events/{eventId}', retry: true },
   async (event) => {
     const data = event.data?.data();
     if (!data) return;
     const eventId = event.params.eventId;
-    if (!await claimDispatch(`event_${eventId}`)) return;
-    await deliver(eventMessage(eventId, data), await subscribersFor('events'));
+    await dispatchNotification(`event_${eventId}`, async lease => {
+      await deliver(eventMessage(eventId, data), await subscribersFor('events'), lease);
+    });
   },
 );
 
-async function deleteRefs(refs: FirebaseFirestore.DocumentReference[]): Promise<void> {
+async function deleteRefs(refs: FirebaseFirestore.DocumentReference[], lease: NotificationLease): Promise<void> {
   for (let i = 0; i < refs.length; i += 400) {
-    const batch = db.batch();
-    refs.slice(i, i + 400).forEach(ref => batch.delete(ref));
-    await batch.commit();
+    await db.runTransaction(async tx => {
+      await assertNotificationLease(tx, lease);
+      refs.slice(i, i + 400).forEach(ref => tx.delete(ref));
+    });
   }
 }
 
 export async function runDailyDigest(): Promise<{ status: string; sent: number; failed: number }> {
+  // Take the lock BEFORE reading the queue. A worker that read a stale snapshot
+  // must not send it after another worker has already drained those items.
+  const lease = await acquireNotificationLease(db.collection('notificationConfig').doc('digestRun'));
+  if (typeof lease === 'string') return { status: 'skipped: digest already running', sent: 0, failed: 0 };
+  try {
+    const result = await sendQueuedDigest(lease);
+    await recordDigestRun(result.status, result.sent, result.failed, lease);
+    return result;
+  } finally {
+    await finishNotificationLease(lease, false);
+  }
+}
+
+async function sendQueuedDigest(lease: NotificationLease): Promise<{ status: string; sent: number; failed: number }> {
   const stale = await db.collection(DIGEST_ITEMS)
     .where('createdAt', '<', Timestamp.fromMillis(Date.now() - STALE_DIGEST_ITEM_MS)).limit(2000).get();
-  await deleteRefs(stale.docs.map(doc => doc.ref));
+  await deleteRefs(stale.docs.map(doc => doc.ref), lease);
 
   const config = await loadEmailConfig();
   if (!config.digestEnabled || !config.senderAddress) return { status: 'skipped: digest is turned off', sent: 0, failed: 0 };
@@ -128,18 +154,21 @@ export async function runDailyDigest(): Promise<{ status: string; sent: number; 
       && preferences.get(uid)?.[item.topic as NotificationTopic].digest === true
     )).map(item => ({ topic: item.topic, title: String(item.title), body: String(item.body), link: String(item.link) }));
     const refs = docs.map(doc => doc.ref);
-    if (!items.length) { await deleteRefs(refs); continue; }
+    if (!items.length) { await deleteRefs(refs, lease); continue; }
 
     const user = await adminAuth.getUser(uid).catch((error) => {
       if (error?.code === 'auth/user-not-found') return null;
       throw error;
     });
-    if (!user || user.disabled || !user.email || !user.emailVerified) { await deleteRefs(refs); continue; }
+    if (!user || user.disabled || !user.email || !user.emailVerified) { await deleteRefs(refs, lease); continue; }
 
     try {
-      await mailer.send(user.email, buildDigestEmail(items));
+      await checkNotificationLease(lease);
+      // SMTP cannot join the Firestore transaction. A crash after acceptance
+      // but before queue removal can still duplicate an email on recovery.
+      await mailer.send(user.email, buildDigestEmail(items, siteUrl));
       sent++;
-      await deleteRefs(refs);
+      await deleteRefs(refs, lease);
     } catch (error) {
       failed++;
       logger.error('Digest email failed', { uid, code: (error as { code?: unknown })?.code ?? null });
@@ -155,13 +184,11 @@ export const sendDailyDigest = onSchedule(
     ...triggerOptions,
     schedule: DIGEST_SCHEDULE,
     timeZone: DIGEST_TIME_ZONE,
-    secrets: [gmailAppPassword],
-    timeoutSeconds: 540,
+    secrets: gmailSecrets,
     retryCount: 0,
   },
   async () => {
     const result = await runDailyDigest();
-    await recordDigestRun(result.status, result.sent, result.failed);
     logger.info('Daily digest finished', result);
   },
 );

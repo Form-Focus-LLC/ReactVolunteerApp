@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { OAuth2Client } from 'google-auth-library';
+import { OAuth2Client, GoogleAuth } from 'google-auth-library';
 import {
   activePreviewDomainsFromChannels,
   synchronizeAuthorizedDomains,
@@ -10,11 +10,10 @@ import {
 const require = createRequire(import.meta.url);
 const cliAuth = require('firebase-tools/lib/auth.js');
 const cliApi = require('firebase-tools/lib/api.js');
-const project = 'tillerystreettrail';
-const projectNumber = '224851969688';
+const project = process.env.FIREBASE_PROJECT_ID || 'tillerystreettrail';
+assert.ok(['tillerystreettrail', 'tillerystreettrail-dev'].includes(project), 'Unreviewed Firebase project');
 const region = 'us-central1';
 const bucket = `${project}.firebasestorage.app`;
-const compute = `${projectNumber}-compute@developer.gserviceaccount.com`;
 const ids = ['data', 'identity', 'media', 'polls', 'appcheck', 'notify'];
 // Notification Functions run as tsv-notify; these are their Cloud Run services.
 const notifyServices = ['notifyforumactivity', 'notifynewevent', 'senddailydigest'];
@@ -25,12 +24,14 @@ const serviceAccount = id => `projects/${project}/serviceAccounts/${email(id)}`;
 const command = process.argv[2] || 'inspect';
 const apply = process.argv.includes('--apply');
 const account = cliAuth.getGlobalDefaultAccount();
-assert.ok(account?.tokens?.refresh_token, 'Run firebase login first');
-const client = new OAuth2Client(cliApi.clientId(), cliApi.clientSecret());
+assert.ok(process.env.GOOGLE_APPLICATION_CREDENTIALS || account?.tokens?.refresh_token, 'Authenticate to Google Cloud or Firebase first');
+const client = process.env.GOOGLE_APPLICATION_CREDENTIALS
+  ? await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] }).getClient()
+  : new OAuth2Client(cliApi.clientId(), cliApi.clientSecret());
 // Refresh in memory instead of using the CLI's cached access token. The CLI's
 // expires_at field is not the OAuth client's expiry_date field.
 // Tokens are never logged, passed as shell arguments, or saved.
-client.setCredentials({ refresh_token: account.tokens.refresh_token });
+if (!process.env.GOOGLE_APPLICATION_CREDENTIALS) client.setCredentials({ refresh_token: account.tokens.refresh_token });
 
 async function request(url, method = 'GET', data) {
   try {
@@ -43,12 +44,16 @@ async function request(url, method = 'GET', data) {
 }
 const iam = 'https://iam.googleapis.com/v1/';
 const resource = `https://cloudresourcemanager.googleapis.com/v1/projects/${project}`;
+const projectNumber = (await request(resource)).projectNumber;
+assert.match(projectNumber, /^\d+$/);
+const compute = `${projectNumber}-compute@developer.gserviceaccount.com`;
 const authUrl = `https://identitytoolkit.googleapis.com/admin/v2/projects/${project}/config`;
 const appcheck = `https://firebaseappcheck.googleapis.com/v1/projects/${projectNumber}/services`;
 async function getProjectPolicy() {
   return request(`${resource}:getIamPolicy`, 'POST', { options: { requestedPolicyVersion: 3 } });
 }
 function bind(policy, role, members, condition) {
+  if (condition) policy.version = 3;
   policy.bindings ||= [];
   let binding = policy.bindings.find(b => b.role === role && JSON.stringify(b.condition) === JSON.stringify(condition));
   if (!binding) {
@@ -99,9 +104,14 @@ async function provision() {
   await request(`${repository}:setIamPolicy`, 'POST', { policy: repoPolicy });
   for (const name of ['cleanupEventImages', 'cleanupDocumentUploadOrphans']) {
     const runService = `https://run.googleapis.com/v2/projects/${project}/locations/${region}/services/${name.toLowerCase()}`;
-    const runPolicy = await request(`${runService}:getIamPolicy`);
-    bind(runPolicy, 'roles/run.invoker', [member('media')]);
-    await request(`${runService}:setIamPolicy`, 'POST', { policy: runPolicy });
+    try {
+      const runPolicy = await request(`${runService}:getIamPolicy`);
+      bind(runPolicy, 'roles/run.invoker', [member('media')]);
+      await request(`${runService}:setIamPolicy`, 'POST', { policy: runPolicy });
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      console.log(`${name} is not deployed yet; rerun provision after deploying Functions.`);
+    }
   }
   // Notification services exist only after their first deploy; rerun provision then.
   for (const name of notifyServices) {
@@ -167,7 +177,7 @@ async function retireEditor() {
   assert.ok(!jobs.nextPageToken, 'Review paginated scheduler inventory');
   const expectedJobAccounts = { cleanupdocumentuploadorphans: email('media'), senddailydigest: email('notify') };
   for (const job of jobs.jobs || []) {
-    const fn = Object.keys(expectedJobAccounts).find(name => job.httpTarget?.uri?.includes(name));
+    const fn = Object.keys(expectedJobAccounts).find(name => job.httpTarget?.uri?.toLowerCase().includes(name));
     assert.ok(fn, `Review unexpected scheduler job ${job.name}`);
     assert.equal(job.httpTarget.oidcToken.serviceAccountEmail, expectedJobAccounts[fn], 'Scheduler identity has not migrated');
   }
@@ -427,9 +437,20 @@ async function inspectDelivery() {
   }, null, 2));
 }
 async function inspectAppCheck() {
-  const { runtimeConfig } = require('../functions/lib/functions/src/generatedConfig.js');
-  const config = await request(`https://firebaseappcheck.googleapis.com/v1/projects/${projectNumber}/apps/${runtimeConfig.desktopAppId}/recaptchaV3Config`);
-  console.log(JSON.stringify({ tokenTtl: config.tokenTtl || 'default', minValidScore: config.minValidScore }, null, 2));
+  const apps = await request(`https://firebase.googleapis.com/v1beta1/projects/${project}/webApps`);
+  assert.ok(!apps.nextPageToken, 'Review paginated web app inventory');
+  const configurations = [];
+  for (const app of apps.apps || []) {
+    for (const provider of ['recaptchaV3Config', 'recaptchaEnterpriseConfig']) {
+      try {
+        const config = await request(`https://firebaseappcheck.googleapis.com/v1/projects/${projectNumber}/apps/${app.appId}/${provider}`);
+        configurations.push({ appId: app.appId, provider, tokenTtl: config.tokenTtl || 'default', minValidScore: config.minValidScore, riskThreshold: config.riskThreshold });
+      } catch (error) {
+        if (error.status !== 404) throw error;
+      }
+    }
+  }
+  console.log(JSON.stringify(configurations, null, 2));
 }
 async function inspectDatabase() {
   const result = await request(`https://firebasedatabase.googleapis.com/v1beta/projects/${projectNumber}/locations/-/instances`);

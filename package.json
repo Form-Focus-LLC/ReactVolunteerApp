@@ -44,6 +44,8 @@
     "build": "npm run build --workspace functions && npm run build --workspace app",
     "test:e2e": "npm run test:e2e --workspace app",
     "preview:local": "node app/scripts/run-e2e.mjs --local-preview",
+    "deploy:dev": "npm run build --workspace functions && node scripts/deploy-development.mjs",
+    "verify:development": "node scripts/verify-development-isolation.mjs",
     "ci": "npm run verify:config && npm run verify:preview-domains && npm run verify:storage-auth && npm run lint && npm run typecheck && npm run test:coverage && npm run build && npm run verify:runtime-identities"
   }
 }

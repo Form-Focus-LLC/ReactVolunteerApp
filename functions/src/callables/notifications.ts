@@ -7,9 +7,10 @@ import { db } from '../lib/firebaseAdmin';
 import { requireActiveUserProfile } from '../lib/userProfile';
 import { recordAdminAction } from '../lib/adminAudit';
 import { runtimeIdentity } from '../lib/runtimeIdentity';
+import { siteUrl } from '../lib/environment';
 import { pushTokenId, storedPreferences, SETTINGS, TOKENS } from '../lib/notify';
 import {
-  appPassword, createMailer, emailConfigRef, gmailAppPassword, loadEmailConfig, mailFailure,
+  appPassword, createMailer, emailConfigRef, gmailSecrets, loadEmailConfig, mailFailure,
 } from '../lib/mailer';
 import {
   buildTestEmail, isValidPushToken, sanitizeEmail, sanitizeNotificationPreferences, sanitizeSenderName,
@@ -17,7 +18,7 @@ import {
 } from '../shared';
 
 const notifyCallableOptions = { ...callableOptions, serviceAccount: runtimeIdentity.notify };
-const emailSecretCallableOptions = { ...notifyCallableOptions, secrets: [gmailAppPassword] };
+const emailSecretCallableOptions = { ...notifyCallableOptions, secrets: gmailSecrets };
 
 function requirePushToken(value: unknown): string {
   if (!isValidPushToken(value)) throw new HttpsError('invalid-argument', 'Invalid notification token.');
@@ -130,7 +131,7 @@ export const sendTestEmail = onCall(emailSecretCallableOptions, async (request) 
     throw new HttpsError('failed-precondition', 'The Gmail app password has not been set up yet. See docs/NOTIFICATIONS.md.');
   }
   try {
-    await createMailer(config, password).send(to, buildTestEmail());
+    await createMailer(config, password).send(to, buildTestEmail(siteUrl));
   } catch (error) {
     throw mailFailure(error);
   }
