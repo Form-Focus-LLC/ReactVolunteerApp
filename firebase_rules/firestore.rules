@@ -203,7 +203,7 @@ service cloud.firestore {
     // Opt-in notifications. Push tokens are device credentials and the digest
     // queue holds per-member activity, so neither is readable even by its
     // owner; preferences and admin email settings flow through callables that
-    // never return tokens or the Gmail app password.
+    // never return tokens or the SMTP key.
     match /notificationSettings/{uid} {
       allow read, write: if false;
     }

@@ -6,7 +6,7 @@ export type EmailDeliverySettings = {
   senderAddress: string;
   senderName: string;
   digestEnabled: boolean;
-  passwordConfigured: boolean;
+  smtpConfigured: boolean;
   lastDigestRunAt: string | null;
   lastDigestStatus: string;
   lastDigestSent: number;

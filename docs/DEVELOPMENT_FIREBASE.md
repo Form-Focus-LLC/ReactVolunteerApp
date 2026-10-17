@@ -17,7 +17,7 @@ No production users, documents, Storage objects, or secrets are copied. Emulator
 
 ## Local configuration and deployment
 
-The ignored `app/.env.development.local` contains the dev web SDK configuration, public reCAPTCHA key and public VAPID key. It must also set `FIREBASE_PROJECT_ID=tillerystreettrail-dev`, `VITE_RECAPTCHA_PROVIDER=enterprise`, `VITE_USE_FIREBASE_EMULATORS=false`, and `VITE_LOCAL_EMAIL_AUTO_VERIFY=false`. No Gmail password or service-account key belongs in this file.
+The ignored `app/.env.development.local` contains the dev web SDK configuration, public reCAPTCHA key and public VAPID key. It must also set `FIREBASE_PROJECT_ID=tillerystreettrail-dev`, `VITE_RECAPTCHA_PROVIDER=enterprise`, `VITE_USE_FIREBASE_EMULATORS=false`, and `VITE_LOCAL_EMAIL_AUTO_VERIFY=false`. No SMTP key or service-account key belongs in this file.
 
 The public backend settings in `functions/.env.tillerystreettrail-dev` select the dev web app and notification-link destination. Runtime identities and callable origins are derived from the Firebase project supplied during deployment/runtime.
 
@@ -42,6 +42,16 @@ identity even though the bucket and its Firebase registration were present.
 `npm run verify:development` checks deployment targeting, runtime identities, CORS, App Check enforcement, and notification link isolation after Functions are built. The normal E2E suite continues to use disposable emulators.
 
 Functions deploy in batches of ten. If a first deployment is interrupted, verify the completed batches and rerun with `--backend-only --start-batch=N` to resume at the first incomplete batch. Afterward, `FIREBASE_PROJECT_ID=tillerystreettrail-dev node scripts/security-cloud.mjs verify-functions` checks the complete live inventory.
+
+## Desktop administrator preview
+
+From the repository root, launch the desktop app with its browser sign-in page set to dev:
+
+```bash
+DESKTOP_SIGN_IN_URL=https://tillerystreettrail-dev.web.app/desktop-sign-in npm run dev --workspace @watershed/desktop
+```
+
+The desktop renderer uses `app/.env.development.local`. `DESKTOP_SIGN_IN_URL` also directs the Electron browser handoff to dev; its default is the production sign-in page. Click **Sign in with browser**, use your dev administrator account and authenticator code, then return to the desktop window. Start sign-in from the desktop button so it includes the temporary callback and state.
 
 ## GitHub previews
 
@@ -94,16 +104,17 @@ The plan grants these roles to `tillery-volunteer-group`:
 | Dev project | Custom `firebaseDevCiMetadata` | Read deployment configuration and use enabled APIs |
 | Eight named dev service accounts | `roles/iam.serviceAccountUser` | Assign the six runtime accounts, build account, and satisfy the CLI's legacy precheck |
 | Dev `POLL_VOTE_SALT` secret | `roles/secretmanager.viewer` | Validate secret/version metadata without reading its payload |
+| Dev `BREVO_SMTP_KEY` secret, once created | `roles/secretmanager.viewer` | Validate email secret/version metadata without reading its payload during deployment |
 
 The script checks that the legacy account has no unexpected project grants, there is no App Engine application, all deployed Functions have the expected runtime/build identities, and the inspected Cloud Run services and Scheduler jobs in `us-central1` use the six runtime accounts. It removes the legacy account's Editor binding before adding any `actAs` grant. The metadata role permits listing empty legacy Runtime Config; it does not permit reading variable values. Preflight fails if legacy config exists or if a preexisting custom role differs from the reviewed permissions.
 
 The script creates no keys and grants no project IAM administration, API-disable permission, broad Storage data access, or direct secret-payload access. Its default mode and cloud preflight have been checked. The operator's successful apply output confirms removal of the legacy Editor grant, creation of the metadata role, and application of the scoped deployment grants. The successful GitHub deployment validated those grants against the existing dev resources, including Firebase CLI's legacy Service Usage `generateServiceIdentity` calls. All APIs and service agents were already provisioned; this does not validate first-time provisioning of new APIs or service agents.
 
-## Gmail setup is separate
+## Brevo email setup is separate
 
-Until a real dev `GMAIL_APP_PASSWORD` secret is configured, `WATERSHED_EMAIL_ENABLED=false` keeps Gmail delivery disabled in the dev project. All 84 Functions can deploy, and the admin settings correctly report that the password is missing. Push and member preferences do not require that secret. Production continues to require its Gmail secret.
+Until a real dev `BREVO_SMTP_KEY` secret and SMTP login are configured, `WATERSHED_EMAIL_ENABLED=false` keeps email delivery disabled in the dev project. All 84 Functions can deploy, and the admin settings correctly report that SMTP is not configured. Push and member preferences do not require the key. Production also keeps email delivery disabled until its own secret and login are ready and `WATERSHED_EMAIL_ENABLED=true` is set for deployment.
 
-To add Gmail, follow the secret setup in [NOTIFICATIONS.md](NOTIFICATIONS.md) with `--project tillerystreettrail-dev`, grant the dev `tsv-notify` identity access, set `WATERSHED_EMAIL_ENABLED=true` in `functions/.env.tillerystreettrail-dev`, then run `npm run deploy:dev -- --apply`. Do not copy a production secret automatically or paste a Gmail password into chat.
+To enable Brevo, first authenticate `tillerystreetvolunteers.org` in Brevo, then follow [NOTIFICATIONS.md](NOTIFICATIONS.md) for the SMTP login, project-specific secret, and runtime permissions. Set `WATERSHED_EMAIL_ENABLED=true` only after the dev secret exists, then deploy the backend. Do not copy the production key automatically or paste an SMTP key into chat.
 
 ## Manual real-flow check
 
@@ -131,4 +142,4 @@ Later validation of the polling and responsive-layout release:
 - Profile and header layouts were checked with a signed-in emulator account at widths of 320, 390, 640, 768, 1024, 1100, 1280, and 1440 pixels. No horizontal overflow appeared; the account button stayed in the first header row, notification labels remained readable, and preference saving worked.
 - The user confirmed the browser permission dialog appeared on the hosted dev site. The real two-account forum-reply check then delivered exactly one notification, and clicking it opened the correct forum thread. This confirms that push path; it does not establish delivery for every browser, operating system, or notification topic.
 
-Gmail digest delivery remains disabled pending its separate dev secret.
+Brevo digest delivery remains disabled pending its separate dev secret, SMTP login, and authenticated sender domain.

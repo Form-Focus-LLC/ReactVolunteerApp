@@ -10,7 +10,7 @@ import { runtimeIdentity } from '../lib/runtimeIdentity';
 import { siteUrl } from '../lib/environment';
 import { pushTokenId, storedPreferences, SETTINGS, TOKENS } from '../lib/notify';
 import {
-  appPassword, createMailer, emailConfigRef, gmailSecrets, loadEmailConfig, mailFailure,
+  createMailer, emailConfigRef, emailSecrets, loadEmailConfig, mailFailure, smtpConfigured, smtpKey,
 } from '../lib/mailer';
 import {
   buildTestEmail, isValidPushToken, sanitizeEmail, sanitizeNotificationPreferences, sanitizeSenderName,
@@ -18,7 +18,7 @@ import {
 } from '../shared';
 
 const notifyCallableOptions = { ...callableOptions, serviceAccount: runtimeIdentity.notify };
-const emailSecretCallableOptions = { ...notifyCallableOptions, secrets: gmailSecrets };
+const emailSecretCallableOptions = { ...notifyCallableOptions, secrets: emailSecrets };
 
 function requirePushToken(value: unknown): string {
   if (!isValidPushToken(value)) throw new HttpsError('invalid-argument', 'Invalid notification token.');
@@ -91,12 +91,11 @@ export const unregisterPushToken = onCall(callableOptions, async (request) => {
 });
 
 // Administrators manage the sender address and the digest switch here. The
-// Gmail app password is never accepted or returned: it lives in Secret Manager
-// and this call only reports whether it is present.
+// The Brevo SMTP key is never accepted or returned: it lives in Secret Manager.
 export const getEmailDeliverySettings = onCall(emailSecretCallableOptions, async (request) => {
   requireAdmin(request);
   const config = await loadEmailConfig();
-  return { ...config, passwordConfigured: appPassword().length > 0 };
+  return { ...config, smtpConfigured: smtpConfigured() };
 });
 
 export const saveEmailDeliverySettings = onCall(notifyCallableOptions, async (request) => {
@@ -106,7 +105,7 @@ export const saveEmailDeliverySettings = onCall(notifyCallableOptions, async (re
   const senderAddress = sanitizeEmail(rawAddress);
   if (rawAddress && !senderAddress) throw new HttpsError('invalid-argument', 'Enter a valid sender email address.');
   const digestEnabled = request.data?.digestEnabled === true;
-  if (digestEnabled && !senderAddress) throw new HttpsError('invalid-argument', 'Enter the Gmail address that sends the digest first.');
+  if (digestEnabled && !senderAddress) throw new HttpsError('invalid-argument', 'Enter the verified sender address first.');
   const senderName = sanitizeSenderName(request.data?.senderName) || 'WatershedCrew';
 
   await emailConfigRef().set({
@@ -125,13 +124,12 @@ export const sendTestEmail = onCall(emailSecretCallableOptions, async (request) 
   const to = sanitizeEmail(token.email);
   if (!to) throw new HttpsError('failed-precondition', 'Your administrator account has no email address.');
   const config = await loadEmailConfig();
-  if (!config.senderAddress) throw new HttpsError('failed-precondition', 'Save the sender Gmail address first.');
-  const password = appPassword();
-  if (!password) {
-    throw new HttpsError('failed-precondition', 'The Gmail app password has not been set up yet. See docs/NOTIFICATIONS.md.');
+  if (!config.senderAddress) throw new HttpsError('failed-precondition', 'Save the verified sender address first.');
+  if (!smtpConfigured()) {
+    throw new HttpsError('failed-precondition', 'The Brevo SMTP login or key is not configured. See docs/NOTIFICATIONS.md.');
   }
   try {
-    await createMailer(config, password).send(to, buildTestEmail(siteUrl));
+    await createMailer(config, smtpKey()).send(to, buildTestEmail(siteUrl));
   } catch (error) {
     throw mailFailure(error);
   }

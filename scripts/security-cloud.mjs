@@ -133,14 +133,14 @@ async function provision() {
   const secretPolicy = await request(`${secretUrl}:getIamPolicy`);
   bind(secretPolicy, 'roles/secretmanager.secretAccessor', [member('polls')]);
   await request(`${secretUrl}:setIamPolicy`, 'POST', { policy: secretPolicy });
-  const gmailSecretUrl = `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/GMAIL_APP_PASSWORD`;
+  const brevoSecretUrl = `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/BREVO_SMTP_KEY`;
   try {
-    const gmailPolicy = await request(`${gmailSecretUrl}:getIamPolicy`);
-    bind(gmailPolicy, 'roles/secretmanager.secretAccessor', [member('notify')]);
-    await request(`${gmailSecretUrl}:setIamPolicy`, 'POST', { policy: gmailPolicy });
+    const brevoPolicy = await request(`${brevoSecretUrl}:getIamPolicy`);
+    bind(brevoPolicy, 'roles/secretmanager.secretAccessor', [member('notify')]);
+    await request(`${brevoSecretUrl}:setIamPolicy`, 'POST', { policy: brevoPolicy });
   } catch (error) {
     if (error.status !== 404) throw error;
-    console.log('GMAIL_APP_PASSWORD does not exist yet; set it (docs/NOTIFICATIONS.md), then rerun provision.');
+    console.log('BREVO_SMTP_KEY does not exist yet; set it (docs/NOTIFICATIONS.md), then rerun provision.');
   }
   const signerUrl = `${iam}${serviceAccount('appcheck')}`;
   const signerPolicy = await request(`${signerUrl}:getIamPolicy`, 'POST', {});

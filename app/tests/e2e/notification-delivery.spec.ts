@@ -24,7 +24,8 @@ const prefs = { events: { digest: true, push: false } };
 const message = { topic: 'events' as const, title: 'New event', body: 'Cleanup', link: '/events/race' };
 const { Timestamp } = requireBackend('firebase-admin/firestore');
 const previousEmulator = process.env.FUNCTIONS_EMULATOR;
-const previousPassword = process.env.GMAIL_APP_PASSWORD;
+const previousSmtpKey = process.env.BREVO_SMTP_KEY;
+const previousSmtpLogin = process.env.BREVO_SMTP_LOGIN;
 
 function event(id: string) {
   return { params: { eventId: id }, data: { data: () => ({ title: 'Cleanup' }) } } as unknown as Parameters<typeof triggers.notifyNewEvent.run>[0];
@@ -46,7 +47,8 @@ test.beforeAll(async () => {
   process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${process.env.E2E_FIRESTORE_PORT || 8080}`;
   process.env.FIREBASE_AUTH_EMULATOR_HOST = `127.0.0.1:${process.env.E2E_AUTH_PORT || 9099}`;
   process.env.FUNCTIONS_EMULATOR = 'true';
-  process.env.GMAIL_APP_PASSWORD = 'emulator-only-placeholder';
+  process.env.BREVO_SMTP_KEY = 'emulator-only-placeholder';
+  process.env.BREVO_SMTP_LOGIN = 'emulator@example.test';
   backend = requireBackend(path.join(compiled, 'lib/firebaseAdmin.js'));
   notify = requireBackend(path.join(compiled, 'lib/notify.js'));
   triggers = requireBackend(path.join(compiled, 'triggers/notifications.js'));
@@ -81,8 +83,10 @@ test.afterEach(() => {
 test.afterAll(async () => {
   if (previousEmulator === undefined) delete process.env.FUNCTIONS_EMULATOR;
   else process.env.FUNCTIONS_EMULATOR = previousEmulator;
-  if (previousPassword === undefined) delete process.env.GMAIL_APP_PASSWORD;
-  else process.env.GMAIL_APP_PASSWORD = previousPassword;
+  if (previousSmtpKey === undefined) delete process.env.BREVO_SMTP_KEY;
+  else process.env.BREVO_SMTP_KEY = previousSmtpKey;
+  if (previousSmtpLogin === undefined) delete process.env.BREVO_SMTP_LOGIN;
+  else process.env.BREVO_SMTP_LOGIN = previousSmtpLogin;
   await backend?.adminAuth.deleteUser(uid);
 });
 
