@@ -106,21 +106,22 @@ export default function UserView() {
           {page === 'privacy' && <PrivacyPage />}
           {page === 'cookies' && <CookiePage />}
           {PUBLIC_DOCUMENTS_ENABLED && viewingDoc && <DocumentViewer doc={viewingDoc} onClose={closeDocument} />}
-          <footer className="mt-10 pt-6 border-t border-gray-200 text-center text-sm text-gray-400">
-            <div className="flex items-center justify-center gap-4">
-              <AppLink to={pathForPage('about')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">About Me</AppLink>
-              <span aria-hidden="true">|</span>
-              <AppLink to={pathForPage('privacy')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Privacy Policy</AppLink>
-              <span aria-hidden="true">|</span>
-              <AppLink to={pathForPage('cookies')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Cookie Policy</AppLink>
-            </div>
-            <p className="mt-2">
-              Contact: <a className="hover:text-teal-600" href="mailto:tilleryvolunteeradmin@gmail.com">tilleryvolunteeradmin@gmail.com</a>
-            </p>
-            <p className="mt-2">© {new Date().getFullYear()} Friends of Tillery Fields</p>
-          </footer>
         </div>
       </main>
+
+      <footer className="mx-4 mb-4 mt-2 border-t border-gray-200 pt-6 text-center text-sm text-gray-400 sm:mx-8 sm:mb-8">
+        <div className="flex items-center justify-center gap-4">
+          <AppLink to={pathForPage('about')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">About Me</AppLink>
+          <span aria-hidden="true">|</span>
+          <AppLink to={pathForPage('privacy')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Privacy Policy</AppLink>
+          <span aria-hidden="true">|</span>
+          <AppLink to={pathForPage('cookies')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Cookie Policy</AppLink>
+        </div>
+        <p className="mt-2">
+          Contact: <a className="hover:text-teal-600" href="mailto:tilleryvolunteeradmin@gmail.com">tilleryvolunteeradmin@gmail.com</a>
+        </p>
+        <p className="mt-2">© {new Date().getFullYear()} Friends of Tillery Fields</p>
+      </footer>
 
       {showAuthModal && <AuthModal />}
       {showRsvpModal && <RsvpModal />}
