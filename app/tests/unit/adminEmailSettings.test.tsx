@@ -25,7 +25,7 @@ const stored = {
   senderAddress: '',
   senderName: 'WatershedCrew',
   digestEnabled: false,
-  passwordConfigured: false,
+  smtpConfigured: false,
   lastDigestRunAt: null,
   lastDigestStatus: '',
   lastDigestSent: 0,
@@ -40,9 +40,9 @@ beforeEach(() => {
 });
 
 describe('AdminEmailSettings', () => {
-  it('never offers a password field and reports when the secret is missing', async () => {
+  it('never offers an SMTP key field and reports when the secret is missing', async () => {
     render(<AdminEmailSettings />);
-    expect(await screen.findByText(/app password is not set up yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Brevo SMTP is not configured yet/i)).toBeInTheDocument();
     expect(document.querySelector('input[type="password"]')).toBeNull();
     expect(screen.getByRole('button', { name: /send me a test email/i })).toBeDisabled();
   });
@@ -51,16 +51,16 @@ describe('AdminEmailSettings', () => {
     const user = userEvent.setup();
     render(<AdminEmailSettings />);
 
-    await user.type(await screen.findByLabelText(/sender gmail address/i), 'crew@gmail.com');
+    await user.type(await screen.findByLabelText(/verified sender address/i), 'no-reply@tillerystreetvolunteers.org');
     await user.click(screen.getByLabelText(/send the daily digest/i));
     await user.click(screen.getByRole('button', { name: /save settings/i }));
 
-    await waitFor(() => expect(h.save).toHaveBeenCalledWith({ senderAddress: 'crew@gmail.com', senderName: 'WatershedCrew', digestEnabled: true }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledWith({ senderAddress: 'no-reply@tillerystreetvolunteers.org', senderName: 'WatershedCrew', digestEnabled: true }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Email settings saved.'));
   });
 
   it('sends a test email once the saved settings are complete', async () => {
-    h.load.mockResolvedValue({ ...stored, senderAddress: 'crew@gmail.com', passwordConfigured: true, digestEnabled: true });
+    h.load.mockResolvedValue({ ...stored, senderAddress: 'no-reply@tillerystreetvolunteers.org', smtpConfigured: true, digestEnabled: true });
     const user = userEvent.setup();
     render(<AdminEmailSettings />);
 

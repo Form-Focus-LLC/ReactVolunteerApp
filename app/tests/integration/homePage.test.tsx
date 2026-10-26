@@ -122,6 +122,7 @@ describe('HomePage landing content', () => {
     expect(screen.getByRole('heading', { name: /service area/i })).toBeInTheDocument();
     expect(await screen.findByTestId('map-view')).toHaveAttribute('data-visible-groups', '');
     expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /remove invasive flora/i })).toHaveAttribute('href', '/plants');
     expect(screen.getByRole('heading', { name: /volunteer/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /newsletter/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /faq/i })).toBeInTheDocument();
@@ -144,7 +145,7 @@ describe('HomePage landing content', () => {
     expect(within(join).getByRole('heading', { name: 'Newsletter' })).toBeInTheDocument();
   });
 
-  it('renders CMS-supplied mission and goals as markdown without losing the fixed restoration priorities', () => {
+  it('renders CMS-supplied mission and goals as the current editable content', () => {
     mocks.state.siteContent = {
       mission: '## Community Mission\n\nKeep **waterways** clean with [neighbors](https://example.test).',
       goals: '- Host monthly cleanups\n- Share accessible maps',
@@ -158,7 +159,7 @@ describe('HomePage landing content', () => {
     expect(screen.queryByText(/restore tillery fields/i)).not.toBeInTheDocument();
     expect(screen.getByText(/host monthly cleanups/i)).toBeInTheDocument();
     expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /remove invasive flora/i })).toHaveAttribute('href', '/plants');
+    expect(screen.queryByRole('link', { name: /remove invasive flora/i })).not.toBeInTheDocument();
 
     const link = container.querySelector('a[href="https://example.test"]');
     expect(link).toHaveAttribute('target', '_blank');

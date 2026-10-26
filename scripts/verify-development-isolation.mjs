@@ -45,8 +45,8 @@ assert.ok(!accepts('https://${developmentProject}.web.app.evil.example'));
 assert.equal(callableOptions.enforceAppCheck, true);
 assert.equal(siteUrl, 'https://${developmentProject}.web.app');
 const mailer = require('./functions/lib/functions/src/lib/mailer.js');
-assert.equal(mailer.appPassword(), '');
-assert.deepEqual(mailer.gmailSecrets, []);
+assert.equal(mailer.smtpKey(), '');
+assert.deepEqual(mailer.emailSecrets, []);
 const functions = require('./functions/lib/functions/src/index.js');
 for (const name of ['sendDailyDigest', 'getEmailDeliverySettings', 'sendTestEmail']) {
   assert.equal((functions[name].__endpoint.secretEnvironmentVariables || []).length, 0);

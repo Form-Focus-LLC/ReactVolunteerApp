@@ -82,11 +82,15 @@ test('visitor can use public navigation and forms without the gated document fea
 
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: /primary navigation/i })).toBeVisible();
+  await expect(page.getByRole('region', { name: /about me/i })).toHaveCount(0);
+  await page.getByRole('link', { name: /about me/i }).click();
   await expect(page.getByRole('region', { name: /about me/i })).toContainText('River Lead');
+  await expect(page.getByRole('region', { name: /about me/i }).locator('img')).toHaveCount(0);
+  await page.getByRole('link', { name: /home/i }).click();
   await expect(page.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeVisible();
   await expect(page.getByText(/restoration plan priorities/i)).toBeVisible();
 
-  await page.getByRole('link', { name: /remove invasive flora/i }).click();
+  await page.getByRole('link', { name: 'Plant ID', exact: true }).click();
   await expect(page).toHaveURL(/\/plants$/);
   await expect(page.getByText(/triadica sebifera/i)).toBeVisible();
   await expect(page.getByText('Warm-season growth', { exact: true })).toBeVisible();

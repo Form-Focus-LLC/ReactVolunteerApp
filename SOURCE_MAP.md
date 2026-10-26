@@ -81,7 +81,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `functions/src/callables/eventComments.ts` - Callables for listing (batched), posting, editing, deleting, reporting, and moderating event discussion comments.
 - `functions/src/callables/polls.ts` - Admin poll CRUD/status callables plus public poll listing, retrieval, server-side tallies, and duplicate-proof vote casting.
 - `functions/src/callables/mailingList.ts` - Admin-only mailing-list CSV export callable with formula-injection-safe escaping.
-- `functions/src/callables/notifications.ts` - Member notification preference and push-token callables, plus admin digest email settings, status, and test-email callables (the Gmail app password stays in Secret Manager).
+- `functions/src/callables/notifications.ts` - Member notification preference and push-token callables, plus admin digest email settings, status, and test-email callables (the Brevo SMTP key stays in Secret Manager).
 - `functions/src/callables/forum.ts` - Implements forum post, reply, vote, and report callables with private report records and per-user reported-state tracking.
 - `functions/src/callables/public.ts` - Implements public volunteer signup, mailing-list subscription, and signed-in profile message callables.
 
@@ -90,7 +90,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `functions/src/lib/firebaseAdmin.ts` - Initializes Firebase Admin Auth, Firestore, and Storage clients.
 - `functions/src/lib/guards.ts` - Provides auth, admin, App Check, and client IP guards for callable Functions.
 - `functions/src/lib/ids.ts` - Generates lowercase alphanumeric ids used for event image object names.
-- `functions/src/lib/mailer.ts` - Loads admin email settings and sends Gmail SMTP mail with the `GMAIL_APP_PASSWORD` secret (rendered locally under the emulator).
+- `functions/src/lib/mailer.ts` - Loads admin email settings and sends Brevo SMTP mail with the `BREVO_SMTP_KEY` secret (rendered locally under the emulator).
 - `functions/src/lib/notify.ts` - Looks up member preferences and subscribers, sends FCM push (pruning dead tokens), queues digest lines, and dedupes announcements.
 - `functions/src/lib/options.ts` - Defines shared callable Function runtime options, CORS allowlist, and production App Check enforcement.
 - `functions/src/lib/rateLimiter.ts` - Provides Firestore-backed rate limiting for callable endpoints.
@@ -213,7 +213,7 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `app/src/components/admin/AdminEvents.tsx` - Lists events, opens create/edit/delete flows, and exposes per-event image management, comment moderation, and comment reports.
 - `app/src/components/admin/AdminForum.tsx` - Lets admins moderate forum posts, replies, report reasons, flags, votes, and user context.
 - `app/src/components/admin/AdminMailing.tsx` - Shows mailing-list subscribers with subscription dates/status, an empty-state message, and a formula-safe CSV export with success/failure feedback.
-- `app/src/components/admin/AdminEmailSettings.tsx` - Admin daily-digest settings: sender Gmail address/name, on/off switch, password-configured status, last run, and a test email.
+- `app/src/components/admin/AdminEmailSettings.tsx` - Admin daily-digest settings: verified sender address/name, on/off switch, SMTP-configured status, last run, and a test email.
 - `app/src/components/admin/AdminEventImages.tsx` - Admin event image manager with validation, upload progress, captions, cover selection, deletion, and empty/failure states.
 - `app/src/components/admin/AdminOverlays.tsx` - Lets admins import, preview, approve, reject, toggle, and delete GeoJSON overlay groups.
 - `app/src/components/admin/AdminPolls.tsx` - Admin poll console for creating, editing, publishing, closing, archiving, and deleting polls.

@@ -17,9 +17,8 @@ function formatRun(value: string | null): string {
   return Number.isNaN(date.getTime()) ? 'Never' : date.toLocaleString();
 }
 
-// The sender address and on/off switch are editable here. The Gmail app
-// password is deliberately not: it is stored in Secret Manager (see
-// docs/NOTIFICATIONS.md) so it never passes through the browser or Firestore.
+// The sender address and on/off switch are editable here. The Brevo SMTP key
+// lives in Secret Manager, so it never passes through the browser or Firestore.
 export default function AdminEmailSettings() {
   const { isAdmin } = useApp();
   const [settings, setSettings] = useState<EmailDeliverySettings | null>(null);
@@ -98,16 +97,16 @@ export default function AdminEmailSettings() {
           <>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-sm">
-                <span className="font-medium text-gray-700">Sender Gmail address</span>
+                <span className="font-medium text-gray-700">Verified sender address</span>
                 <input
                   type="email"
                   value={form.senderAddress}
                   onChange={e => setForm({ ...form, senderAddress: e.target.value })}
-                  placeholder="yourname@gmail.com"
+                  placeholder="no-reply@tillerystreetvolunteers.org"
                   autoComplete="off"
                   className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 outline-none focus:border-teal-500"
                 />
-                <span className="mt-1 block text-xs text-gray-500">Must be the Gmail account the app password belongs to.</span>
+                <span className="mt-1 block text-xs text-gray-500">Use a sender on the domain authenticated in Brevo.</span>
               </label>
               <label className="block text-sm">
                 <span className="font-medium text-gray-700">Sender name</span>
@@ -134,12 +133,12 @@ export default function AdminEmailSettings() {
 
             <div className="rounded-lg bg-gray-50 px-4 py-3 text-sm">
               <p className="flex items-center gap-2">
-                {settings?.passwordConfigured
-                  ? <><CheckCircle2 size={16} className="text-emerald-600" aria-hidden="true" /> Gmail app password is set up.</>
-                  : <><XCircle size={16} className="text-red-500" aria-hidden="true" /> Gmail app password is not set up yet.</>}
+                {settings?.smtpConfigured
+                  ? <><CheckCircle2 size={16} className="text-emerald-600" aria-hidden="true" /> Brevo SMTP is configured.</>
+                  : <><XCircle size={16} className="text-red-500" aria-hidden="true" /> Brevo SMTP is not configured yet.</>}
               </p>
               <p className="mt-1 text-xs text-gray-500">
-                For security the password is stored in Google Secret Manager, not here. Follow the steps in docs/NOTIFICATIONS.md to set or replace it.
+                For security the SMTP key is stored in Google Secret Manager, not here. Follow docs/NOTIFICATIONS.md to set or replace it.
               </p>
               <p className="mt-2 text-xs text-gray-500">
                 Last digest: {formatRun(settings?.lastDigestRunAt ?? null)}
@@ -160,7 +159,7 @@ export default function AdminEmailSettings() {
               <button
                 type="button"
                 onClick={handleTest}
-                disabled={!!busy || unsaved || !settings?.senderAddress || !settings?.passwordConfigured}
+                disabled={!!busy || unsaved || !settings?.senderAddress || !settings?.smtpConfigured}
                 className="flex items-center gap-2 rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
               >
                 {busy === 'test' ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}

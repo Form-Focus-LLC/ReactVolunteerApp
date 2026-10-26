@@ -1,6 +1,6 @@
 // components/user/UserView.jsx
 import { lazy, Suspense, useEffect } from 'react';
-import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, BarChart3 } from 'lucide-react';
+import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, BarChart3, User } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
 import EventsPage from './pages/EventsPage';
@@ -29,6 +29,7 @@ const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 
 const navItems = [
   { id: 'home', icon: Home, label: 'Home' },
+  { id: 'about', icon: User, label: 'About Me' },
   { id: 'events', icon: Calendar, label: 'Events' },
   { id: 'polls', icon: BarChart3, label: 'Polls' },
   { id: 'forum', icon: MessageSquare, label: 'Forum' },
@@ -47,6 +48,7 @@ export default function UserView() {
     const titles = {
       home: 'WatershedCrew | Tillery Fields',
       events: 'Events | WatershedCrew',
+      about: 'About Me | WatershedCrew',
       eventDetail: 'Event | WatershedCrew',
       polls: 'Polls | WatershedCrew',
       pollDetail: 'Poll | WatershedCrew',
@@ -66,7 +68,7 @@ export default function UserView() {
   return (
     <div className="public-site-theme min-h-screen bg-gradient-to-br from-gray-100 via-amber-50 to-teal-50 text-gray-800">
       <header className="sticky top-0 z-[1800] bg-white/95 backdrop-blur border-b border-gray-200 shadow-sm">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6 lg:px-8 xl:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6 lg:px-8">
           <div className="col-start-1 row-start-1 flex items-center gap-2">
             <Droplets className="text-teal-600" size={28} />
             <span className="font-bold text-gray-800 whitespace-nowrap">Friends of Tillery Fields</span>
@@ -80,10 +82,7 @@ export default function UserView() {
             </AppLink>
           ))}
           </nav>
-          <div className="col-span-2 row-start-3 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:justify-self-end xl:col-start-3">
-            <AboutMe variant="topbar" />
-          </div>
-          <div className="col-start-2 row-start-1 justify-self-end sm:col-start-3 xl:col-start-4">
+          <div className="col-start-2 row-start-1 justify-self-end sm:col-start-3">
             <AccountMenu embedded />
           </div>
         </div>
@@ -96,6 +95,7 @@ export default function UserView() {
       <main className="p-4 sm:p-8 overflow-auto">
         <div>
           {page === 'home' && <HomePage />}
+          {page === 'about' && <AboutMe />}
           {page === 'events' && <EventsPage />}
           {page === 'eventDetail' && <EventDetailPage />}
           {page === 'polls' && <PollsPage />}

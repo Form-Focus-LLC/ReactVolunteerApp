@@ -33,7 +33,7 @@ for (const [name, fn] of Object.entries(functions)) {
 }
 const configFile = path.join(root, `.firebase.dev.deploy.${process.pid}.json`);
 const config = developmentFirebaseConfig(JSON.parse(readFileSync(path.join(root, 'firebase.json'), 'utf8')));
-console.log(`Development project: ${developmentProject}; ${names.length} Functions; Gmail delivery ${withEmail ? 'enabled' : 'disabled until a real Gmail secret is configured'}.`);
+console.log(`Development project: ${developmentProject}; ${names.length} Functions; Brevo delivery ${withEmail ? 'enabled' : 'disabled until the dev SMTP key and login are configured'}.`);
 if (!process.argv.includes('--apply')) {
   console.log('Configuration validated. Add --apply to deploy; --hosting-only or --backend-only restricts scope.');
   process.exit(0);

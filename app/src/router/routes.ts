@@ -9,6 +9,7 @@ import { PUBLIC_DOCUMENTS_ENABLED } from '../features';
 
 export type UserPage =
   | 'home'
+  | 'about'
   | 'events'
   | 'eventDetail'
   | 'polls'
@@ -58,6 +59,7 @@ const PAGE_ALIASES: Record<string, UserPage> = {
 
 const USER_PAGE_PATHS: Record<UserPage, string> = {
   home: '/',
+  about: '/about',
   events: '/events',
   eventDetail: '/events',
   polls: '/polls',

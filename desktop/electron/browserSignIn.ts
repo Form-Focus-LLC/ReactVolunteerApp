@@ -6,7 +6,7 @@ export type BrowserCredential = { customToken: string; appCheckToken: string; ex
 export function trustedSignInUrl(value: string): URL {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.port
-    || !/^tillerystreettrail(?:--[a-z0-9-]+)?\.web\.app$/.test(url.hostname)
+    || !/^tillerystreettrail(?:-dev|--[a-z0-9-]+)?\.web\.app$/.test(url.hostname)
     || url.pathname !== '/desktop-sign-in' || url.search || url.hash) {
     throw new Error('Desktop sign-in must use the approved HTTPS website.');
   }

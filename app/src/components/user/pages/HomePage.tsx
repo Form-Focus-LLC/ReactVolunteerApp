@@ -4,9 +4,8 @@ import { Droplets, Leaf, MapPin, Target, Users, Mail, HelpCircle, ChevronDown, C
 import { useApp } from '../../../context/AppContext';
 import OverlayPanel from '../../OverlayPanel';
 import Markdown from '../../shared/Markdown';
-import AppLink from '../../shared/AppLink';
-import { pathForPage } from '../../../router/routes';
 import HomeActivity from '../HomeActivity';
+import { resolveSiteContent } from '../../../siteContent';
 
 const MapView = lazy(() => import('../../Map'));
 
@@ -16,18 +15,6 @@ const faqs = [
   { q: 'What if it rains?', a: 'Check email morning-of for updates.' },
 ];
 
-const missionSummary = 'Restore Tillery Fields by caring for its waterways, rebuilding native habitat, and planning accessible neighborhood amenities with the community.';
-
-const restorationGoals = [
-  { text: 'Clean trash from the stormwater channel, pond edges, outfall areas, and waterway banks.' },
-  { text: 'Remove invasive flora from bank and wetland areas.', page: 'plants' },
-  { text: 'Reseed disturbed areas with native flora that can support a healthier riparian edge.' },
-  { text: 'Work with neighbors, community groups, KAB, AWB, and interested parties on routine trash removal.' },
-  { text: 'Consider ADA-accessible infrastructure that gives ADA users better access to the field.' },
-  { text: 'Discuss a potential walking trail around the Tillery wet pond.' },
-  { text: 'Use community outreach to identify other neighborhood-supported amenities and projects.' },
-];
-
 export default function HomePage() {
   const {
     siteContent, overlayGroups, effectiveVisibleIds, toggleOverlayGroup,
@@ -35,6 +22,7 @@ export default function HomePage() {
     mailSubmitted, mailForm, setMailForm, mailError, setMailError, handleMailingList,
     openFaq, setOpenFaq, publishedOverlayGroups
   } = useApp();
+  const content = resolveSiteContent(siteContent);
 
   return (
     <div className="mx-auto grid max-w-[1600px] items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:grid-rows-[max-content_minmax(0,1fr)]">
@@ -48,9 +36,7 @@ export default function HomePage() {
         {/* Mission (Markdown from Firestore) */}
         <section aria-labelledby="home-mission-heading" className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
           <h2 id="home-mission-heading" className="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2"><Leaf className="text-emerald-600" size={24} /> Our Mission</h2>
-          {siteContent.mission
-            ? <Markdown>{siteContent.mission}</Markdown>
-            : <p className="text-gray-600">{missionSummary}</p>}
+          <Markdown>{content.mission}</Markdown>
         </section>
       </div>
       <HomeActivity />
@@ -69,26 +55,11 @@ export default function HomePage() {
           </section>
           <section aria-labelledby="home-goals-heading" className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
             <h2 id="home-goals-heading" className="text-xl font-bold text-gray-800 flex items-center gap-2 mb-3"><Target className="text-teal-600" size={24} />Our Goals</h2>
-            {siteContent.goals && <Markdown>{siteContent.goals}</Markdown>}
-            <div className={`${siteContent.goals ? 'mt-5' : ''} rounded-xl bg-emerald-50 border border-emerald-100 p-4`}>
+            <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-4">
               <h3 className="font-semibold text-emerald-900 mb-2">Restoration plan priorities</h3>
-              <ul className="space-y-2 text-sm text-emerald-900">
-                {restorationGoals.map(item => (
-                  <li key={item.text} className="flex gap-2">
-                    <Check size={16} className="text-emerald-600 mt-0.5 flex-shrink-0" />
-                    {item.page
-                      ? (
-                        <AppLink
-                          to={pathForPage(item.page)}
-                          className="text-left font-medium text-teal-700 underline underline-offset-2 hover:text-teal-900"
-                        >
-                          {item.text}
-                        </AppLink>
-                      )
-                      : <span>{item.text}</span>}
-                  </li>
-                ))}
-              </ul>
+              <Markdown className="text-sm text-emerald-900 prose-p:text-emerald-900 prose-li:my-1 prose-ul:my-0">
+                {content.goals}
+              </Markdown>
             </div>
           </section>
         </div>

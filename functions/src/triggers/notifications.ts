@@ -14,7 +14,7 @@ import {
   NOTIFICATION_TIMEOUT_SECONDS, type NotificationLease,
 } from '../lib/notificationLease';
 import {
-  appPassword, createMailer, gmailSecrets, loadEmailConfig, recordDigestRun,
+  createMailer, emailSecrets, loadEmailConfig, recordDigestRun, smtpConfigured, smtpKey,
 } from '../lib/mailer';
 import {
   addedReplies, buildDigestEmail, eventMessage, forumAuthorKey, forumPostMessage, forumReplyMessage,
@@ -27,8 +27,8 @@ const triggerOptions = {
   timeoutSeconds: NOTIFICATION_TIMEOUT_SECONDS,
 };
 
-// Gmail limits consumer accounts to roughly 500 recipients a day.
-const MAX_DIGEST_EMAILS_PER_RUN = 400;
+// Brevo's free plan allows 300 sends/day; leave room for admin test messages.
+const MAX_DIGEST_EMAILS_PER_RUN = 250;
 const STALE_DIGEST_ITEM_MS = 3 * 24 * 60 * 60 * 1000;
 
 type ForumReply = { id: string; authorId?: string; author?: string; text?: string };
@@ -128,8 +128,7 @@ async function sendQueuedDigest(lease: NotificationLease): Promise<{ status: str
 
   const config = await loadEmailConfig();
   if (!config.digestEnabled || !config.senderAddress) return { status: 'skipped: digest is turned off', sent: 0, failed: 0 };
-  const password = appPassword();
-  if (!password) return { status: 'skipped: the Gmail app password is not set', sent: 0, failed: 0 };
+  if (!smtpConfigured()) return { status: 'skipped: the Brevo SMTP login or key is not set', sent: 0, failed: 0 };
 
   const queued = await db.collection(DIGEST_ITEMS)
     .where('createdAt', '<=', Timestamp.now()).orderBy('createdAt').limit(5000).get();
@@ -142,7 +141,7 @@ async function sendQueuedDigest(lease: NotificationLease): Promise<{ status: str
   if (!byMember.size) return { status: 'nothing to send', sent: 0, failed: 0 };
 
   const preferences = await preferencesFor([...byMember.keys()]);
-  const mailer = createMailer(config, password);
+  const mailer = createMailer(config, smtpKey());
   let sent = 0;
   let failed = 0;
   let deferred = 0;
@@ -184,7 +183,7 @@ export const sendDailyDigest = onSchedule(
     ...triggerOptions,
     schedule: DIGEST_SCHEDULE,
     timeZone: DIGEST_TIME_ZONE,
-    secrets: gmailSecrets,
+    secrets: emailSecrets,
     retryCount: 0,
   },
   async () => {

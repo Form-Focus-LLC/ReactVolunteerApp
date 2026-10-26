@@ -6,13 +6,12 @@ import { db } from './firebaseAdmin';
 import { sanitizeEmail, sanitizeSenderName } from '../shared';
 import { assertNotificationLease, type NotificationLease } from './notificationLease';
 
-// The Gmail app password stays in Secret Manager. Only the notify identity can
-// read it, and only the digest and the admin status/test Functions bind it.
-// Email remains deferred in every real project until explicitly enabled.
-// Firebase validates secret declarations even when deploying other Functions.
-export const gmailAppPassword = process.env.WATERSHED_EMAIL_ENABLED === 'true'
-  ? defineSecret('GMAIL_APP_PASSWORD') : undefined;
-export const gmailSecrets = gmailAppPassword ? [gmailAppPassword] : [];
+// Only the notify identity reads the Brevo SMTP key. Keep delivery disabled in
+// every project until its own key and login are configured: Firebase validates
+// secret declarations even when an unrelated Functions subset is deployed.
+export const brevoSmtpKey = process.env.WATERSHED_EMAIL_ENABLED === 'true'
+  ? defineSecret('BREVO_SMTP_KEY') : undefined;
+export const emailSecrets = brevoSmtpKey ? [brevoSmtpKey] : [];
 
 const isEmulator = () => process.env.FUNCTIONS_EMULATOR === 'true';
 
@@ -59,24 +58,29 @@ export async function recordDigestRun(status: string, sent: number, failed: numb
   });
 }
 
-/** The app password with Gmail's display spacing removed, or '' when it is not set. */
-export function appPassword(): string {
-  const raw = isEmulator() ? process.env.GMAIL_APP_PASSWORD || '' : gmailAppPassword?.value() || '';
-  return raw.replace(/\s+/g, '');
+/** The secret value is never returned to the browser or stored in Firestore. */
+export function smtpKey(): string {
+  const raw = isEmulator() ? process.env.BREVO_SMTP_KEY || '' : brevoSmtpKey?.value() || '';
+  return raw.trim();
+}
+
+export function smtpConfigured(): boolean {
+  return !!smtpKey() && !!process.env.BREVO_SMTP_LOGIN?.trim();
 }
 
 export type MailContent = { subject: string; text: string; html: string };
 export type Mailer = { send: (to: string, content: MailContent) => Promise<void> };
 
-export function createMailer(config: EmailConfig, password: string): Mailer {
-  // Emulator runs never contact Gmail; nodemailer renders the message locally.
+export function createMailer(config: EmailConfig, key: string): Mailer {
+  // Emulator runs never contact Brevo; nodemailer renders the message locally.
   const transport = isEmulator()
     ? nodemailer.createTransport({ jsonTransport: true })
     : nodemailer.createTransport({
-      host: 'smtp.gmail.com',
-      port: 465,
-      secure: true,
-      auth: { user: config.senderAddress, pass: password },
+      host: 'smtp-relay.brevo.com',
+      port: 587,
+      secure: false,
+      requireTLS: true,
+      auth: { user: process.env.BREVO_SMTP_LOGIN?.trim() || '', pass: key },
     });
   return {
     send: async (to, content) => {
@@ -96,7 +100,7 @@ export function mailFailure(error: unknown): HttpsError {
   const code = (error as { code?: unknown })?.code;
   if (code === 'EAUTH') {
     return new HttpsError('failed-precondition',
-      'Gmail rejected the sign-in. Check that the sender address matches the Gmail account and that the app password is current.');
+      'Brevo rejected the SMTP login or key. Check the SMTP credentials under Brevo Settings → SMTP & API.');
   }
   return new HttpsError('unavailable', 'The email could not be sent. Please try again later.');
 }

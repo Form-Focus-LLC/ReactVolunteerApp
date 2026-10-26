@@ -21,7 +21,7 @@ const secretFunctions = new Set([
   'listPolls', 'getPoll', 'getPollResults', 'listPublicPollVotes', 'castPollVote',
 ]);
 // Notification delivery sends push messages and email; only these Functions
-// run as the notify identity, and only the email ones bind the Gmail secret.
+// run as the notify identity, and only the email ones bind the Brevo key.
 const notifyFunctions = new Set([
   'notifyForumActivity', 'notifyNewEvent', 'sendDailyDigest',
   'getEmailDeliverySettings', 'saveEmailDeliverySettings', 'sendTestEmail',
@@ -38,7 +38,7 @@ for (const [name, fn] of Object.entries(functions)) {
   assert.equal(endpoint.serviceAccountEmail, expected, `${name} runtime identity`);
   const secrets = endpoint.secretEnvironmentVariables || [];
   const expectedSecret = secretFunctions.has(name) ? 'POLL_VOTE_SALT'
-    : emailSecretFunctions.has(name) && process.env.WATERSHED_EMAIL_ENABLED === 'true' ? 'GMAIL_APP_PASSWORD' : null;
+    : emailSecretFunctions.has(name) && process.env.WATERSHED_EMAIL_ENABLED === 'true' ? 'BREVO_SMTP_KEY' : null;
   assert.equal(secrets.length, expectedSecret ? 1 : 0, `${name} secret isolation`);
   if (expectedSecret) assert.equal(secrets[0].key, expectedSecret);
 }
