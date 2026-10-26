@@ -81,9 +81,11 @@ test('visitor can use public navigation and forms without the gated document fea
   const suffix = Date.now();
 
   await page.goto('/');
-  await expect(page.getByRole('navigation', { name: /primary navigation/i })).toBeVisible();
+  const primaryNavigation = page.getByRole('navigation', { name: /primary navigation/i });
+  await expect(primaryNavigation).toBeVisible();
+  await expect(primaryNavigation.getByRole('link', { name: /about me/i })).toHaveCount(0);
   await expect(page.getByRole('region', { name: /about me/i })).toHaveCount(0);
-  await page.getByRole('link', { name: /about me/i }).click();
+  await page.getByRole('contentinfo').getByRole('link', { name: /about me/i }).click();
   await expect(page.getByRole('region', { name: /about me/i })).toContainText('River Lead');
   await expect(page.getByRole('region', { name: /about me/i }).locator('img')).toHaveCount(0);
   await page.getByRole('link', { name: /home/i }).click();
