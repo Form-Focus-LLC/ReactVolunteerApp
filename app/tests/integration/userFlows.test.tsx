@@ -393,12 +393,21 @@ beforeEach(() => {
 });
 
 describe('visitor navigation and public content', () => {
-  it('places About Me in the top navigation and keeps home focused on the public content flow', () => {
+  it('keeps About Me hidden until its navigation tab is opened', async () => {
     renderWithProvider(<UserView />);
+    const user = userEvent.setup();
 
     const nav = screen.getByRole('navigation', { name: /primary navigation/i });
     expect(nav).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /about me/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /volunteer coordinator/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: /about me/i }));
+
     expect(screen.getByRole('region', { name: /about me/i })).toHaveTextContent('River Lead');
+    expect(screen.getByRole('region', { name: /about me/i }).querySelector('img')).toBeNull();
+
+    await user.click(screen.getByRole('link', { name: 'Home' }));
     expect(screen.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeInTheDocument();
   });
 
@@ -424,6 +433,11 @@ describe('visitor navigation and public content', () => {
   });
 
   it('links the invasive flora goal to the Plant ID guide', async () => {
+    mocks.state.siteContent = {
+      mission: '',
+      goals: '',
+      about: { name: '', bio: '', imageUrl: '', imagePath: '' },
+    };
     renderWithProvider(<UserView />);
     const user = userEvent.setup();
 
@@ -479,6 +493,11 @@ describe('plant guide external URL guards', () => {
 
 describe('home page signup flows', () => {
   it('submits a volunteer signup and shows the success state', async () => {
+    mocks.state.siteContent = {
+      mission: '',
+      goals: '',
+      about: { name: '', bio: '', imageUrl: '', imagePath: '' },
+    };
     renderWithProvider(<HomePage />);
     const user = userEvent.setup();
 

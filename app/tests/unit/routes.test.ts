@@ -10,6 +10,7 @@ beforeEach(() => { featureFlags.documents = true; });
 
 describe('clean URL routes', () => {
   it('parses collection and detail pages without hashes', () => {
+    expect(parseRoute('/about')).toMatchObject({ page: 'about', params: {}, path: '/about' });
     expect(parseRoute('/documents')).toMatchObject({ page: 'documents', params: {}, path: '/documents' });
     expect(parseRoute('/documents/doc-123')).toMatchObject({
       page: 'documentDetail',
