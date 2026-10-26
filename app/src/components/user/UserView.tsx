@@ -1,6 +1,6 @@
 // components/user/UserView.jsx
 import { lazy, Suspense, useEffect } from 'react';
-import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, BarChart3, User } from 'lucide-react';
+import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, BarChart3 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
 import EventsPage from './pages/EventsPage';
@@ -29,7 +29,6 @@ const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 
 const navItems = [
   { id: 'home', icon: Home, label: 'Home' },
-  { id: 'about', icon: User, label: 'About Me' },
   { id: 'events', icon: Calendar, label: 'Events' },
   { id: 'polls', icon: BarChart3, label: 'Polls' },
   { id: 'forum', icon: MessageSquare, label: 'Forum' },
@@ -109,6 +108,8 @@ export default function UserView() {
           {PUBLIC_DOCUMENTS_ENABLED && viewingDoc && <DocumentViewer doc={viewingDoc} onClose={closeDocument} />}
           <footer className="mt-10 pt-6 border-t border-gray-200 text-center text-sm text-gray-400">
             <div className="flex items-center justify-center gap-4">
+              <AppLink to={pathForPage('about')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">About Me</AppLink>
+              <span aria-hidden="true">|</span>
               <AppLink to={pathForPage('privacy')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Privacy Policy</AppLink>
               <span aria-hidden="true">|</span>
               <AppLink to={pathForPage('cookies')} onClick={() => setSelectedPost(null)} className="hover:text-teal-600">Cookie Policy</AppLink>

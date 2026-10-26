@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const mocks = vi.hoisted(() => ({
@@ -393,16 +393,18 @@ beforeEach(() => {
 });
 
 describe('visitor navigation and public content', () => {
-  it('keeps About Me hidden until its navigation tab is opened', async () => {
+  it('keeps About Me hidden until its footer link is opened', async () => {
     renderWithProvider(<UserView />);
     const user = userEvent.setup();
 
     const nav = screen.getByRole('navigation', { name: /primary navigation/i });
     expect(nav).toBeInTheDocument();
+    expect(within(nav).queryByRole('link', { name: /about me/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: /about me/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('img', { name: /volunteer coordinator/i })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: /about me/i }));
+    const footer = screen.getByRole('contentinfo');
+    await user.click(within(footer).getByRole('link', { name: /about me/i }));
 
     expect(screen.getByRole('region', { name: /about me/i })).toHaveTextContent('River Lead');
     expect(screen.getByRole('region', { name: /about me/i }).querySelector('img')).toBeNull();
