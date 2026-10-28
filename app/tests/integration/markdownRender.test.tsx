@@ -1,6 +1,9 @@
 // tests/integration/markdownRender.test.jsx
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
+vi.mock('../../src/components/shared/AppLink', () => ({
+  default: ({ to, ...props }: { to: string }) => <a href={to} {...props} />,
+}));
 import Markdown from '../../src/components/shared/Markdown';
 
 describe('<Markdown> output safety', () => {

@@ -115,6 +115,8 @@ try {
   const emulatorEnvironment = {
     ...process.env,
     FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true',
+    GOOGLE_CLOUD_PROJECT: 'demo-watershed',
+    NO_PROXY: ['127.0.0.1', 'localhost', '::1', process.env.NO_PROXY].filter(Boolean).join(','),
     E2E_APP_PORT: String(reservations.app.port),
     E2E_AUTH_PORT: String(reservations.auth.port),
     E2E_FIRESTORE_PORT: String(reservations.firestore.port),

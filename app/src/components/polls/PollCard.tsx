@@ -10,6 +10,7 @@ import {
   type PollView,
   type PublicPollVote,
 } from '../../services/polls';
+import { clearDraft, readDraft, writeDraft } from '../../utils/drafts';
 
 function stateBadge(state: PollView['state']) {
   const map: Record<string, { label: string; className: string }> = {
@@ -28,6 +29,47 @@ function formatDate(value: number | null): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString();
 }
 
+function serverSelection(poll: PollView): string[] {
+  return poll.myVotes ?? (poll.myVote ? [poll.myVote] : []);
+}
+
+const draftKey = (pollId: string, identity: string) => `poll:${identity}:${pollId}`;
+
+// A saved draft wins over the server ballot while the poll can still accept
+// it, so a refetch, remount, or sign-in never wipes unsent choices. The draft
+// is re-checked against the current options and limits in case the poll changed.
+function initialSelection(poll: PollView, identity: string): string[] {
+  const key = draftKey(poll.id, identity);
+  const locked = poll.state !== 'open' || (poll.hasVoted && !poll.allowVoteChange);
+  if (locked) {
+    clearDraft(key);
+    if (identity !== 'guest') clearDraft(draftKey(poll.id, 'guest'));
+    return serverSelection(poll);
+  }
+  let draft = readDraft<unknown>(key);
+  // A guest who signs in to a members-only poll keeps the choice they were
+  // preparing. Signed-in accounts never inherit another account's draft.
+  if (draft === null && identity !== 'guest' && !poll.hasVoted) {
+    const guestKey = draftKey(poll.id, 'guest');
+    draft = readDraft<unknown>(guestKey);
+    if (draft !== null) {
+      writeDraft(key, draft);
+      clearDraft(guestKey);
+    }
+  }
+  if (!Array.isArray(draft)) {
+    if (draft !== null) clearDraft(key);
+    return serverSelection(poll);
+  }
+  const mode = pollVotingModeOrDefault(poll.votingMode);
+  const limit = mode === 'single' ? 1 : mode === 'ranked' ? Number(poll.maxRankedChoices) : poll.options.length;
+  const valid = new Set(poll.options.map(option => option.id));
+  const ids = [...new Set(draft.filter((id): id is string => typeof id === 'string' && valid.has(id)))].slice(0, limit);
+  return ids.length ? ids : serverSelection(poll);
+}
+
+const sameSelection = (a: string[], b: string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
+
 type PollCardProps = {
   poll: PollView;
   onChange?: (poll: PollView) => void;
@@ -36,7 +78,9 @@ type PollCardProps = {
 
 export default function PollCard({ poll, onChange, showLink = true }: PollCardProps) {
   const { currentUser, setShowAuthModal, goToPoll } = useApp();
-  const [selected, setSelected] = useState<string[]>(poll.myVotes ?? (poll.myVote ? [poll.myVote] : []));
+  const identity = currentUser?.id || 'guest';
+  const key = draftKey(poll.id, identity);
+  const [selected, setSelected] = useState<string[]>(() => initialSelection(poll, identity));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -48,11 +92,11 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
   const [publicVotesError, setPublicVotesError] = useState('');
   const [loadingPublicVotes, setLoadingPublicVotes] = useState(false);
   useEffect(() => {
-    setSelected(poll.myVotes ?? (poll.myVote ? [poll.myVote] : []));
+    setSelected(initialSelection(poll, identity));
     setResults(poll.results);
     setTotalVotes(poll.totalVotes);
     setPublicVotes(null);
-  }, [poll]);
+  }, [poll, identity]);
 
   const mode = pollVotingModeOrDefault(poll.votingMode);
   const ranked = mode === 'ranked';
@@ -67,6 +111,18 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
   const canVote = poll.state === 'open' && !needsSignIn && !needsVerification && !blockedGuestOnly
     && (!poll.hasVoted || poll.allowVoteChange);
   const groupName = `poll-${poll.id}`;
+  const unsent = !sameSelection(selected, serverSelection(poll));
+
+  // Every edit goes through here so the draft in storage always matches what
+  // the voter sees.
+  const updateSelection = (change: (previous: string[]) => string[]) => {
+    setSelected(previous => {
+      const next = change(previous);
+      if (sameSelection(next, serverSelection(poll))) clearDraft(key);
+      else writeDraft(key, next);
+      return next;
+    });
+  };
 
   const submitVote = async (event) => {
     event.preventDefault();
@@ -77,6 +133,8 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
     setBusy(true);
     try {
       const updated = await castPollVote(poll.id, selected);
+      clearDraft(key);
+      if (identity !== 'guest') clearDraft(draftKey(poll.id, 'guest'));
       setResults(updated.results);
       setTotalVotes(updated.totalVotes);
       setSelected(updated.myVotes);
@@ -119,12 +177,12 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
 
   const toggleOption = (id: string) => {
     setError('');
-    setSelected(previous => mode === 'single' ? [id]
+    updateSelection(previous => mode === 'single' ? [id]
       : previous.includes(id) ? previous.filter(value => value !== id)
         : previous.length < maxChoices ? [...previous, id] : previous);
   };
   const moveOption = (index: number, direction: number) => {
-    setSelected(previous => {
+    updateSelection(previous => {
       const next = [...previous];
       [next[index], next[index + direction]] = [next[index + direction], next[index]];
       return next;
@@ -221,6 +279,16 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
         </fieldset>
 
         <p className="sr-only" role="status" aria-live="polite">{status}</p>
+        {unsent && canVote && selected.length > 0 && (
+          <p className="flex flex-wrap items-center gap-2 text-xs text-amber-700">
+            {poll.hasVoted ? 'Your changes have not been submitted yet.' : 'Your choices are not submitted yet.'}
+            {poll.hasVoted && (
+              <button type="button" onClick={() => updateSelection(() => serverSelection(poll))} className="underline">
+                Undo changes
+              </button>
+            )}
+          </p>
+        )}
         {status && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{status}</p>}
         {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
 

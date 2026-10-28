@@ -24,6 +24,7 @@ export const SETTINGS = 'notificationSettings';
 export const TOKENS = 'notificationTokens';
 export const DIGEST_ITEMS = 'notificationDigestItems';
 const DISPATCHES = 'notificationDispatches';
+type QueuedNotificationMessage = NotificationMessage & { replyId?: string };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DIGEST_ITEM_TTL_DAYS = 3;
@@ -126,7 +127,7 @@ export async function sendPush(uids: string[], message: NotificationMessage, lea
   return delivered;
 }
 
-export async function queueDigest(uids: string[], message: NotificationMessage, lease: NotificationLease): Promise<void> {
+export async function queueDigest(uids: string[], message: QueuedNotificationMessage, lease: NotificationLease): Promise<void> {
   const unique = [...new Set(uids)];
   for (let i = 0; i < unique.length; i += 200) {
     const chunk = unique.slice(i, i + 200);
@@ -151,7 +152,7 @@ export async function queueDigest(uids: string[], message: NotificationMessage, 
 
 /** Sends a message to each member on the channels they chose for its topic. */
 export async function deliver(
-  message: NotificationMessage,
+  message: QueuedNotificationMessage,
   recipients: Map<string, NotificationPreferences>,
   lease: NotificationLease,
   exclude: Array<string | null | undefined> = [],

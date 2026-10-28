@@ -1,97 +1,12 @@
 // components/admin/AdminDashboard.jsx
-import { useState } from 'react';
-import { CornerDownRight, Loader, Send } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
-import { LIMITS } from '../../utils/sanitize';
-import { logError } from '../../utils/logError';
-
-function messageDateLabel(value) {
-  const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : '';
-}
-
-function MessageCard({ message, replyToProfileMessage }) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
-  const [status, setStatus] = useState('idle'); // idle | sending | sent | error
-  const [error, setError] = useState('');
-
-  const send = async (e) => {
-    e.preventDefault();
-    setError('');
-    if (!text.trim()) { setError('Please enter a reply message.'); return; }
-    setStatus('sending');
-    try {
-      await replyToProfileMessage(message.id, text);
-      setStatus('sent');
-      setText('');
-      setOpen(false);
-    } catch (err) {
-      setStatus('error');
-      setError(err instanceof Error ? err.message : 'Could not send reply. Please try again.');
-      logError(err, 'AdminDashboard-replyMessage', { id: message.id });
-    }
-  };
-
-  return (
-    <div className="py-2 border-b last:border-0 text-sm">
-      <p className="font-medium text-gray-800">{message.topicLabel || message.topic || 'Message'}</p>
-      <p className="text-gray-500">
-        {message.userName || message.userEmail || 'User'}
-        {messageDateLabel(message.createdAt) ? ` - ${messageDateLabel(message.createdAt)}` : ''}
-      </p>
-      <p className="text-gray-600 line-clamp-2">{message.message}</p>
-
-      {message.adminReply && (
-        <div className="mt-2 flex gap-2 bg-emerald-50/60 border border-emerald-100 rounded-lg p-2">
-          <CornerDownRight size={14} className="text-emerald-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="text-xs font-semibold text-emerald-700">
-              Your reply{messageDateLabel(message.adminReplyAt) ? ` • ${messageDateLabel(message.adminReplyAt)}` : ''}
-            </p>
-            <p className="text-gray-700">{message.adminReply}</p>
-          </div>
-        </div>
-      )}
-
-      {open ? (
-        <form onSubmit={send} className="mt-2 space-y-2">
-          <textarea
-            aria-label={`Reply to ${message.userName || message.userEmail || 'user'}`}
-            maxLength={LIMITS.comment}
-            rows={2}
-            value={text}
-            onChange={e => { setError(''); setText(e.target.value); }}
-            placeholder="Write a reply to this member..."
-            className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none"
-          />
-          {error && <p role="alert" className="text-red-500 text-xs">{error}</p>}
-          <div className="flex gap-2">
-            <button type="submit" disabled={status === 'sending'}
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-white ${status === 'sending' ? 'bg-gray-300' : 'bg-teal-500 hover:bg-teal-600'}`}>
-              {status === 'sending' ? <><Loader size={12} className="animate-spin" />Sending...</> : <><Send size={12} />Send reply</>}
-            </button>
-            <button type="button" onClick={() => { setOpen(false); setError(''); }}
-              className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100">Cancel</button>
-          </div>
-        </form>
-      ) : (
-        <button type="button" onClick={() => setOpen(true)}
-          className="mt-2 inline-flex items-center gap-1 text-xs text-teal-600 hover:underline">
-          <CornerDownRight size={12} />{message.adminReply ? 'Reply again' : 'Reply'}
-        </button>
-      )}
-      {status === 'sent' && <p role="status" className="text-emerald-600 text-xs mt-1">Reply sent.</p>}
-    </div>
-  );
-}
+import AdminMessages from './AdminMessages';
 
 export default function AdminDashboard() {
   const {
     events, forumPosts, adminRsvps, allUserDocs, volunteers, mailingList,
     pendingDocsCount, flaggedPostsCount, flaggedRepliesCount, allUsers,
-    errorLogs, profileMessages, setAdminTab, setAdminViewThread, setViewingDoc,
-    replyToProfileMessage,
+    errorLogs, currentUser, setAdminTab, setAdminViewThread, setViewingDoc,
   } = useApp();
 
   const today = new Date();
@@ -101,7 +16,6 @@ export default function AdminDashboard() {
   const recentPosts = forumPosts.slice(0, 5);
   const recentRsvps = adminRsvps.slice(0, 5);
   const recentUploads = allUserDocs.slice(0, 5);
-  const recentMessages = profileMessages.slice(0, 5);
 
   const weeks = [3, 2, 1, 0].map(w => {
     const end = new Date(); end.setDate(end.getDate() - w * 7);
@@ -151,6 +65,8 @@ export default function AdminDashboard() {
           </p>
         </div>
       </div>
+
+      <AdminMessages key={currentUser?.id || 'admin'} />
 
       <div className="bg-white rounded-2xl p-5 shadow-sm">
         <h3 className="font-bold text-gray-800 mb-3">Forum activity (last 4 weeks)</h3>
@@ -214,13 +130,6 @@ export default function AdminDashboard() {
                 <p className="font-medium truncate">{d.title || d.name}</p>
                 <p className="text-gray-500">{d.userName} • {d.status}</p>
               </button>
-            ))}
-        </div>
-        <div className="bg-white rounded-2xl p-5 shadow-sm">
-          <h3 className="font-bold text-gray-800 mb-3">Recent Messages</h3>
-          {recentMessages.length === 0 ? <p className="text-sm text-gray-400">No messages.</p>
-            : recentMessages.map(m => (
-              <MessageCard key={m.id} message={m} replyToProfileMessage={replyToProfileMessage} />
             ))}
         </div>
       </div>

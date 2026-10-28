@@ -1,15 +1,14 @@
 // The overview page: what needs attention, the shape of the last twelve weeks,
 // and the newest things people have sent in. Everything links into the tab
 // where the work actually happens.
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
-  Bug, Calendar, ChevronRight, CircleCheck, CornerDownRight, ExternalLink, FileText, Flag, Images, Inbox, Layers,
-  LoaderCircle, MessageSquare, PenLine, Send, Sprout,
+  Bug, Calendar, ChevronRight, CircleCheck, ExternalLink, FileText, Flag, Images, Inbox, Layers,
+  MessageSquare, PenLine, Sprout,
 } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
-import { LIMITS } from '@app/utils/sanitize';
 import { countOpenEventReports } from '@watershed/shared';
-import { logError } from '@app/utils/logError';
+import AdminMessages from '@app/components/admin/AdminMessages';
 import ActivityChart from './ActivityChart';
 import StatTile from './StatTile';
 import {
@@ -59,83 +58,12 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <p className="py-6 text-center text-sm text-gray-400">{children}</p>;
 }
 
-function MessageCard({ message, replyToProfileMessage }: { message: any; replyToProfileMessage: (id: string, text: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
-  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
-  const [error, setError] = useState('');
-
-  const send = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setError('');
-    if (!text.trim()) { setError('Please enter a reply message.'); return; }
-    setStatus('sending');
-    try {
-      await replyToProfileMessage(message.id, text);
-      setStatus('sent'); setText(''); setOpen(false);
-    } catch (err) {
-      setStatus('error');
-      setError(err instanceof Error ? err.message : 'Could not send reply. Please try again.');
-      logError(err, 'desktop-overview-reply', { id: message.id });
-    }
-  };
-
-  return (
-    <div className="py-3 first:pt-0 last:pb-0">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-gray-800">{message.topicLabel || message.topic || 'Message'}</p>
-          <p className="text-xs text-gray-500">
-            {message.userName || message.userEmail || 'Member'}
-            {dateLabel(message.createdAt) ? ` · ${dateLabel(message.createdAt)}` : ''}
-          </p>
-        </div>
-        {!message.adminReply && <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-medium text-orange-800">Awaiting reply</span>}
-      </div>
-      <p className="mt-1 line-clamp-2 text-sm text-gray-600">{message.message}</p>
-      {message.adminReply && (
-        <div className="mt-2 flex gap-2 rounded-lg border border-emerald-100 bg-emerald-50/70 p-2">
-          <CornerDownRight size={14} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-emerald-800">Your reply{dateLabel(message.adminReplyAt) ? ` · ${dateLabel(message.adminReplyAt)}` : ''}</p>
-            <p className="text-sm text-gray-700">{message.adminReply}</p>
-          </div>
-        </div>
-      )}
-      {open ? (
-        <form onSubmit={send} className="mt-2 space-y-2">
-          <textarea
-            aria-label={`Reply to ${message.userName || message.userEmail || 'member'}`}
-            maxLength={LIMITS.comment} rows={2} value={text}
-            onChange={event => { setError(''); setText(event.target.value); }}
-            placeholder="Write a reply to this member..."
-            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-teal-500"
-          />
-          {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-          <div className="flex gap-2">
-            <button type="submit" disabled={status === 'sending'}
-              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-white ${status === 'sending' ? 'bg-gray-300' : 'bg-teal-600 hover:bg-teal-700'}`}>
-              {status === 'sending' ? <><LoaderCircle size={12} className="animate-spin" aria-hidden="true" />Sending...</> : <><Send size={12} aria-hidden="true" />Send reply</>}
-            </button>
-            <button type="button" onClick={() => { setOpen(false); setError(''); }} className="rounded-lg px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-100">Cancel</button>
-          </div>
-        </form>
-      ) : (
-        <button type="button" onClick={() => setOpen(true)} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:text-teal-900">
-          <CornerDownRight size={12} aria-hidden="true" />{message.adminReply ? 'Reply again' : 'Reply'}
-        </button>
-      )}
-      {status === 'sent' && <p role="status" className="mt-1 text-xs text-emerald-700">Reply sent.</p>}
-    </div>
-  );
-}
-
 export default function Overview() {
   const {
     currentUser, events, forumPosts, adminRsvps, allUserDocs, volunteers, mailingList, allUsers,
     errorLogs, profileMessages, pendingForumReplies, overlayUploads, eventCommentReports,
     pendingDocsCount, flaggedPostsCount, flaggedRepliesCount,
-    setAdminTab, setAdminViewThread, setViewingDoc, openEditEvent, goToEvent, replyToProfileMessage,
+    setAdminTab, setAdminViewThread, setViewingDoc, openEditEvent, goToEvent,
   } = useApp();
 
   const now = useMemo(() => new Date(), []);
@@ -228,8 +156,8 @@ export default function Overview() {
         </SectionCard>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-3">
-        <div className="xl:col-span-2">
+      <div className="grid gap-6">
+        <div>
           <SectionCard title="Upcoming events" icon={Calendar} action={<JumpLink onClick={() => setAdminTab('events')}>All events</JumpLink>}>
             {upcoming.length === 0 ? <Empty>Nothing on the calendar yet.</Empty> : (
               <table className="w-full text-sm">
@@ -282,15 +210,11 @@ export default function Overview() {
             )}
           </SectionCard>
         </div>
-        <SectionCard id="overview-messages" title="Member messages" icon={Inbox}>
-          {profileMessages.length === 0 ? <Empty>No messages yet.</Empty> : (
-            <div className="divide-y divide-gray-100">
-              {profileMessages.slice(0, 5).map((message: any) => (
-                <MessageCard key={message.id} message={message} replyToProfileMessage={replyToProfileMessage} />
-              ))}
-            </div>
-          )}
-        </SectionCard>
+      </div>
+
+      {/* Full width so long messages are readable and any message can be answered. */}
+      <div id="overview-messages" className="scroll-mt-4">
+        <AdminMessages key={currentUser?.id || 'admin'} />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-3">

@@ -50,6 +50,81 @@ function assertCleanText(label: string, value: string): void {
   if (check.blocked) throw new HttpsError('invalid-argument', `${label} blocked: ${check.reason}`);
 }
 
+async function deleteDocuments(refs: FirebaseFirestore.DocumentReference[]): Promise<number> {
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = db.batch();
+    refs.slice(i, i + 400).forEach(ref => batch.delete(ref));
+    await batch.commit();
+  }
+  return refs.length;
+}
+
+async function purgeForumDigests(postId: string, replyId?: string): Promise<number> {
+  const links = [`/forum/${encodeURIComponent(postId)}`, `/forum?post=${encodeURIComponent(postId)}`];
+  const snapshots = await Promise.all(links.map(link =>
+    db.collection('notificationDigestItems').where('link', '==', link).get()));
+  const refs = new Map<string, FirebaseFirestore.DocumentReference>();
+  for (const snap of snapshots) for (const doc of snap.docs) {
+    const item = doc.data();
+    // Older queued replies have no replyId. Drop those thread items too: their
+    // excerpt cannot be distinguished safely once the reply has been removed.
+    if (!replyId || item.replyId === replyId || (item.topic === 'forumReplies' && !item.replyId)) {
+      refs.set(doc.id, doc.ref);
+    }
+  }
+  return deleteDocuments([...refs.values()]);
+}
+
+async function deleteForumReports(postId: string, replyId?: string): Promise<number> {
+  if (!replyId) return deleteByQuery(db.collection('forumReports').where('postId', '==', postId));
+  const reports = await db.collection('forumReports').where('replyId', '==', replyId).get();
+  return deleteDocuments(reports.docs.filter(doc => doc.data().postId === postId).map(doc => doc.ref));
+}
+
+// User documents keep vote/report markers in maps. Remove only keys for the
+// deleted content; transactions preserve any simultaneous vote on another post.
+async function pruneForumMarkers(postId: string, replyId?: string): Promise<number> {
+  const votePrefix = `${postId}_`;
+  const replyVoteKeys = replyId
+    ? new Set([`${postId}_${replyId}_up`, `${postId}_${replyId}_down`])
+    : null;
+  const matchesVote = (key: string) => replyVoteKeys ? replyVoteKeys.has(key) : key.startsWith(votePrefix);
+  const reportPrefix = `${postId}_`;
+  const reportKey = replyId ? `${postId}_${replyId}` : '';
+  let cursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+  let changed = 0;
+  while (true) {
+    let query = db.collection('users').orderBy('__name__').limit(200);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    for (let i = 0; i < page.docs.length; i += 25) {
+      const relevant = page.docs.slice(i, i + 25).filter(doc => {
+        const data = doc.data();
+        return Object.keys(data.votes ?? {}).some(matchesVote)
+          || Object.keys(data.reportedContent ?? {}).some(key => replyId ? key === reportKey : key.startsWith(reportPrefix));
+      });
+      await Promise.all(relevant.map(async doc => {
+        await db.runTransaction(async tx => {
+          const current = await tx.get(doc.ref);
+          if (!current.exists) return;
+          const votes = { ...(current.data()?.votes ?? {}) };
+          const reportedContent = { ...(current.data()?.reportedContent ?? {}) };
+          for (const key of Object.keys(votes)) if (matchesVote(key)) delete votes[key];
+          for (const key of Object.keys(reportedContent)) {
+            if (replyId ? key === reportKey : key.startsWith(reportPrefix)) delete reportedContent[key];
+          }
+          tx.update(doc.ref, { votes, reportedContent });
+        });
+        changed++;
+      }));
+    }
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < 200) break;
+  }
+  return changed;
+}
+
 async function deleteStorageFile(path: unknown): Promise<void> {
   const cleanPath = cleanStoragePath(path);
   if (!cleanPath) return;
@@ -163,18 +238,20 @@ export const approveForumPost = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const deleteForumPost = onCall(callableOptions, async (request) => {
+export const deleteForumPost = onCall({ ...callableOptions, timeoutSeconds: 120 }, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'post id');
   await db.collection('forumPosts').doc(id).delete();
+  await recordAdminAction(request, {
+    action: 'forum-post.delete', summary: 'Deleted forum post', resourceType: 'forum-post', resourceId: id,
+  });
   const removedPendingReplies = await deleteByQuery(db.collection('forumPendingReplies').where('postId', '==', id));
   await deleteByQuery(db.collection('forumAuthors').where('postId', '==', id));
   await db.collection('forumAnonymousThreads').doc(id).delete();
-  await recordAdminAction(request, {
-    action: 'forum-post.delete', summary: 'Deleted forum post', resourceType: 'forum-post', resourceId: id,
-    details: { removedPendingReplies },
-  });
-  return { ok: true };
+  const removedDigestItems = await purgeForumDigests(id);
+  const removedReports = await deleteForumReports(id);
+  const cleanedUsers = await pruneForumMarkers(id);
+  return { ok: true, removedPendingReplies, removedDigestItems, removedReports, cleanedUsers };
 });
 
 export const approvePendingForumReply = onCall(callableOptions, async (request) => {
@@ -230,23 +307,30 @@ export const deletePendingForumReply = onCall(callableOptions, async (request) =
   return { ok: true };
 });
 
-export const deleteForumReply = onCall(callableOptions, async (request) => {
+export const deleteForumReply = onCall({ ...callableOptions, timeoutSeconds: 120 }, async (request) => {
   requireAdmin(request);
   const postId = requireId(request.data?.postId, 'post id');
   const replyId = requireId(request.data?.replyId, 'reply id');
   const ref = db.collection('forumPosts').doc(postId);
-  await db.runTransaction(async (tx) => {
+  const removedReply = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
     const replies = Array.isArray(snap.data()?.replies) ? snap.data()?.replies : [];
-    tx.update(ref, { replies: replies.filter((reply: any) => reply?.id !== replyId) });
+    const found = replies.some((reply: any) => reply?.id === replyId);
+    if (found) tx.update(ref, { replies: replies.filter((reply: any) => reply?.id !== replyId) });
     tx.delete(db.collection('forumAuthors').doc(forumAuthorKey(postId, replyId)));
+    return found;
   });
   await recordAdminAction(request, {
-    action: 'forum-reply.delete', summary: 'Deleted forum reply', resourceType: 'forum-reply', resourceId: replyId,
+    action: removedReply ? 'forum-reply.delete' : 'forum-reply.cleanup',
+    summary: removedReply ? 'Deleted forum reply' : 'Cleaned up removed forum reply',
+    resourceType: 'forum-reply', resourceId: replyId,
     details: { postId },
   });
-  return { ok: true };
+  const removedDigestItems = await purgeForumDigests(postId, replyId);
+  const removedReports = await deleteForumReports(postId, replyId);
+  const cleanedUsers = await pruneForumMarkers(postId, replyId);
+  return { ok: true, removedDigestItems, removedReports, cleanedUsers };
 });
 
 export const unflagForumReply = onCall(callableOptions, async (request) => {

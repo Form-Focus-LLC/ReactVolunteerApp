@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { forumAuthorKey, mergeForumAuthors, mergePendingForumAuthors, publicAuthorLabel, publicForumIdentity } from '@watershed/shared';
 import ForumPostContent from '../../src/components/shared/ForumPostContent';
@@ -50,5 +50,32 @@ describe('forum privacy', () => {
     expect(screen.getByText(/Anonymous 2 to public/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Author ID: uid-two' }));
     expect(h.ctx.openProfileForUser).toHaveBeenCalledWith('uid-two');
+  });
+
+  it('requires confirmation before permanently deleting a post or reply', async () => {
+    h.ctx = {
+      forumPosts: [post], forumReports: [], pendingForumReplies: [], adminViewThread: post,
+      deletePost: vi.fn().mockResolvedValue(undefined), deleteReply: vi.fn().mockResolvedValue(undefined),
+    };
+    const user = userEvent.setup();
+    render(<AdminForum />);
+    await user.click(screen.getByRole('button', { name: 'Delete post: Question' }));
+    expect(h.ctx.deletePost).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog', { name: 'Delete this post?' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(h.ctx.deletePost).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Delete reply in: Question' }));
+    expect(h.ctx.deleteReply).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Delete reply' }));
+    await waitFor(() => expect(h.ctx.deleteReply).toHaveBeenCalledWith('post', 'reply'));
+  });
+
+  it('drops a deleted thread from another admin rather than showing stale content', async () => {
+    h.ctx = { forumPosts: [], forumReports: [], pendingForumReplies: [], adminViewThread: post, setAdminViewThread: vi.fn() };
+    render(<AdminForum />);
+    expect(screen.getByRole('heading', { name: 'This discussion has been removed' })).toBeInTheDocument();
+    expect(screen.queryByText('Help?')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to forum' }));
+    expect(h.ctx.setAdminViewThread).toHaveBeenCalledWith(null);
   });
 });

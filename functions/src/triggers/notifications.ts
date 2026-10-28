@@ -68,6 +68,8 @@ export const notifyForumActivity = onDocumentWritten(
 
     if (!wasApproved) {
       await dispatchNotification(`post_${postId}`, async lease => {
+        const current = await db.collection('forumPosts').doc(postId).get();
+        if (!current.exists || current.data()?.status !== 'approved') return;
         await deliver(forumPostMessage(postId, post.title, post.author), await subscribersFor('forumPosts'), lease, [postAuthorId]);
       });
       return;
@@ -80,7 +82,11 @@ export const notifyForumActivity = onDocumentWritten(
       const recipients = replyRecipients([postAuthorId, ...earlier], authorOf(reply));
       if (!recipients.length) continue;
       await dispatchNotification(`reply_${postId}_${reply.id}`, async lease => {
-        await deliver(forumReplyMessage(postId, post.title, reply.author, reply.text), await preferencesFor(recipients), lease);
+        const current = await db.collection('forumPosts').doc(postId).get();
+        if (!current.exists || current.data()?.status !== 'approved'
+          || !Array.isArray(current.data()?.replies)
+          || !current.data()!.replies.some((item: { id?: string }) => item?.id === reply.id)) return;
+        await deliver({ ...forumReplyMessage(postId, post.title, reply.author, reply.text), replyId: reply.id }, await preferencesFor(recipients), lease);
       });
     }
   },
@@ -105,6 +111,29 @@ async function deleteRefs(refs: FirebaseFirestore.DocumentReference[], lease: No
       refs.slice(i, i + 400).forEach(ref => tx.delete(ref));
     });
   }
+}
+
+// Moderation may remove content after it was queued. Check the live thread
+// immediately before building each email, including replies queued with their
+// id. Older reply items have no id and are purged by the delete callable.
+async function forumDigestItemAvailable(
+  item: FirebaseFirestore.DocumentData,
+  posts: Map<string, Promise<FirebaseFirestore.DocumentSnapshot>>,
+): Promise<boolean> {
+  if (item.topic !== 'forumPosts' && item.topic !== 'forumReplies') return true;
+  const link = String(item.link || '');
+  const match = /^\/forum\/([^/?#]+)$/.exec(link) || /^\/forum\?post=([^&#]+)$/.exec(link);
+  if (!match) return false;
+  let postId: string;
+  try { postId = decodeURIComponent(match[1]); } catch { return false; }
+  if (!postId || postId.includes('/')) return false;
+  if (!posts.has(postId)) posts.set(postId, db.collection('forumPosts').doc(postId).get());
+  const post = await posts.get(postId)!;
+  if (!post.exists || post.data()?.status !== 'approved') return false;
+  if (item.topic === 'forumReplies' && typeof item.replyId === 'string') {
+    return Array.isArray(post.data()?.replies) && post.data()!.replies.some((reply: { id?: string }) => reply?.id === item.replyId);
+  }
+  return true;
 }
 
 export async function runDailyDigest(): Promise<{ status: string; sent: number; failed: number }> {
@@ -147,11 +176,16 @@ async function sendQueuedDigest(lease: NotificationLease): Promise<{ status: str
   let deferred = 0;
   for (const [uid, docs] of byMember) {
     if (sent >= MAX_DIGEST_EMAILS_PER_RUN) { deferred++; continue; }
+    const forumPosts = new Map<string, Promise<FirebaseFirestore.DocumentSnapshot>>();
     // Re-check the member's current choices: they may have turned a topic off since it was queued.
-    const items: DigestItem[] = docs.map(doc => doc.data()).filter(item => (
-      (NOTIFICATION_TOPICS as readonly string[]).includes(item.topic)
-      && preferences.get(uid)?.[item.topic as NotificationTopic].digest === true
-    )).map(item => ({ topic: item.topic, title: String(item.title), body: String(item.body), link: String(item.link) }));
+    const items: DigestItem[] = [];
+    for (const doc of docs) {
+      const item = doc.data();
+      if (!(NOTIFICATION_TOPICS as readonly string[]).includes(item.topic)
+        || preferences.get(uid)?.[item.topic as NotificationTopic].digest !== true
+        || !(await forumDigestItemAvailable(item, forumPosts))) continue;
+      items.push({ topic: item.topic, title: String(item.title), body: String(item.body), link: String(item.link) });
+    }
     const refs = docs.map(doc => doc.ref);
     if (!items.length) { await deleteRefs(refs, lease); continue; }
 

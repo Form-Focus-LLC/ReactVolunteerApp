@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mapAdminPollDocument } from '../../src/services/adminPollMapping';
 
-const h = vi.hoisted(() => ({ vote: vi.fn(), save: vi.fn(), list: vi.fn() }));
-vi.mock('../../src/context/AppContext', () => ({ useApp: () => ({ currentUser: null, setShowAuthModal: vi.fn(), goToPoll: vi.fn(), events: [], isAdmin: true }) }));
+const h = vi.hoisted(() => ({ vote: vi.fn(), save: vi.fn(), list: vi.fn(), currentUser: null as any }));
+vi.mock('../../src/context/AppContext', () => ({ useApp: () => ({ currentUser: h.currentUser, setShowAuthModal: vi.fn(), goToPoll: vi.fn(), events: [], isAdmin: true }) }));
 vi.mock('../../src/services/polls', () => ({
   castPollVote: h.vote, savePoll: h.save, fetchAdminPolls: h.list,
   fetchPollResults: vi.fn(), fetchPublicPollVotes: vi.fn(), deletePoll: vi.fn(), setPollStatus: vi.fn(),
@@ -19,7 +19,7 @@ function poll(mode: string) {
     options: [{ id: 'sat', label: 'Saturday' }, { id: 'sun', label: 'Sunday' }, { id: 'mon', label: 'Monday' }],
   });
 }
-beforeEach(() => { h.list.mockReset().mockResolvedValue([]); h.save.mockReset().mockResolvedValue('new'); h.vote.mockReset(); });
+beforeEach(() => { h.list.mockReset().mockResolvedValue([]); h.save.mockReset().mockResolvedValue('new'); h.vote.mockReset(); h.currentUser = null; });
 
 it('submits all selected availability choices in one ballot', async () => {
   const user = userEvent.setup();
@@ -74,3 +74,90 @@ it('locks the voting setup when editing a poll with responses', async () => {
   expect(screen.getByLabelText('Maximum ranked choices (K)')).toBeDisabled();
   expect(screen.getByLabelText('Option 1')).toBeDisabled();
 });
+
+it('keeps unsent choices when the poll is refreshed or the card remounts', async () => {
+  const user = userEvent.setup();
+  const { rerender, unmount } = render(<PollCard poll={poll('multiple')} />);
+  await user.click(screen.getByRole('checkbox', { name: 'Saturday' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Monday' }));
+  expect(screen.getByText('Your choices are not submitted yet.')).toBeInTheDocument();
+
+  rerender(<PollCard poll={{ ...poll('multiple'), participantCount: 4 }} />);
+  expect(screen.getByRole('checkbox', { name: 'Saturday' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Monday' })).toBeChecked();
+
+  unmount();
+  render(<PollCard poll={poll('multiple')} />);
+  expect(screen.getByRole('checkbox', { name: 'Saturday' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Monday' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Sunday' })).not.toBeChecked();
+});
+
+it('restores a ranked draft in order and drops options that were removed', async () => {
+  const user = userEvent.setup();
+  const { unmount } = render(<PollCard poll={poll('ranked')} />);
+  await user.click(screen.getByRole('checkbox', { name: 'Saturday' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Sunday' }));
+  await user.click(screen.getByRole('button', { name: 'Move Sunday up' }));
+  unmount();
+
+  render(<PollCard poll={poll('ranked')} />);
+  const items = within(screen.getByRole('list', { name: 'Your ranked choices' })).getAllByRole('listitem');
+  expect(items.map(item => item.textContent)).toEqual(['1.Sunday', '2.Saturday']);
+  cleanupAndRender({ ...poll('ranked'), options: poll('ranked').options.filter(option => option.id !== 'sun') });
+  expect(within(screen.getByRole('list', { name: 'Your ranked choices' })).getAllByRole('listitem').map(item => item.textContent))
+    .toEqual(['1.Saturday']);
+});
+
+it('clears the draft after a successful vote and ignores drafts once voting is locked', async () => {
+  const user = userEvent.setup();
+  h.vote.mockResolvedValue({ ...poll('single'), hasVoted: true, myVote: 'sun', myVotes: ['sun'] });
+  const { unmount } = render(<PollCard poll={poll('single')} />);
+  await user.click(screen.getByRole('radio', { name: 'Sunday' }));
+  await user.click(screen.getByRole('button', { name: 'Submit vote' }));
+  await waitFor(() => expect(h.vote).toHaveBeenCalledWith('p1', ['sun']));
+  unmount();
+
+  render(<PollCard poll={poll('single')} />);
+  expect(screen.getByRole('radio', { name: 'Sunday' })).not.toBeChecked();
+  await user.click(screen.getByRole('radio', { name: 'Monday' }));
+  cleanupAndRender({ ...poll('single'), state: 'closed' });
+  expect(screen.getByRole('radio', { name: 'Monday' })).not.toBeChecked();
+});
+
+it('lets a returning voter undo unsent changes back to their recorded vote', async () => {
+  const user = userEvent.setup();
+  render(<PollCard poll={{ ...poll('single'), hasVoted: true, myVote: 'sat', myVotes: ['sat'] }} />);
+  await user.click(screen.getByRole('radio', { name: 'Monday' }));
+  expect(screen.getByText('Your changes have not been submitted yet.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Undo changes' }));
+  expect(screen.getByRole('radio', { name: 'Saturday' })).toBeChecked();
+  expect(screen.queryByText('Your changes have not been submitted yet.')).not.toBeInTheDocument();
+});
+
+it('keeps a poll draft with its account', async () => {
+  const user = userEvent.setup();
+  h.currentUser = { id: 'member-a', emailVerified: true };
+  const first = render(<PollCard poll={poll('single')} />);
+  await user.click(screen.getByRole('radio', { name: 'Saturday' }));
+  first.unmount();
+  h.currentUser = { id: 'member-b', emailVerified: true };
+  render(<PollCard poll={poll('single')} />);
+  expect(screen.getByRole('radio', { name: 'Saturday' })).not.toBeChecked();
+});
+
+it('carries a guest choice into the first member sign-in', async () => {
+  const user = userEvent.setup();
+  const guest = render(<PollCard poll={poll('single')} />);
+  await user.click(screen.getByRole('radio', { name: 'Saturday' }));
+  guest.unmount();
+  h.currentUser = { id: 'member-a', emailVerified: true };
+  render(<PollCard poll={poll('single')} />);
+  expect(screen.getByRole('radio', { name: 'Saturday' })).toBeChecked();
+  expect(window.sessionStorage.getItem('watershed:draft:poll:guest:p1')).toBeNull();
+});
+
+function cleanupAndRender(next: ReturnType<typeof poll>) {
+  cleanup();
+  return render(<PollCard poll={next} />);
+}

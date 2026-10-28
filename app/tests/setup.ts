@@ -5,6 +5,8 @@ import { cleanup } from '@testing-library/react';
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // Unsent drafts live in sessionStorage; don't leak them between tests.
+  if (typeof window !== 'undefined') window.sessionStorage?.clear();
   // The app is history-routed now; reset the URL so each test starts at "/".
   if (typeof window !== 'undefined' && window.history) {
     window.history.replaceState({}, '', '/');

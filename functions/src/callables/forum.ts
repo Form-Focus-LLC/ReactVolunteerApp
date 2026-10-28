@@ -180,6 +180,9 @@ export const castVote = onCall(callableOptions, async (request) => {
 
     if (rid) {
       const replies = postSnap.data()?.replies ?? [];
+      if (!replies.some((reply: any) => reply?.id === rid)) {
+        throw new HttpsError('not-found', 'Reply not found.');
+      }
       tx.update(postRef, {
         replies: replies.map((r: any) => {
           if (r.id !== rid) return r;
