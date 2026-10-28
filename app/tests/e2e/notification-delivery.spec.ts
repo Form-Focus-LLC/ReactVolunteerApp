@@ -241,6 +241,35 @@ test('digest still honors member opt-out and the administrator off switch', asyn
   expect(await queued()).toHaveLength(0);
 });
 
+test('digest omits removed forum posts and replies even if their items were queued', async () => {
+  await backend.db.doc(`notificationSettings/${uid}`).set({
+    forumPosts: { digest: true, push: false }, forumReplies: { digest: true, push: false },
+  });
+  await backend.db.doc('forumPosts/live-post').set({
+    status: 'approved', authorId: uid, replies: [{ id: 'live-reply', text: 'Still here' }],
+  });
+  const items = [
+    { id: 'live-post', topic: 'forumPosts', title: 'Live post', body: 'Keep this', link: '/forum/live-post' },
+    { id: 'removed-post', topic: 'forumPosts', title: 'Removed post', body: 'Do not email', link: '/forum/removed-post' },
+    { id: 'live-reply', topic: 'forumReplies', title: 'Live reply', body: 'Keep this reply', link: '/forum/live-post', replyId: 'live-reply' },
+    { id: 'removed-reply', topic: 'forumReplies', title: 'Removed reply', body: 'Do not email this reply', link: '/forum/live-post', replyId: 'gone-reply' },
+  ];
+  for (const item of items) {
+    await backend.db.doc(`notificationDigestItems/${item.id}`).set({
+      uid, ...item, createdAt: Timestamp.now(), expireAt: Timestamp.fromMillis(Date.now() + 86_400_000),
+    });
+  }
+  const sent: string[] = [];
+  mailer.createMailer = () => ({ send: async (_to, content) => { sent.push(content.text); } });
+  expect((await triggers.runDailyDigest()).sent).toBe(1);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain('Live post');
+  expect(sent[0]).toContain('Live reply');
+  expect(sent[0]).not.toContain('Removed post');
+  expect(sent[0]).not.toContain('Removed reply');
+  expect(await queued()).toHaveLength(0);
+});
+
 test('legacy completed dispatch markers remain deduplicated', async () => {
   await backend.db.doc('notificationDispatches/event_legacy').set({ createdAt: Timestamp.now(), expireAt: Timestamp.now() });
   await triggers.notifyNewEvent.run(event('legacy'));

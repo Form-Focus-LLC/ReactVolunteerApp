@@ -79,6 +79,26 @@ describe('home activity cards', () => {
     expect(screen.getByRole('link', { name: 'All polls' })).toHaveAttribute('href', '/polls');
   });
 
+  it('keeps a half-finished ballot on screen when the page refreshes polls on focus', async () => {
+    mocks.fetchPolls.mockResolvedValue([poll()]);
+    render(<HomeActivity />);
+    await userEvent.click(await screen.findByRole('radio', { name: 'Along the trail' }));
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(mocks.fetchPolls).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Loading current polls...')).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Along the trail' })).toBeChecked();
+  });
+
+  it('keeps showing loaded polls when a background refresh fails', async () => {
+    mocks.fetchPolls.mockResolvedValueOnce([poll()]).mockRejectedValueOnce(new Error('offline'));
+    render(<HomeActivity />);
+    await screen.findByRole('radio', { name: 'By the pond' });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(mocks.fetchPolls).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('radio', { name: 'By the pond' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('preserves the member-only voting requirement', async () => {
     mocks.fetchPolls.mockResolvedValue([poll({ audience: 'members' })]);
     render(<HomeActivity />);

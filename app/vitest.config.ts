@@ -25,6 +25,12 @@ export default defineConfig({
       include: [
         'src/auth/**',
         'src/hooks/useAuth.ts',
+        'src/hooks/usePublicData.ts',
+        'src/hooks/useRoute.ts',
+        'src/components/admin/AdminForum.tsx',
+        'src/components/admin/AdminMessages.tsx',
+        'src/components/polls/PollCard.tsx',
+        'src/components/user/pages/ForumPage.tsx',
         'src/components/ProfileSetup.tsx',
         'src/components/shared/ForumPostContent.tsx',
         'src/components/modals/NewPostModal.tsx',

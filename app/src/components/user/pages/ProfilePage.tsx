@@ -114,16 +114,16 @@ export default function ProfilePage() {
                       ? <span className="ml-auto bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">Replied</span>
                       : <span className="ml-auto bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">Awaiting reply</span>}
                   </div>
-                  <p className="text-sm text-gray-700">{m.message}</p>
+                  <p className="text-sm text-gray-700 whitespace-pre-wrap break-words">{m.message}</p>
                   {m.adminReply && (
                     <div className="mt-3 flex gap-2 bg-emerald-50/60 border border-emerald-100 rounded-lg p-3">
                       <CornerDownRight size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-xs font-semibold text-emerald-700">
                           Reply from {m.adminReplyByName || 'the team'}
                           {messageDateLabel(m.adminReplyAt) && <span className="font-normal text-emerald-600"> • {messageDateLabel(m.adminReplyAt)}</span>}
                         </p>
-                        <p className="text-sm text-gray-700 mt-1">{m.adminReply}</p>
+                        <p className="text-sm text-gray-700 mt-1 whitespace-pre-wrap break-words">{m.adminReply}</p>
                       </div>
                     </div>
                   )}

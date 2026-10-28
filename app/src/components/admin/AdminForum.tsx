@@ -1,4 +1,5 @@
 // components/admin/AdminForum.jsx
+import { useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle,
@@ -71,6 +72,33 @@ export default function AdminForum() {
     unflagReply,
     openProfileForUser,
   } = useApp();
+  const [pendingDelete, setPendingDelete] = useState<
+    { kind: 'post' | 'reply'; postId: string; replyId?: string; label: string } | null
+  >(null);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const requestPostDelete = (postId: string, label: string) => {
+    setDeleteError('');
+    setPendingDelete({ kind: 'post', postId, label });
+  };
+  const requestReplyDelete = (postId: string, replyId: string, label: string) => {
+    setDeleteError('');
+    setPendingDelete({ kind: 'reply', postId, replyId, label });
+  };
+  const confirmDelete = async () => {
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      if (pendingDelete.kind === 'post') await deletePost(pendingDelete.postId);
+      else await deleteReply(pendingDelete.postId, pendingDelete.replyId);
+      setPendingDelete(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Could not delete this content. Please try again.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const flaggedPosts = forumPosts.filter(p => p.flagged || p.status === 'pending');
   const flaggedReplies = forumPosts.flatMap(p =>
@@ -92,6 +120,20 @@ export default function AdminForum() {
         .map(a => [a.id, a])
     ).values(),
   ];
+
+  if (pendingDelete) return (
+    <section role="alertdialog" aria-labelledby="confirm-forum-delete" aria-describedby="confirm-forum-delete-help" className="rounded-2xl border border-red-200 bg-white p-6 shadow-lg">
+      <h2 id="confirm-forum-delete" className="text-xl font-semibold text-gray-800">Delete this {pendingDelete.kind}?</h2>
+      <p id="confirm-forum-delete-help" className="mt-2 text-sm text-gray-700">
+        {pendingDelete.label} will be removed permanently, along with its queued digest content and reports. This cannot be undone. Push notifications already delivered to devices may still show an excerpt.
+      </p>
+      {deleteError && <p role="alert" className="mt-3 text-sm text-red-700">{deleteError}</p>}
+      <div className="mt-5 flex gap-3">
+        <button type="button" autoFocus disabled={deleting} onClick={() => setPendingDelete(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+        <button type="button" disabled={deleting} onClick={confirmDelete} className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white disabled:opacity-50">{deleting ? 'Deleting...' : `Delete ${pendingDelete.kind}`}</button>
+      </div>
+    </section>
+  );
 
   if (adminViewUser) {
     const userComments = getAllUserComments(adminViewUser.id);
@@ -118,7 +160,7 @@ export default function AdminForum() {
                     <ThumbsUp size={12} className="text-emerald-500" />{c.upvotes || 0}
                     <ThumbsDown size={12} className="text-red-400 ml-2" />{c.downvotes || 0}
                   </div>
-                  <button onClick={() => c.type === 'post' ? deletePost(c.id) : deleteReply(c.postId, c.id)} className="text-red-500 hover:bg-red-50 p-1 rounded">
+                  <button aria-label={`Delete ${c.type}: ${c.title || c.postTitle || 'forum content'}`} onClick={() => c.type === 'post' ? requestPostDelete(c.id, c.title || 'This post') : requestReplyDelete(c.postId, c.id, `Reply in ${c.postTitle || 'this post'}`)} className="text-red-500 hover:bg-red-50 p-1 rounded">
                     <Trash2 size={16} />
                   </button>
                 </div>
@@ -132,7 +174,12 @@ export default function AdminForum() {
   }
 
   if (adminViewThread) {
-    const live = forumPosts.find(p => p.id === adminViewThread.id) || adminViewThread;
+    const live = forumPosts.find(p => p.id === adminViewThread.id);
+    if (!live) return <div className="rounded-2xl bg-white p-6 shadow-lg">
+      <h2 className="text-xl font-semibold">This discussion has been removed</h2>
+      <p className="mt-2 text-sm text-gray-600">Another administrator removed it while you were viewing it.</p>
+      <button type="button" onClick={() => setAdminViewThread(null)} className="mt-4 rounded-lg bg-teal-600 px-4 py-2 text-sm text-white">Back to forum</button>
+    </div>;
     return (
       <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
         <div className="px-6 py-4 border-b flex items-center gap-3">
@@ -152,8 +199,8 @@ export default function AdminForum() {
               </div>
               <div className="flex items-center gap-2">
                 <span className={`px-2 py-0.5 rounded text-xs ${live.status === 'approved' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}`}>{live.status}</span>
-                {live.status !== 'approved' && <button onClick={() => approvePost(live.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded"><CheckCircle size={16} /></button>}
-                <button onClick={() => deletePost(live.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16} /></button>
+                {live.status !== 'approved' && <button aria-label={`Approve post: ${live.title}`} onClick={() => approvePost(live.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded"><CheckCircle size={16} /></button>}
+                <button aria-label={`Delete post: ${live.title}`} onClick={() => requestPostDelete(live.id, live.title)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16} /></button>
               </div>
             </div>
             <p className="text-gray-700">{live.content}</p>
@@ -175,7 +222,7 @@ export default function AdminForum() {
                   </div>
                   <div className="flex items-center gap-2">
                     {r.flagged && <button onClick={() => unflagReply(live.id, r.id)} className="text-emerald-600 hover:bg-emerald-50 p-1 rounded"><CheckCircle size={16} /></button>}
-                    <button onClick={() => deleteReply(live.id, r.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16} /></button>
+                    <button aria-label={`Delete reply in: ${live.title}`} onClick={() => requestReplyDelete(live.id, r.id, `Reply in ${live.title}`)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16} /></button>
                   </div>
                 </div>
                 <p className="text-gray-700">{r.text}</p>
@@ -211,9 +258,9 @@ export default function AdminForum() {
                   <ReportSummary reports={reportsFor(p.id)} />
                 </div>
                 <div className="flex gap-2 ml-4 shrink-0">
-                  <button onClick={() => setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
-                  <button onClick={() => approvePost(p.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>
-                  <button onClick={() => deletePost(p.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
+                  <button aria-label={`View post: ${p.title}`} onClick={() => setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
+                  <button aria-label={`Approve post: ${p.title}`} onClick={() => approvePost(p.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>
+                  <button aria-label={`Delete post: ${p.title}`} onClick={() => requestPostDelete(p.id, p.title)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
                 </div>
               </div>
             ))}
@@ -231,7 +278,7 @@ export default function AdminForum() {
                 <div className="flex gap-2 ml-4 shrink-0">
                   <button onClick={() => setAdminViewThread(forumPosts.find(p => p.id === r.postId))} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
                   <button onClick={() => unflagReply(r.postId, r.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>
-                  <button onClick={() => deleteReply(r.postId, r.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
+                  <button aria-label={`Delete reply in: ${r.postTitle}`} onClick={() => requestReplyDelete(r.postId, r.id, `Reply in ${r.postTitle}`)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
                 </div>
               </div>
             ))}
@@ -279,9 +326,9 @@ export default function AdminForum() {
                 <p className="text-gray-500 text-sm">{(p.replies || []).length} replies - {p.upvotes || 0} up - {p.downvotes || 0} down</p>
               </div>
               <div className="flex gap-2">
-                <button onClick={() => setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
-                {p.status !== 'approved' && <button onClick={() => approvePost(p.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>}
-                <button onClick={() => deletePost(p.id)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
+                <button aria-label={`View post: ${p.title}`} onClick={() => setAdminViewThread(p)} className="text-teal-600 hover:bg-teal-50 p-2 rounded-lg"><Eye size={18} /></button>
+                {p.status !== 'approved' && <button aria-label={`Approve post: ${p.title}`} onClick={() => approvePost(p.id)} className="text-emerald-600 hover:bg-emerald-50 p-2 rounded-lg"><CheckCircle size={18} /></button>}
+                <button aria-label={`Delete post: ${p.title}`} onClick={() => requestPostDelete(p.id, p.title)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg"><Trash2 size={18} /></button>
               </div>
             </div>
           ))}
