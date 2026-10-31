@@ -116,6 +116,9 @@ try {
     ...process.env,
     FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true',
     GOOGLE_CLOUD_PROJECT: 'demo-watershed',
+    // Keep the disposable poll pseudonym salt local so the emulator never
+    // attempts to resolve the production Secret Manager value mid-suite.
+    POLL_VOTE_SALT: 'watershedcrew-emulator-poll-salt',
     NO_PROXY: ['127.0.0.1', 'localhost', '::1', process.env.NO_PROXY].filter(Boolean).join(','),
     E2E_APP_PORT: String(reservations.app.port),
     E2E_AUTH_PORT: String(reservations.auth.port),
