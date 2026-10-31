@@ -3,4 +3,4 @@ Allow: /
 Disallow: /admin/
 Disallow: /profile
 
-Sitemap: https://tillerystreettrail.web.app/sitemap.xml
+Sitemap: https://tillerystreetvolunteers.org/sitemap.xml

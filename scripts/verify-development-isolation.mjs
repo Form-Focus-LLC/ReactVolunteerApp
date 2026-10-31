@@ -41,6 +41,8 @@ const accepts = origin => callableOptions.cors.some(rule => typeof rule === 'str
 assert.ok(accepts('https://${developmentProject}.web.app'));
 assert.ok(accepts('https://${developmentProject}--dev-test.web.app'));
 assert.ok(!accepts('https://tillerystreettrail.web.app'));
+assert.ok(!accepts('https://tillerystreetvolunteers.org'));
+assert.ok(!accepts('https://www.tillerystreetvolunteers.org'));
 assert.ok(!accepts('https://${developmentProject}.web.app.evil.example'));
 assert.equal(callableOptions.enforceAppCheck, true);
 assert.equal(siteUrl, 'https://${developmentProject}.web.app');
@@ -57,4 +59,24 @@ let result = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8'
 assert.equal(result.status, 0, result.stderr);
 result = spawnSync(process.execPath, ['-e', script], { env: { ...env, WATERSHED_SITE_URL: 'https://tillerystreettrail.web.app' }, encoding: 'utf8' });
 assert.notEqual(result.status, 0, 'Cross-project notification links must fail closed');
+result = spawnSync(process.execPath, ['-e', script], { env: { ...env, WATERSHED_SITE_URL: 'https://tillerystreetvolunteers.org' }, encoding: 'utf8' });
+assert.notEqual(result.status, 0, 'Production custom-domain notification links must fail closed on dev');
+
+const productionScript = `
+const assert = require('node:assert/strict');
+const { callableOptions } = require('./functions/lib/functions/src/lib/options.js');
+const { projectId, siteUrl } = require('./functions/lib/functions/src/lib/environment.js');
+assert.equal(projectId, 'tillerystreettrail');
+assert.equal(siteUrl, 'https://tillerystreetvolunteers.org');
+const accepts = origin => callableOptions.cors.some(rule => typeof rule === 'string' ? rule === origin : rule.test(origin));
+assert.ok(accepts('https://tillerystreetvolunteers.org'));
+assert.ok(accepts('https://www.tillerystreetvolunteers.org'));
+assert.ok(accepts('https://tillerystreettrail.web.app'));
+assert.ok(!accepts('https://tillerystreetvolunteers.org.evil.example'));
+`;
+result = spawnSync(process.execPath, ['-e', productionScript], {
+  env: { ...process.env, GCLOUD_PROJECT: 'tillerystreettrail', FUNCTIONS_EMULATOR: 'false', WATERSHED_SITE_URL: '' },
+  encoding: 'utf8',
+});
+assert.equal(result.status, 0, result.stderr);
 console.log('Verified development deployment, client configuration, runtime identities, CORS, App Check, and notification-link isolation.');

@@ -10,6 +10,7 @@ const project = 'tillerystreettrail';
 const devDomain = 'tillerystreettrail--dev-n7e64nsi.web.app';
 const reviewDomain = 'tillerystreettrail--review-abc123.web.app';
 const expiredDomain = 'tillerystreettrail--expired-old.web.app';
+const customDomain = 'tillerystreetvolunteers.org';
 
 assert.equal(isPreviewDomain(devDomain, project), true);
 assert.equal(isPreviewDomain('tillerystreettrail.web.app', project), false);
@@ -24,17 +25,19 @@ assert.deepEqual(activePreviewDomainsFromChannels([
 const auth = synchronizeAuthorizedDomains([
   'localhost',
   'tillerystreettrail.web.app',
+  customDomain,
   expiredDomain,
   devDomain,
 ], [devDomain, reviewDomain], project);
 assert.deepEqual(auth, {
-  domains: ['localhost', 'tillerystreettrail.web.app', devDomain, reviewDomain],
+  domains: ['localhost', 'tillerystreettrail.web.app', customDomain, devDomain, reviewDomain],
   obsolete: [expiredDomain],
 });
 
 const cors = synchronizeStorageCors([{
   origin: [
     'https://tillerystreettrail.web.app',
+    `https://${customDomain}`,
     `https://${expiredDomain}`,
     '*',
   ],
@@ -45,6 +48,7 @@ const cors = synchronizeStorageCors([{
 assert.deepEqual(cors, [{
   origin: [
     'https://tillerystreettrail.web.app',
+    `https://${customDomain}`,
     '*',
     `https://${devDomain}`,
     `https://${reviewDomain}`,

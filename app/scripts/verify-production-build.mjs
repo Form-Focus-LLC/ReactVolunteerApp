@@ -10,6 +10,21 @@ const minifiedAssetPaths = []
 const failures = []
 const require = createRequire(import.meta.url)
 const { version: pdfjsVersion } = require('pdfjs-dist/package.json')
+const canonicalSite = 'https://tillerystreetvolunteers.org'
+
+for (const [relativePath, expected] of [
+  ['index.html', `<link rel="canonical" href="${canonicalSite}/"`],
+  ['robots.txt', `Sitemap: ${canonicalSite}/sitemap.xml`],
+  ['sitemap.xml', `<loc>${canonicalSite}/</loc>`],
+]) {
+  try {
+    const contents = await readFile(path.join(distRoot, relativePath), 'utf8')
+    if (!contents.includes(expected)) failures.push(`${relativePath} does not reference the canonical custom domain`)
+    if (contents.includes('https://tillerystreettrail.web.app')) failures.push(`${relativePath} still publishes the Firebase URL as canonical`)
+  } catch {
+    failures.push(`Missing production metadata file: ${relativePath}`)
+  }
+}
 
 // These are fetched at runtime, so a successful JS bundle is insufficient.
 for (const asset of ['standard_fonts/FoxitDingbats.pfb', 'standard_fonts/LiberationSans-Regular.ttf',

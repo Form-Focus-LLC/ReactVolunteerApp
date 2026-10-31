@@ -2,8 +2,9 @@
 // Shared so the profile settings UI, the callables that store preferences and
 // the delivery triggers all agree on topics, defaults and message wording.
 import { escapeHtml } from './htmlEscape';
+import { PRODUCTION_SITE_URL } from './site';
 
-export const SITE_URL = 'https://tillerystreettrail.web.app';
+export const SITE_URL = PRODUCTION_SITE_URL;
 
 // The digest goes out once a day at 7 PM US Central time.
 export const DIGEST_TIME_ZONE = 'America/Chicago';

@@ -12,6 +12,7 @@ import {
   sanitizeSenderName,
   wantsAnyDigest,
   MAX_DIGEST_ITEMS,
+  SITE_URL,
 } from '@watershed/shared';
 
 describe('notification preferences', () => {
@@ -93,6 +94,11 @@ describe('notification messages', () => {
 });
 
 describe('daily digest email', () => {
+  it('uses the canonical production domain by default', () => {
+    expect(SITE_URL).toBe('https://tillerystreetvolunteers.org');
+    expect(buildDigestEmail([], SITE_URL).text).toContain('https://tillerystreetvolunteers.org/profile');
+  });
+
   it('groups items by topic, escapes HTML, and links back to the site and settings', () => {
     const email = buildDigestEmail([
       { topic: 'events', title: 'New event: <b>Planting</b>', body: 'Sat · Field', link: '/events/e1' },

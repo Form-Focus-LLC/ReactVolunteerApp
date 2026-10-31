@@ -2,6 +2,7 @@ import type { CallableOptions } from 'firebase-functions/v2/https';
 import { runtimeConfig } from '../generatedConfig';
 import { runtimeIdentity } from './runtimeIdentity';
 import { projectId } from './environment';
+import { PRODUCTION_PROJECT_ID, PRODUCTION_SITE_ORIGINS } from '../shared';
 
 const isEmulator = process.env.FUNCTIONS_EMULATOR === 'true';
 
@@ -9,6 +10,7 @@ const allowedOrigins: (string | RegExp)[] = [
   `https://${projectId}.web.app`,
   `https://${projectId}.firebaseapp.com`,
   new RegExp(`^https://${projectId}--[a-z0-9-]+\\.web\\.app$`),
+  ...(projectId === PRODUCTION_PROJECT_ID ? PRODUCTION_SITE_ORIGINS : []),
   /^http:\/\/localhost:\d+$/,
   /^http:\/\/127\.0\.0\.1:\d+$/,
   'app://admin-desktop',  

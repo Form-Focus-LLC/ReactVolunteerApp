@@ -24,6 +24,7 @@ import AppLink from '../shared/AppLink';
 import VerifyEmailBanner from './VerifyEmailBanner';
 import { pathForPage } from '../../router/routes';
 import { DEVELOPMENT_PREVIEW, LOCAL_EMAIL_TEST_MODE, PUBLIC_DOCUMENTS_ENABLED } from '../../features';
+import { PRODUCTION_SITE_URL } from '@watershed/shared';
 
 const EventMapModal = lazy(() => import('../modals/EventMapModal'));
 
@@ -62,7 +63,7 @@ export default function UserView() {
     };
     document.title = titles[page] || 'WatershedCrew | Tillery Fields';
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonical) canonical.href = `https://tillerystreettrail.web.app${route.path}`;
+    if (canonical) canonical.href = `${PRODUCTION_SITE_URL}${route.path}`;
   }, [page, route.path, viewingDoc?.title]);
 
   return (
