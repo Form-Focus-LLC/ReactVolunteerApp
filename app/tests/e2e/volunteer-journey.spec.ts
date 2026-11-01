@@ -309,7 +309,8 @@ test('anonymous forum participants keep thread handles and admins can inspect th
     await dialog.getByPlaceholder('Password').fill(password);
     await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(p.getByRole('button', { name: /Account menu/ })).toBeVisible();
+    // Auth plus a fresh server-only profile read can exceed five seconds on CI.
+    await expect(p.getByRole('button', { name: /Account menu/ })).toBeVisible({ timeout: 15_000 });
   };
   const otherContext = await browser.newContext({ baseURL });
   const guestContext = await browser.newContext({ baseURL });
@@ -473,7 +474,8 @@ test('account auth enforces password limits and supports reset, change, and fres
   await password.fill(originalPassword);
   await confirmPassword.fill(originalPassword);
   await signupDialog.getByRole('button', { name: /create account/i }).click();
-  await expect(page.getByRole('button', { name: /account menu/i })).toBeVisible();
+  // Wait for the callable, Auth sign-in and authoritative profile read to finish.
+  await expect(page.getByRole('button', { name: /account menu/i })).toBeVisible({ timeout: 15_000 });
 
   await page.getByRole('button', { name: /account menu/i }).click();
   await page.getByRole('button', { name: /my profile/i }).click();
