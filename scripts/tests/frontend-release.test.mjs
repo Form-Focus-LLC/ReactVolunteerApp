@@ -1,0 +1,108 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { isFrontendOnly, changesSince, selectScope } from '../frontend-release-scope.mjs';
+import { hostingConfig } from '../deploy-frontend.mjs';
+
+test('only explicit frontend paths qualify', () => {
+  assert.equal(isFrontendOnly(['app/src/components/shared/Markdown.tsx', 'app/tests/integration/markdownRender.test.tsx']), true);
+  assert.equal(isFrontendOnly(['app/public/logo.svg', 'app/index.html']), true);
+  for (const file of ['functions/src/index.ts', 'shared/src/index.ts', 'package-lock.json', 'app/package.json',
+    'firebase.json', 'firebase_rules/storage.rules', '.github/workflows/ci.yml', 'scripts/deploy-frontend.mjs', 'unknown']) {
+    assert.equal(isFrontendOnly(['app/src/index.css', file]), false, file);
+  }
+  assert.equal(isFrontendOnly([]), false);
+});
+
+test('diff includes both sides of a rename and rejects invalid revisions', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'frontend-scope-test-'));
+  const git = (...args) => execFileSync('git', args, {cwd:dir, encoding:'utf8'}).trim();
+  try {
+    git('init', '-q');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'Test');
+    mkdirSync(path.join(dir, 'shared'));
+    mkdirSync(path.join(dir, 'app/src'), {recursive:true});
+    writeFileSync(path.join(dir, 'shared/example.ts'), 'export const value = 1;\n');
+    git('add', '.'); git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    git('mv', 'shared/example.ts', 'app/src/example.ts'); git('commit', '-qm', 'move');
+    const head = git('rev-parse', 'HEAD');
+    assert.deepEqual(changesSince(base, head, dir).sort(), ['app/src/example.ts', 'shared/example.ts']);
+    assert.equal(isFrontendOnly(changesSince(base, head, dir)), false);
+    assert.throws(() => changesSince('--output=/tmp/no', head, dir));
+    assert.throws(() => changesSince(head, base, dir));
+  } finally { rmSync(dir, {recursive:true, force:true}); }
+});
+
+test('missing, unavailable, or untrusted history falls back to a full deployment', async t => {
+  assert.equal(await selectScope({GITHUB_REF:'refs/heads/main'}), false);
+  const env = {GITHUB_REF:'refs/heads/dev', GITHUB_REPOSITORY:'owner/repo', GITHUB_RUN_ID:'2', GITHUB_SHA:'a'.repeat(40)};
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url.searchParams.get('status'), 'success');
+    assert.equal(url.searchParams.get('event'), 'push');
+    return {ok:true, json:async () => ({workflow_runs:[{id:2, head_sha:env.GITHUB_SHA}, {id:1, head_sha:'invalid'}]})};
+  });
+  assert.equal(await selectScope(env), false);
+  globalThis.fetch.mock.mockImplementation(async () => ({ok:false, status:403}));
+  assert.equal(await selectScope(env), false);
+});
+
+test('successful ancestor comparison preserves backend work left by failed deployments', async t => {
+  const env = {GITHUB_REF:'refs/heads/dev', GITHUB_REPOSITORY:'owner/repo', GITHUB_RUN_ID:'3', GITHUB_SHA:'c'.repeat(40)};
+  const base = 'a'.repeat(40);
+  t.mock.method(globalThis, 'fetch', async () => ({ok:true, json:async () => ({workflow_runs:[
+    {id:2, head_sha:'b'.repeat(40)}, {id:1, head_sha:base},
+  ]})}));
+  const diff = (from, to) => {
+    assert.equal(to, env.GITHUB_SHA);
+    if (from !== base) throw new Error('Not an ancestor');
+    return ['app/src/index.css', 'functions/src/index.ts'];
+  };
+  assert.equal(await selectScope(env, diff), false);
+  assert.equal(await selectScope(env, () => ['app/src/index.css']), true);
+});
+
+const base = JSON.parse(readFileSync(new URL('../../firebase.json', import.meta.url), 'utf8'));
+const production = {
+  FIREBASE_PROJECT_ID:'tillerystreettrail', VITE_FIREBASE_PROJECT_ID:'tillerystreettrail',
+  VITE_FIREBASE_AUTH_DOMAIN:'tillerystreettrail.firebaseapp.com',
+  VITE_FIREBASE_STORAGE_BUCKET:'tillerystreettrail.firebasestorage.app',
+  VITE_FIREBASE_API_KEY:'test', VITE_FIREBASE_APP_ID:'test', VITE_FIREBASE_MESSAGING_SENDER_ID:'test', VITE_RECAPTCHA_SITE_KEY:'test',
+};
+const development = {
+  ...production, FIREBASE_PROJECT_ID:'tillerystreettrail-dev', VITE_FIREBASE_PROJECT_ID:'tillerystreettrail-dev',
+  VITE_FIREBASE_AUTH_DOMAIN:'tillerystreettrail-dev.firebaseapp.com',
+  VITE_FIREBASE_STORAGE_BUCKET:'tillerystreettrail-dev.firebasestorage.app',
+  VITE_FIREBASE_MESSAGING_SENDER_ID:'274454283920', VITE_FIREBASE_APP_ID:'1:274454283920:web:test',
+  VITE_RECAPTCHA_PROVIDER:'enterprise', VITE_FIREBASE_VAPID_KEY:Buffer.from([4, ...Array(64).fill(1)]).toString('base64url'),
+};
+
+test('production config contains only Hosting and preserves build and security headers', () => {
+  const result = hostingConfig(base, production);
+  assert.deepEqual(Object.keys(result), ['hosting']);
+  assert.equal(result.hosting.site, 'tillerystreettrail');
+  assert.deepEqual(result.hosting.headers, base.hosting.headers);
+  assert.deepEqual(result.hosting.predeploy, base.hosting.predeploy);
+  assert.equal(base.hosting.site, undefined, 'source config is not mutated');
+});
+
+test('development config pins the dev site and function CSP without backend deployment targets', () => {
+  const result = hostingConfig(base, development);
+  assert.deepEqual(Object.keys(result), ['hosting']);
+  assert.equal(result.hosting.site, 'tillerystreettrail-dev');
+  assert.ok(JSON.stringify(result).includes('https://us-central1-tillerystreettrail-dev.cloudfunctions.net'));
+  assert.ok(!JSON.stringify(result).includes('https://us-central1-tillerystreettrail.cloudfunctions.net'));
+});
+
+test('cross-project, emulator, insecure-verification, and missing settings fail closed', () => {
+  for (const overrides of [{FIREBASE_PROJECT_ID:'unknown'}, {VITE_FIREBASE_PROJECT_ID:'tillerystreettrail-dev'},
+    {VITE_FIREBASE_AUTH_DOMAIN:'wrong'}, {VITE_FIREBASE_STORAGE_BUCKET:'wrong'}, {VITE_FIREBASE_API_KEY:''},
+    {VITE_USE_FIREBASE_EMULATORS:'true'}, {VITE_LOCAL_EMAIL_AUTO_VERIFY:'true'}]) {
+    assert.throws(() => hostingConfig(base, {...production, ...overrides}));
+  }
+  assert.throws(() => hostingConfig(base, {...development, VITE_RECAPTCHA_PROVIDER:'v3'}));
+});
