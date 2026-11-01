@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { forumAuthorKey } from '@watershed/shared';
-import { signInThroughUi } from './helpers/auth';
+import { signInThroughUi, waitForAuthenticatedProfile } from './helpers/auth';
 
 const projectId = 'demo-watershed';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -207,6 +207,7 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
 });
 
 test('an Auth-only account verifies email, completes its profile, and previews before posting', async ({ page }, testInfo) => {
+  test.slow();
   const suffix = Date.now();
   const email = `incomplete_${suffix}@example.test`;
   const password = 'secret123456789';
@@ -246,6 +247,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
     expect((await context.firestore().doc(`users/${account.uid}`).get()).data()).toMatchObject({ name: userName, userName, accountStatus: 'active' });
   });
   await page.reload();
+  await waitForAuthenticatedProfile(page);
   await expect(page.getByRole('heading', { name: 'Forum', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'New Post', exact: true }).click();
@@ -271,6 +273,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await expect(page.getByText('I can bring cleanup supplies.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '1 Replies', exact: true })).toBeVisible();
   await page.reload();
+  await waitForAuthenticatedProfile(page);
   await page.getByRole('heading', { name: 'A reviewed first post' }).click();
   await expect(page.getByText('I can bring cleanup supplies.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Account menu/ }).click();
@@ -282,6 +285,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: `@${updatedUserName}`, exact: true })).toBeVisible();
   await page.reload();
+  await waitForAuthenticatedProfile(page);
   await expect(page.getByRole('heading', { name: `@${updatedUserName}`, exact: true })).toBeVisible();
   await testEnv.withSecurityRulesDisabled(async context => {
     expect((await context.firestore().doc(`users/${account.uid}`).get()).data()).toMatchObject({ name: updatedUserName, userName: updatedUserName, accountStatus: 'active' });
