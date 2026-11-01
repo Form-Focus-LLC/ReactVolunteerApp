@@ -20,9 +20,7 @@ concurrency:
 jobs:
   verify-and-deploy:
     name: Verify and deploy production backend
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      inputs.confirmation == 'deploy-production-backend'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production-backend
@@ -31,6 +29,11 @@ jobs:
       FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
 
     steps:
+      - name: Validate release request
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: test "$CONFIRMATION" = deploy-production-backend
+
       - name: Check out the selected main commit
         uses: actions/checkout@v4
         with:

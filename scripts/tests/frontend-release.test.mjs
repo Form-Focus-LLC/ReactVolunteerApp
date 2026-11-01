@@ -27,6 +27,9 @@ test('replaceable CI checks do not cancel or block active deployments', () => {
 
 test('backend deployment reuses exact green main CI and keeps a narrow deploy preflight', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/deploy-backend.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /run: test "\$CONFIRMATION" = deploy-production-backend/);
+  assert.doesNotMatch(workflow, /if:[^\n]*confirmation/);
   assert.match(workflow, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/);
   assert.match(workflow, /npm run build --workspace functions/);
   assert.match(workflow, /npm run verify:runtime-identities/);
@@ -115,10 +118,19 @@ test('successful ancestor comparison preserves backend work left by failed deplo
 test('production requires exact backend attestation or a frontend-only delta from one', async t => {
   const env = {GITHUB_REF:'refs/heads/main', GITHUB_REPOSITORY:'owner/repo', GITHUB_SHA:'c'.repeat(40), GH_TOKEN:'test'};
   const base = 'a'.repeat(40);
+  const successfulJobs = {jobs:[{
+    name:'Verify and deploy production backend', conclusion:'success', steps:[
+      {name:'Deploy Functions in reviewed batches', conclusion:'success'},
+      {name:'Deploy Firestore and Storage policy', conclusion:'success'},
+    ],
+  }]};
   t.mock.method(globalThis, 'fetch', async url => {
-    assert.match(url.pathname, /deploy-backend\.yml\/runs$/);
-    assert.equal(url.searchParams.get('event'), 'workflow_dispatch');
-    return {ok:true, json:async () => ({workflow_runs:[{id:10, head_sha:base}]})};
+    if (url.pathname.endsWith('/deploy-backend.yml/runs')) {
+      assert.equal(url.searchParams.get('event'), 'workflow_dispatch');
+      return {ok:true, json:async () => ({workflow_runs:[{id:10, head_sha:base}]})};
+    }
+    assert.match(url.pathname, /actions\/runs\/10\/jobs$/);
+    return {ok:true, json:async () => successfulJobs};
   });
   assert.equal(await verifyProductionRelease(env, (from, to) => {
     assert.equal(from, base); assert.equal(to, env.GITHUB_SHA);
@@ -126,8 +138,20 @@ test('production requires exact backend attestation or a frontend-only delta fro
   }), true);
   assert.equal(await verifyProductionRelease(env, () => ['app/src/index.css', 'functions/src/index.ts']), false);
 
-  globalThis.fetch.mock.mockImplementation(async () => ({ok:true, json:async () => ({workflow_runs:[{id:11, head_sha:env.GITHUB_SHA}]})}));
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:11, head_sha:env.GITHUB_SHA}]})}
+    : {ok:true, json:async () => successfulJobs});
   assert.equal(await verifyProductionRelease(env, () => { throw new Error('Exact attestations need no diff'); }), true);
+
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:12, head_sha:env.GITHUB_SHA}]})}
+    : {ok:true, json:async () => ({jobs:[{name:'Verify and deploy production backend', conclusion:'skipped', steps:[]}]})});
+  await assert.rejects(() => verifyProductionRelease(env), /No successful ancestral production backend deployment/);
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:13, head_sha:env.GITHUB_SHA}]})}
+    : {ok:true, json:async () => ({jobs:[{...successfulJobs.jobs[0], steps:successfulJobs.jobs[0].steps.slice(0, 1)}]})});
+  await assert.rejects(() => verifyProductionRelease(env), /No successful ancestral production backend deployment/);
+
   globalThis.fetch.mock.mockImplementation(async () => ({ok:false, status:403}));
   await assert.rejects(() => verifyProductionRelease(env), /returned 403/);
 });

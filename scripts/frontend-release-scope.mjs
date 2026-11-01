@@ -18,6 +18,27 @@ export function changesSince(base, head, cwd = process.cwd()) {
     .split('\0').filter(Boolean);
 }
 
+const backendJobName = 'Verify and deploy production backend';
+const backendApplySteps = [
+  'Deploy Functions in reviewed batches',
+  'Deploy Firestore and Storage policy',
+];
+
+async function hasSuccessfulBackendDeployment(env, run) {
+  const url = new URL(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/runs/${run.id}/jobs`);
+  url.search = new URLSearchParams({filter:'latest', per_page:'100'}).toString();
+  const response = await fetch(url, {
+    headers:{Authorization:`Bearer ${env.GH_TOKEN}`, Accept:'application/vnd.github+json'},
+    signal:AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw new Error(`Backend deployment job lookup returned ${response.status}`);
+  const {jobs = []} = await response.json();
+  return jobs.some(job => {
+    if (job.name !== backendJobName || job.conclusion !== 'success') return false;
+    return backendApplySteps.every(name => job.steps?.some(step => step.name === name && step.conclusion === 'success'));
+  });
+}
+
 export async function selectScope(env = process.env, diff = changesSince) {
   // Comparing to the previous push would miss backend work from failed runs.
   // A successful push CI run includes its completed dev deployment.
@@ -56,6 +77,10 @@ export async function verifyProductionRelease(env = process.env, diff = changesS
   if (!response.ok) throw new Error(`Backend deployment history lookup returned ${response.status}`);
   const {workflow_runs: runs} = await response.json();
   for (const run of runs) {
+    if (!await hasSuccessfulBackendDeployment(env, run)) {
+      console.warn(`Ignoring backend workflow ${run.id}: deploy job or apply steps did not succeed.`);
+      continue;
+    }
     if (run.head_sha === env.GITHUB_SHA) {
       console.log(`Exact backend deployment attestation: run ${run.id} (${run.head_sha}).`);
       return true;
