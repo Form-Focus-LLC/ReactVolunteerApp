@@ -81,6 +81,7 @@ let testResult = { code: 1, signal: null };
 try {
   await waitForServer(baseURL);
   const playwright = spawn(process.execPath, [playwrightCli, 'test',
+    ...(process.env.E2E_FILE ? [process.env.E2E_FILE] : []),
     ...(process.env.E2E_GREP ? ['--grep', process.env.E2E_GREP] : []),
     ...repeatEachArguments,
   ], {

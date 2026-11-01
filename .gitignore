@@ -10,6 +10,7 @@ desktop/dist/
 desktop/dist-electron/
 desktop/release/
 *.tsbuildinfo
+/e2e-build.json
 
 # Admin tooling - never commit (contains service account key)
 admin-tools/

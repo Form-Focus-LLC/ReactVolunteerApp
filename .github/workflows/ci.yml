@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  quality-gate:
-    name: Quality gate
+  checks:
+    name: Build and checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Share one queue across push, PR, and tagged-release emulator suites.
@@ -47,17 +47,17 @@ jobs:
       - name: Audit root production dependencies
         run: npm audit --omit=dev
 
-      - name: Install, audit, and build standalone Functions deployment dependencies
+      - name: Install and audit standalone Functions deployment dependencies
         working-directory: functions
         run: |
           npm ci --workspaces=false --no-audit
           npm audit --omit=dev --workspaces=false
-          npm run build --workspaces=false
+          node ../scripts/sync-config-to-functions.mjs
           node ../scripts/verify-storage-runtime-auth.mjs
 
       - name: Verify Firebase/runtime configuration
         run: |
-          node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs
+          node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs scripts/tests/e2e-build.test.mjs
           npm run verify:config
           npm run verify:preview-domains
 
@@ -78,8 +78,8 @@ jobs:
           VITE_FIREBASE_EMULATOR_HOST: 127.0.0.1
         run: npm run test:coverage
 
-      - name: Build app and Firebase Functions
-        run: npm run build
+      - name: Prepare reusable demo browser build
+        run: node app/scripts/run-e2e.mjs --prepare-only
 
       - name: Verify explicit Function identities and secret isolation
         run: |
@@ -101,26 +101,98 @@ jobs:
           npm run test --workspace @watershed/desktop
           npm run build:renderer --workspace @watershed/desktop
 
+      - name: Save browser build for retries
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: e2e-build-${{ github.sha }}
+          path: |
+            app/dist/
+            functions/lib/
+            functions/src/generatedConfig.ts
+            e2e-build.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  browser:
+    name: Browser / ${{ matrix.suite }}
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        # Each file gets a fresh emulator process. Keep real callable request
+        # concurrency within each suite, while bounding retained runtime workers.
+        suite:
+          - accessibility
+          - callable-functions
+          - email-scheduling
+          - forum-admin-delete
+          - forum-live-thread
+          - notification-delivery
+          - volunteer-journey
+    concurrency:
+      group: ci-emulator-checks
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22.23.1
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      - name: Set up Java for Firebase emulators
+        uses: actions/setup-java@v6.1.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install locked dependencies
+        run: |
+          npm ci --no-audit
+          npm ci --prefix functions --workspaces=false --no-audit
+
+      - name: Prepare cached emulator and browser binaries
+        uses: ./.github/actions/prepare-test-tools
+        with:
+          emulators: 'true'
+
+      - name: Restore this run's verified browser build
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: e2e-build-${{ github.sha }}
+          path: .
+
       - name: Run browser and callable integration tests
         id: browser
         env:
           FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
-        run: npm run test:e2e
+          E2E_FILE: ${{ matrix.suite }}.spec.ts
+        run: node app/scripts/run-e2e.mjs --use-prepared
 
       - name: Run isolated mailing UI check (non-blocking)
         id: isolated
-        if: ${{ !cancelled() && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure') }}
+        if: ${{ !cancelled() && matrix.suite == 'callable-functions' && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure') }}
         continue-on-error: true
         env:
           FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
           E2E_ISOLATED_MAILING: 'true'
-        run: npm run test:e2e
+        run: node app/scripts/run-e2e.mjs --use-prepared
 
       - name: Upload browser-test artifacts on failure
         if: ${{ failure() || cancelled() || steps.isolated.outcome == 'failure' }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: playwright-report
+          name: playwright-${{ matrix.suite }}
           path: |
             app/playwright-report/
             app/test-results/
@@ -128,6 +200,18 @@ jobs:
             app/test-results-isolated/
           if-no-files-found: ignore
           retention-days: 7
+
+  quality-gate:
+    name: Quality gate
+    needs: [checks, browser]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful checks and every browser suite
+        env:
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: test "$CHECKS_RESULT" = success && test "$BROWSER_RESULT" = success
 
   deploy-preview:
     name: Deploy ${{ github.ref_name }} preview

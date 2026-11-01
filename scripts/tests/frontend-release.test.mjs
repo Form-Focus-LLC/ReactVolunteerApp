@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isFrontendOnly, changesSince, selectScope, verifyProductionRelease } from '../frontend-release-scope.mjs';
@@ -40,7 +40,7 @@ test('emulator caches are primed and saved before the quality suites consume the
 test('emulator suites share a non-cancelling queue independent of deployments', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const release = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
-  const quality = workflow.slice(workflow.indexOf('  quality-gate:'), workflow.indexOf('  deploy-preview:'));
+  const quality = workflow.slice(workflow.indexOf('  checks:'), workflow.indexOf('  quality-gate:'));
   const releaseQuality = release.slice(release.indexOf('  verify-and-publish:'));
   const deploy = workflow.slice(workflow.indexOf('  deploy-preview:'));
   for (const gate of [quality, releaseQuality]) {
@@ -91,12 +91,12 @@ test('browser artifacts are retained after failures and cancellation', () => {
 test('only the isolated mailing check can fail without blocking CI or release', () => {
   for (const filename of ['ci.yml', 'release.yml']) {
     const workflow = parse(readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8'));
-    const gate = workflow.jobs[filename === 'ci.yml' ? 'quality-gate' : 'verify-and-publish'];
+    const gate = workflow.jobs[filename === 'ci.yml' ? 'browser' : 'verify-and-publish'];
     const nonblocking = gate.steps.filter(step => step['continue-on-error']);
     assert.equal(nonblocking.length, 1, filename);
     assert.equal(nonblocking[0].id, 'isolated', filename);
     assert.equal(nonblocking[0].env.E2E_ISOLATED_MAILING, 'true', filename);
-    assert.equal(nonblocking[0].run, 'npm run test:e2e', filename);
+    assert.equal(nonblocking[0].run, filename === 'ci.yml' ? 'node app/scripts/run-e2e.mjs --use-prepared' : 'npm run test:e2e', filename);
     const main = gate.steps.findIndex(step => step.id === 'browser');
     assert.ok(main !== -1 && main < gate.steps.indexOf(nonblocking[0]), filename);
     assert.equal(gate.steps[main]['continue-on-error'], undefined, filename);
@@ -262,4 +262,29 @@ test('cross-project, emulator, insecure-verification, and missing settings fail 
     assert.throws(() => hostingConfig(base, {...production, ...overrides}));
   }
   assert.throws(() => hostingConfig(base, {...development, VITE_RECAPTCHA_PROVIDER:'v3'}));
+});
+
+// A partial rerun must never compile a different bundle or skip required suites.
+test('browser files run serially from a reusable build and all gate deployment', () => {
+  const workflow = parse(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'));
+  const {checks, browser, 'quality-gate': gate} = workflow.jobs;
+  for (const job of [checks, browser]) {
+    assert.deepEqual(job.concurrency, {group:'ci-emulator-checks', queue:'max', 'cancel-in-progress':false});
+  }
+  assert.equal(browser.needs, 'checks');
+  assert.equal(browser.strategy['max-parallel'], 1);
+  assert.equal(browser.strategy['fail-fast'], false);
+  const files = readdirSync(new URL('../../app/tests/e2e/', import.meta.url))
+    .filter(name => name.endsWith('.spec.ts')).map(name => name.replace('.spec.ts', '')).sort();
+  assert.deepEqual([...browser.strategy.matrix.suite].sort(), files);
+  assert.deepEqual(gate.needs, ['checks', 'browser']);
+  assert.match(gate.if, /always\(\)/);
+  assert.match(gate.steps[0].run, /CHECKS_RESULT.*success.*BROWSER_RESULT.*success/);
+  const upload = checks.steps.find(step => step.name === 'Save browser build for retries');
+  const download = browser.steps.find(step => step.name === "Restore this run's verified browser build");
+  assert.equal(upload.with.name, download.with.name);
+  assert.match(upload.with.name, /github.sha/);
+  assert.match(upload.with.path, /functions\/src\/generatedConfig.ts/);
+  assert.equal(workflow.jobs['deploy-preview'].needs, 'quality-gate');
+  assert.doesNotMatch(browser.steps.map(step => step.run || '').join('\n'), /npm run (build|lint|typecheck|test:coverage|test:rules)/);
 });

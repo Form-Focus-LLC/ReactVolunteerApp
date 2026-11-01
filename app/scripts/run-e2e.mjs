@@ -4,6 +4,7 @@ import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { loadBuild, saveBuild, portNames } from './e2e-build.mjs';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(appDir, '..');
@@ -17,6 +18,8 @@ const runtimeFirebaseJson = path.join(
 const firebaseConfigHome = path.join(appDir, '.firebase-config');
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const localPreview = process.argv.includes('--local-preview');
+const prepareOnly = process.argv.includes('--prepare-only');
+const usePrepared = process.argv.includes('--use-prepared');
 let activeChild;
 let activeChildOwnsProcessGroup = false;
 let shuttingDown = false;
@@ -64,11 +67,11 @@ async function stopActiveChild() {
   }
 }
 
-function reservePort() {
+function reservePort(port = 0) {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(port, '127.0.0.1', () => {
       const address = server.address();
       if (!address || typeof address === 'string') {
         server.close();
@@ -85,11 +88,11 @@ function reservePort() {
   });
 }
 
-async function reservePorts(names) {
+async function reservePorts(names, ports = {}) {
   const reservations = {};
   try {
     for (const name of names) {
-      reservations[name] = await reservePort();
+      reservations[name] = await reservePort(ports[name]);
     }
     return reservations;
   } catch (error) {
@@ -143,17 +146,14 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 let reservations;
 
 try {
-  await run(npmCommand, ['--prefix', functionsDir, 'run', 'build'], { cwd: repoRoot, env: process.env });
-  reservations = await reservePorts([
-    'app',
-    'auth',
-    'firestore',
-    'firestoreWebsocket',
-    'storage',
-    'functions',
-    'hub',
-    'logging',
-  ]);
+  if ((prepareOnly && usePrepared) || (localPreview && (prepareOnly || usePrepared))) {
+    throw new Error('Choose one of preview, prepare-only, or use-prepared.');
+  }
+  const preparedPorts = usePrepared ? await loadBuild(repoRoot) : undefined;
+  if (!usePrepared) {
+    await run(npmCommand, ['--prefix', functionsDir, 'run', 'build'], { cwd: repoRoot, env: process.env });
+  }
+  reservations = await reservePorts(portNames, preparedPorts);
   await writeRuntimeFirebaseConfig(reservations);
 
   const emulatorEnvironment = {
@@ -190,22 +190,30 @@ try {
 
   // Build with the emulator configuration before serving the generated assets.
   // This makes E2E exercise the same optimized bundle that Hosting receives.
-  await run(npmCommand, ['--prefix', appDir, 'run', 'build'], {
-    cwd: repoRoot,
-    env: emulatorEnvironment,
-  });
+  if (usePrepared) {
+    console.log('Reusing verified E2E app and Functions build; no rebuild.');
+  } else {
+    await run(npmCommand, ['--prefix', appDir, 'run', 'build'], {
+      cwd: repoRoot,
+      env: emulatorEnvironment,
+    });
+  }
   if (localPreview) {
     // Isolate the served demo artifact from subsequent hosted-preview builds.
     await rm(path.join(appDir, '.local-preview-dist'), { recursive: true, force: true });
     await cp(path.join(appDir, 'dist'), path.join(appDir, '.local-preview-dist'), { recursive: true });
   }
 
+  if (prepareOnly) {
+    await saveBuild(repoRoot, Object.fromEntries(Object.entries(reservations).map(([name, value]) => [name, value.port])));
+    console.log('Saved demo E2E build for serial browser jobs and retries.');
+  }
   await Promise.all(Object.values(reservations).map(({ release }) => release()));
   reservations = undefined;
   // Firebase owns the lifecycle. Its exec child starts Vite and Playwright;
   // when that child exits, Firebase shuts down every emulator before this
   // runner returns. This prevents Playwright from orphaning the Java process.
-  await run(process.execPath, [
+  if (!prepareOnly) await run(process.execPath, [
     firebaseCli,
     'emulators:exec',
     '--config', runtimeFirebaseJson,
