@@ -57,7 +57,7 @@ jobs:
 
       - name: Verify Firebase/runtime configuration
         run: |
-          node --test scripts/tests/frontend-release.test.mjs
+          node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs
           npm run verify:config
           npm run verify:preview-domains
 
@@ -102,18 +102,30 @@ jobs:
           npm run build:renderer --workspace @watershed/desktop
 
       - name: Run browser and callable integration tests
+        id: browser
         env:
           FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
         run: npm run test:e2e
 
+      - name: Run isolated mailing UI check (non-blocking)
+        id: isolated
+        if: ${{ !cancelled() && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+          E2E_ISOLATED_MAILING: 'true'
+        run: npm run test:e2e
+
       - name: Upload browser-test artifacts on failure
-        if: ${{ failure() || cancelled() }}
+        if: ${{ failure() || cancelled() || steps.isolated.outcome == 'failure' }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: playwright-report
           path: |
             app/playwright-report/
             app/test-results/
+            app/playwright-report-isolated/
+            app/test-results-isolated/
           if-no-files-found: ignore
           retention-days: 7
 

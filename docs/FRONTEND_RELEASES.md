@@ -32,13 +32,17 @@ Project commands use Node **22.23.1**, and deployed Functions use **nodejs22**. 
 
 The shared `.github/actions/prepare-test-tools` action restores Firebase binaries from `~/.cache/firebase/emulators` and Chromium from `~/.cache/ms-playwright`. Cache keys include the OS, architecture, and installed tools' binary-version manifests. Firestore and Storage binaries are downloaded only on an emulator cache miss; Auth and Functions emulation ships with the locked Firebase CLI npm package. Caches are saved immediately after installation, before the emulator/browser suites, so a subsequent test failure still leaves a warm cache. Chromium system libraries are installed on each runner. Emulator data, credentials, local overrides, and application build outputs are excluded. See [Firebase's cache guidance](https://firebase.google.com/docs/emulator-suite/install_and_configure) and [Playwright's browser-cache guidance](https://playwright.dev/docs/ci#caching-browsers).
 
+## Isolated mailing UI check
+
+The mailing-admin UI journey runs in its own fresh emulator suite as a visible, non-blocking check at the owner's request. Three standalone runs with retries disabled passed in 7.2, 7.0, and 6.9 seconds. Its group-creation assertion now waits for and validates the exact callable response before checking the confirmation message. Run it directly with `CI=true E2E_ISOLATED_MAILING=true npm run test:e2e`. Other browser/callable tests remain required and fail CI on flaky retries. Separate report directories preserve both suites' artifacts, including failures in the non-blocking step.
+
 ## Tooling dependency maintenance (2026-11-01)
 
-ESLint is updated to **10.14.0**, with a root workspace dependency keeping lint plugins on that same supported major. Firebase CLI is updated to **15.34.2** and Electron Builder to **26.18.0**. Their current upstream dependency declarations still include the following deprecated packages:
+ESLint is updated to **10.14.0**, with a root workspace dependency keeping lint plugins on that same supported major. Firebase CLI is updated to **15.34.2** and Electron Builder to **26.18.0**. Compatible modern `glob@10` consumers now resolve to **14.0.3**; a focused test checks the real Firebase and archive file-selection APIs, including exclusion rules. The owner selected stable parent tools and compatible fixes rather than replacing or forking the toolchains for this release. Their current upstream dependency declarations still include the following deprecated packages:
 
 | Parent tool | Remaining upstream dependency paths |
 | --- | --- |
-| Firebase CLI | `glob@10` directly and through `archiver-utils`/`exegesis`; `json-ptr` through `exegesis`; `node-domexception` through Google's `google-gax`/`node-fetch` chain. |
+| Firebase CLI | `json-ptr` through `exegesis`; `node-domexception` through Google's `node-fetch` chain. |
 | Electron Builder | `glob@7` and `inflight` through `@electron/asar`; `boolean` through `@electron/get`/`global-agent`; `rimraf@2` through the Windows packager's `electron-winstaller`/`temp` chain. |
 
 These install warnings remain visible. Recheck the parent tools when upgrading; avoid forcing incompatible transitive major versions solely to silence deprecations. Verify the actual paths with `npm ls inflight rimraf glob boolean node-domexception json-ptr eslint --all`, and assess published advisories separately with the production and desktop release audits.

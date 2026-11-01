@@ -69,7 +69,7 @@ jobs:
 
       - run: npm ci --no-audit
       - run: npm audit --omit=dev
-      - run: node --test scripts/tests/frontend-release.test.mjs
+      - run: node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs
       - run: npm run lint --workspace app
       - run: npm run typecheck --workspace app
       - run: npm run test:run --workspace app

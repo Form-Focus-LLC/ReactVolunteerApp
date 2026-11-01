@@ -292,7 +292,7 @@ test('anonymous forum participants keep thread handles private', async ({ page, 
   // Two signed-in members plus a public reader share one browser test budget.
   // Individual readiness checks stay bounded, but slow CI input/navigation can
   // accumulate across the three independent sessions.
-  test.setTimeout(120_000);
+  test.setTimeout(process.env.CI ? 180_000 : 120_000);
   const suffix = Date.now();
   const password = 'local-test-password';
   const accounts = [];

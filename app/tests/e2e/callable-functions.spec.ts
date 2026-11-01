@@ -1197,7 +1197,7 @@ test('contact import cancellation and retry share an atomic completion boundary'
   expect((await collectionData('mailingList')).some(row => row.email === 'race@example.test')).toBe(outcome);
 });
 
-test('mailing admin UI selects recipients, manages groups, and confirms deletion accessibly', async ({ page }) => {
+test('mailing admin UI selects recipients, manages groups, and confirms deletion accessibly', { tag: '@isolated-mailing' }, async ({ page }) => {
   await page.route('https://tillerystreetvolunteers.org/newsletter-test.png', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64') }));
   const admin = await createSignedInUser({ admin: true });
   await setDoc('mailingList/ui-contact', { email: 'ui-contact@example.test', name: 'Test volunteer', status: 'subscribed', preferences: { newsletters: true, reminders: false } });
@@ -1206,7 +1206,16 @@ test('mailing admin UI selects recipients, manages groups, and confirms deletion
   await page.goto('/admin/mailing-list');
   await expect(page.getByRole('heading', { name: 'Newsletter editor' })).toBeVisible();
   await page.getByLabel('Create a mailing group').fill('Creek team');
-  await page.getByRole('button', { name: 'Create group', exact: true }).click();
+  const [createdGroup] = await Promise.all([
+    page.waitForResponse(response => response.url() === `${callableBaseUrl}/manageMailingContacts`
+      && response.request().method() === 'POST'
+      && response.request().postDataJSON()?.data?.action === 'createGroup', { timeout: 30_000 }),
+    page.getByRole('button', { name: 'Create group', exact: true }).click(),
+  ]);
+  expect(createdGroup.ok(), 'The createGroup callable must succeed before the UI confirms it.').toBe(true);
+  const groupResult = await createdGroup.json();
+  expect(groupResult.error).toBeUndefined();
+  expect(groupResult.result).toMatchObject({ groups: expect.arrayContaining([expect.objectContaining({ name: 'Creek team' })]) });
   await expect(page.getByText('Group saved. Select contacts below to add members.')).toBeVisible();
   await page.getByLabel('Groups / permissions for ui-contact@example.test').click();
   const settings = page.getByRole('dialog', { name: 'Edit mailing groups and permissions' });

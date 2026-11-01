@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isFrontendOnly, changesSince, selectScope, verifyProductionRelease } from '../frontend-release-scope.mjs';
 import { hostingConfig } from '../deploy-frontend.mjs';
+import { parse } from 'yaml';
 
 test('frontend workflow installs the browser required by desktop sign-in tests', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/deploy-frontend.yml', import.meta.url), 'utf8');
@@ -80,9 +81,25 @@ test('every production frontend entry point requires exact main CI and backend a
 test('browser artifacts are retained after failures and cancellation', () => {
   for (const filename of ['ci.yml', 'release.yml']) {
     const workflow = readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8');
-    assert.match(workflow, /if: \$\{\{ failure\(\) \|\| cancelled\(\) \}\}/, filename);
+    assert.match(workflow, /if: \$\{\{ failure\(\) \|\| cancelled\(\) \|\| steps\.isolated\.outcome == 'failure' \}\}/, filename);
     assert.match(workflow, /app\/playwright-report\//, filename);
     assert.match(workflow, /app\/test-results\//, filename);
+    assert.match(workflow, /app\/test-results-isolated\//, filename);
+  }
+});
+
+test('only the isolated mailing check can fail without blocking CI or release', () => {
+  for (const filename of ['ci.yml', 'release.yml']) {
+    const workflow = parse(readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8'));
+    const gate = workflow.jobs[filename === 'ci.yml' ? 'quality-gate' : 'verify-and-publish'];
+    const nonblocking = gate.steps.filter(step => step['continue-on-error']);
+    assert.equal(nonblocking.length, 1, filename);
+    assert.equal(nonblocking[0].id, 'isolated', filename);
+    assert.equal(nonblocking[0].env.E2E_ISOLATED_MAILING, 'true', filename);
+    assert.equal(nonblocking[0].run, 'npm run test:e2e', filename);
+    const main = gate.steps.findIndex(step => step.id === 'browser');
+    assert.ok(main !== -1 && main < gate.steps.indexOf(nonblocking[0]), filename);
+    assert.equal(gate.steps[main]['continue-on-error'], undefined, filename);
   }
 });
 
