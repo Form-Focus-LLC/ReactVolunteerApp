@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 
 const DEFAULT_AUTH_READY_TIMEOUT_MS = 15_000;
+// Initial Firebase Auth persistence can take longer on a cold hosted browser.
+// Keep the wait bounded without relaxing the authenticated-profile assertion.
+const DEFAULT_APP_STARTUP_TIMEOUT_MS = process.env.CI ? 30_000 : 15_000;
 
 type TestCredentials = {
   email: string;
@@ -24,8 +27,9 @@ export async function signInThroughUi(
   if (options.startAt) await page.goto(options.startAt);
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_AUTH_READY_TIMEOUT_MS;
+  const startupTimeoutMs = options.timeoutMs ?? DEFAULT_APP_STARTUP_TIMEOUT_MS;
   const opener = page.getByRole('button', { name: /sign in/i }).first();
-  await expect(opener, 'The sign-in control did not become available.').toBeVisible({ timeout: timeoutMs });
+  await expect(opener, 'The sign-in control did not become available.').toBeVisible({ timeout: startupTimeoutMs });
   await opener.click();
 
   const dialog = page.getByRole('dialog', { name: 'Sign In' });
@@ -58,6 +62,6 @@ export async function signInThroughUi(
       dialogText?.trim() ? `Dialog: ${dialogText.trim()}` : '',
       alerts.length ? `Alerts: ${alerts.join(' | ')}` : '',
       detail,
-    ].filter(Boolean).join('\n'));
+    ].filter(Boolean).join('\n'), { cause: error });
   }
 }

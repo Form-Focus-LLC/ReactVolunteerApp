@@ -157,7 +157,7 @@ export async function uploadEventImage(options: {
       await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => {})));
     }
     report(onProgress, { phase: 'error', percent: 0, message });
-    throw new Error(message);
+    throw new Error(message, { cause: err });
   }
 }
 
@@ -167,7 +167,7 @@ export async function saveEventImageCaption(eventId: string, imageId: string, ca
     return response.data as { images: unknown[]; coverImageId: string };
   } catch (err) {
     recordCrash(err, 'eventImage-caption', { eventId, imageId });
-    throw new Error(callableErrorMessage(err, 'Could not save the caption. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not save the caption. Please try again.'), { cause: err });
   }
 }
 
@@ -177,7 +177,7 @@ export async function setEventCoverImage(eventId: string, imageId: string) {
     return response.data as { images: unknown[]; coverImageId: string };
   } catch (err) {
     recordCrash(err, 'eventImage-cover', { eventId, imageId });
-    throw new Error(callableErrorMessage(err, 'Could not update the cover image. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not update the cover image. Please try again.'), { cause: err });
   }
 }
 
@@ -187,6 +187,6 @@ export async function removeEventImage(eventId: string, imageId: string) {
     return response.data as { images: unknown[]; coverImageId: string };
   } catch (err) {
     recordCrash(err, 'eventImage-delete', { eventId, imageId });
-    throw new Error(callableErrorMessage(err, 'Could not remove the image. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not remove the image. Please try again.'), { cause: err });
   }
 }

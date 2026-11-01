@@ -23,10 +23,10 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: 22.23.1
           cache: npm
@@ -36,7 +36,7 @@ jobs:
             functions/package-lock.json
 
       - name: Set up Java for Firebase emulators
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6.1.0
         with:
           distribution: temurin
           java-version: '21'
@@ -86,13 +86,15 @@ jobs:
           npm run verify:runtime-identities
           npm run verify:development
 
+      - name: Prepare cached emulator and browser binaries
+        uses: ./.github/actions/prepare-test-tools
+        with:
+          emulators: 'true'
+
       - name: Run Firestore and Storage rules tests
         env:
           FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
         run: npm run test:rules
-
-      - name: Install Chromium for browser tests
-        run: npx playwright install --with-deps chromium
 
       - name: Verify desktop authentication and build
         run: |
@@ -106,7 +108,7 @@ jobs:
 
       - name: Upload browser-test artifacts on failure
         if: ${{ failure() || cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: playwright-report
           path: |
@@ -148,13 +150,13 @@ jobs:
 
     steps:
       - name: Check out the verified commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7.1.0
         with:
           node-version: 22.23.1
           cache: npm
@@ -190,7 +192,7 @@ jobs:
         run: npm ci --no-audit
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}

@@ -34,7 +34,7 @@ export async function fetchPolls(): Promise<PollView[]> {
     return ((response.data as { polls?: PollView[] })?.polls ?? []);
   } catch (err) {
     recordCrash(err, 'polls-list');
-    throw new Error(callableErrorMessage(err, 'Could not load polls. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not load polls. Please try again.'), { cause: err });
   }
 }
 
@@ -44,7 +44,7 @@ export async function fetchPoll(pollId: string): Promise<PollView> {
     return (response.data as { poll: PollView }).poll;
   } catch (err) {
     recordCrash(err, 'polls-get', { pollId });
-    throw new Error(callableErrorMessage(err, 'Could not load this poll.'));
+    throw new Error(callableErrorMessage(err, 'Could not load this poll.'), { cause: err });
   }
 }
 
@@ -58,7 +58,7 @@ export async function fetchPollResults(pollId: string) {
     };
   } catch (err) {
     recordCrash(err, 'polls-results', { pollId });
-    throw new Error(callableErrorMessage(err, 'Results are not available right now.'));
+    throw new Error(callableErrorMessage(err, 'Results are not available right now.'), { cause: err });
   }
 }
 
@@ -69,7 +69,7 @@ export async function fetchPublicPollVotes(pollId: string): Promise<{ votes: Pub
     return { votes: data.votes ?? [], truncated: data.truncated === true };
   } catch (err) {
     recordCrash(err, 'polls-public-votes', { pollId });
-    throw new Error(callableErrorMessage(err, 'Public responses are not available right now.'));
+    throw new Error(callableErrorMessage(err, 'Public responses are not available right now.'), { cause: err });
   }
 }
 
@@ -79,7 +79,7 @@ export async function castPollVote(pollId: string, optionIds: string[]): Promise
     return (response.data as { poll: PollView }).poll;
   } catch (err) {
     recordCrash(err, 'polls-vote', { pollId });
-    throw new Error(callableErrorMessage(err, 'Could not record your vote. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not record your vote. Please try again.'), { cause: err });
   }
 }
 
@@ -96,7 +96,7 @@ export async function fetchAdminPolls(): Promise<PollView[]> {
     return snapshot.docs.map(document => mapAdminPollDocument(document.id, document.data()));
   } catch (err) {
     recordCrash(err, 'polls-admin-list');
-    throw new Error(callableErrorMessage(err, 'Could not load polls.'));
+    throw new Error(callableErrorMessage(err, 'Could not load polls.'), { cause: err });
   }
 }
 
@@ -108,7 +108,7 @@ export async function savePoll(input: Record<string, unknown>): Promise<string> 
     return (response.data as { id: string }).id;
   } catch (err) {
     recordCrash(err, 'polls-save', { id: input?.id });
-    throw new Error(callableErrorMessage(err, 'Could not save the poll. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not save the poll. Please try again.'), { cause: err });
   }
 }
 
@@ -118,7 +118,7 @@ export async function setPollStatus(pollId: string, status: string) {
     return response.data as { status: string };
   } catch (err) {
     recordCrash(err, 'polls-status', { pollId, status });
-    throw new Error(callableErrorMessage(err, 'Could not update the poll status.'));
+    throw new Error(callableErrorMessage(err, 'Could not update the poll status.'), { cause: err });
   }
 }
 
@@ -127,7 +127,7 @@ export async function deletePoll(pollId: string) {
     await deletePollFn({ pollId });
   } catch (err) {
     recordCrash(err, 'polls-delete', { pollId });
-    throw new Error(callableErrorMessage(err, 'Could not delete the poll.'));
+    throw new Error(callableErrorMessage(err, 'Could not delete the poll.'), { cause: err });
   }
 }
 
@@ -137,6 +137,6 @@ export async function fetchPollVotes(pollId: string) {
     return (response.data as { votes: Array<Record<string, unknown>> }).votes ?? [];
   } catch (err) {
     recordCrash(err, 'polls-votes', { pollId });
-    throw new Error(callableErrorMessage(err, 'Could not load the vote records.'));
+    throw new Error(callableErrorMessage(err, 'Could not load the vote records.'), { cause: err });
   }
 }

@@ -9,9 +9,31 @@ import { hostingConfig } from '../deploy-frontend.mjs';
 
 test('frontend workflow installs the browser required by desktop sign-in tests', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/deploy-frontend.yml', import.meta.url), 'utf8');
-  const install = workflow.indexOf('run: npx playwright install --with-deps chromium');
+  const tools = readFileSync(new URL('../../.github/actions/prepare-test-tools/action.yml', import.meta.url), 'utf8');
+  const install = workflow.indexOf('uses: ./.github/actions/prepare-test-tools');
   const desktopTests = workflow.indexOf('npm run test --workspace @watershed/desktop');
   assert.ok(install !== -1 && desktopTests > install, 'Chromium must be installed before desktop browser tests');
+  assert.match(tools, /run: npx playwright install --with-deps chromium/);
+});
+
+test('emulator caches are primed and saved before the quality suites consume them', () => {
+  const tools = readFileSync(new URL('../../.github/actions/prepare-test-tools/action.yml', import.meta.url), 'utf8');
+  assert.match(tools, /path: ~\/\.cache\/firebase\/emulators/);
+  assert.match(tools, /hashFiles\('node_modules\/firebase-tools\/lib\/emulator\/downloadableEmulatorInfo\.json'\)/);
+  assert.match(tools, /path: ~\/\.cache\/ms-playwright/);
+  assert.match(tools, /hashFiles\('node_modules\/playwright-core\/browsers\.json'\)/);
+  const download = tools.indexOf('setup:emulators:firestore');
+  const save = tools.indexOf('Save Firebase emulator binaries before tests');
+  assert.ok(download !== -1 && save > download);
+  assert.match(tools, /setup:emulators:storage/);
+  assert.doesNotMatch(tools, /path:.*(?:\.firebase-config|\.secret|node_modules|\.config)/);
+  for (const filename of ['ci.yml', 'release.yml']) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8');
+    const prepare = workflow.indexOf('uses: ./.github/actions/prepare-test-tools');
+    const rules = workflow.indexOf('npm run test:rules');
+    assert.ok(prepare !== -1 && rules > prepare, filename);
+    assert.match(workflow, /uses: \.\/\.github\/actions\/prepare-test-tools\s+with:\s+emulators: 'true'/, filename);
+  }
 });
 
 test('emulator suites share a non-cancelling queue independent of deployments', () => {
@@ -50,6 +72,8 @@ test('every production frontend entry point requires exact main CI and backend a
     assert.match(workflow, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/, filename);
     assert.match(workflow, /VERIFY_PRODUCTION_RELEASE: 'true'/, filename);
     assert.match(workflow, /node scripts\/frontend-release-scope\.mjs/, filename);
+    assert.ok(workflow.indexOf('uses: actions/setup-node@') < workflow.indexOf('run: node scripts/frontend-release-scope.mjs'),
+      `${filename}: select the project's Node version before running release helpers`);
   }
 });
 

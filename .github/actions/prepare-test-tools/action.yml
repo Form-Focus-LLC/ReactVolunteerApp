@@ -1,0 +1,50 @@
+name: Prepare cached test tools
+description: Cache versioned Firebase emulator and Chromium binaries before tests run
+inputs:
+  emulators:
+    description: Download and cache the Firestore and Storage emulator binaries
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Restore Firebase emulator binaries
+      id: firebase
+      if: inputs.emulators == 'true'
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: ~/.cache/firebase/emulators
+        key: ${{ runner.os }}-${{ runner.arch }}-firebase-emulators-v1-${{ hashFiles('node_modules/firebase-tools/lib/emulator/downloadableEmulatorInfo.json') }}
+
+    - name: Download missing Firebase emulator binaries
+      if: inputs.emulators == 'true' && steps.firebase.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        node node_modules/firebase-tools/lib/bin/firebase.js setup:emulators:firestore
+        node node_modules/firebase-tools/lib/bin/firebase.js setup:emulators:storage
+
+    - name: Save Firebase emulator binaries before tests
+      if: inputs.emulators == 'true' && steps.firebase.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: ~/.cache/firebase/emulators
+        key: ${{ steps.firebase.outputs.cache-primary-key }}
+
+    - name: Restore Chromium binaries
+      id: chromium
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ runner.os }}-${{ runner.arch }}-playwright-chromium-v1-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
+
+    # System libraries are installed on every runner; Playwright reuses any
+    # restored browser binaries and downloads only missing revisions.
+    - name: Install Chromium and system libraries
+      shell: bash
+      run: npx playwright install --with-deps chromium
+
+    - name: Save Chromium binaries before tests
+      if: steps.chromium.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.chromium.outputs.cache-primary-key }}

@@ -36,10 +36,16 @@ jobs:
           [[ "$CONFIRMATION" == deploy-frontend ]]
           [[ "$GITHUB_REF" == refs/heads/dev || "$GITHUB_REF" == refs/heads/main ]]
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22.23.1
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Require production backend attestation or a proven frontend-only delta
         if: github.ref == 'refs/heads/main'
@@ -47,12 +53,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERIFY_PRODUCTION_RELEASE: 'true'
         run: node scripts/frontend-release-scope.mjs
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.23.1
-          cache: npm
-          cache-dependency-path: package-lock.json
 
       - name: Require successful main CI for this exact production commit
         if: github.ref == 'refs/heads/main'
@@ -74,8 +74,8 @@ jobs:
       - run: npm run typecheck --workspace app
       - run: npm run test:run --workspace app
       - run: npm run build --workspace app
-      - name: Install Chromium for desktop sign-in tests
-        run: npx playwright install --with-deps chromium
+      - name: Prepare cached browser binaries
+        uses: ./.github/actions/prepare-test-tools
       - name: Check shared desktop UI
         run: |
           npm run test --workspace @watershed/desktop
@@ -107,10 +107,10 @@ jobs:
       VITE_RECAPTCHA_PROVIDER: ${{ vars.VITE_RECAPTCHA_PROVIDER }}
       VITE_FIREBASE_VAPID_KEY: ${{ vars.VITE_FIREBASE_VAPID_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: 22.23.1
           cache: npm
@@ -127,7 +127,7 @@ jobs:
       - name: Validate Hosting-only configuration before authentication
         run: node scripts/deploy-frontend.mjs
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
