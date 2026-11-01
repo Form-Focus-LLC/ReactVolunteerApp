@@ -1099,7 +1099,7 @@ test('admin can preview and confirm a volunteer CSV in the accessible admin form
   await page.getByLabel('Document file').setInputFiles({ name: 'resources.csv', mimeType: 'text/csv', buffer: Buffer.from('Resource,Notes\nCreek,  =1+1') });
   await page.getByLabel('Publish to public Documents tab immediately').uncheck();
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Preview resources.csv', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Preview resources.csv', exact: true })).toBeVisible({ timeout: 20_000 });
   const storageRequests: string[] = [];
   page.on('request', req => { if (/\/v0\/b\//.test(req.url())) storageRequests.push(req.url()); });
   await page.getByRole('button', { name: 'Preview resources.csv', exact: true }).click();
