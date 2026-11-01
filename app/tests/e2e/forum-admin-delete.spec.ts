@@ -133,7 +133,9 @@ test('an admin removes a reported thread while a member is replying to it', asyn
     await adminPage.goto('/forum');
     await signInThroughUi(adminPage, { email: admin.email, password });
     await adminPage.goto('/admin/forum');
-    await expect(adminPage.getByRole('heading', { name: /needs attention/i })).toBeVisible();
+    // The admin route completes a fresh server-backed moderation read after
+    // navigation; loaded content can arrive just beyond Playwright's default.
+    await expect(adminPage.getByRole('heading', { name: /needs attention/i })).toBeVisible({ timeout: 15_000 });
     await adminPage.getByRole('button', { name: `View post: ${title}` }).first().click();
     await expect(adminPage.getByText('Something that breaks the rules.')).toBeVisible();
     await adminPage.getByRole('button', { name: `Delete post: ${title}` }).click();

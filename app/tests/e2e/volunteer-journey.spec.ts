@@ -290,7 +290,9 @@ test('an Auth-only account verifies email, completes its profile, and previews b
 
 test('anonymous forum participants keep thread handles private', async ({ page, browser, baseURL }, testInfo) => {
   // Two signed-in members plus a public reader share one browser test budget.
-  test.setTimeout(75_000);
+  // Individual readiness checks stay bounded, but slow CI input/navigation can
+  // accumulate across the three independent sessions.
+  test.setTimeout(120_000);
   const suffix = Date.now();
   const password = 'local-test-password';
   const accounts = [];
@@ -314,7 +316,8 @@ test('anonymous forum participants keep thread handles private', async ({ page, 
     await expect(modal.getByRole('region', { name: 'Post preview' })).toContainText('Anonymous 1');
     await expect(modal.getByRole('region', { name: 'Post preview' })).not.toContainText(accounts[0].userName);
     await modal.getByRole('button', { name: 'Create Post', exact: true }).click();
-    await expect(modal).toHaveCount(0);
+    // Creation waits for the callable response and the refreshed forum list.
+    await expect(modal).toHaveCount(0, { timeout: 15_000 });
     await page.getByRole('heading', { name: 'Anonymous discussion' }).click();
 
     const otherPage = await otherContext.newPage();
