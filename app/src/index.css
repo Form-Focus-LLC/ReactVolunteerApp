@@ -1,4 +1,12 @@
 @import "tailwindcss";
+@import "./accessibility.css";
+.admin-site-theme {
+  --color-gray-400: #6b7280;
+  --color-teal-500: #0f766e;
+  --color-emerald-500: #047857;
+  --color-red-500: #b91c1c;
+  --color-cyan-500: #0e7490;
+}
 
 /*
  * Public-site palette
@@ -16,8 +24,8 @@
   --color-gray-100: #f4f0e8;
   --color-gray-200: #e8e1d5;
   --color-gray-300: #d6ccbb;
-  --color-gray-400: #a89d8c;
-  --color-gray-500: #7d7264;
+  --color-gray-400: #6d6357;
+  --color-gray-500: #6d6357;
   --color-gray-600: #5d5449;
   --color-gray-700: #47403a;
   --color-gray-800: #2f2a26;

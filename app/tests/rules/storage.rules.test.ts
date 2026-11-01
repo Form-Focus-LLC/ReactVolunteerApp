@@ -70,6 +70,24 @@ async function seedDocumentTicket(options: {
 }
 
 describe('document storage rules', () => {
+  it('allows ticketed CSV only for MFA admins, including on update', async () => {
+    const bytes = new TextEncoder().encode('"Name"\r\n"Example"');
+    for (const [userId, client, allowed, ticketId] of [
+      ['user1', userStorage(), false, 'cccc11111111111111111111'],
+      ['admin-password-only', passwordOnlyAdminStorage(), false, 'cccc22222222222222222222'],
+      ['admin1', adminStorage(), true, 'cccc33333333333333333333'],
+    ] as const) {
+      const fileName = `${ticketId}.csv`;
+      await seedDocumentTicket({ ticketId, userId, fileName, contentType: 'text/csv', sizeBytes: bytes.length });
+      const operation = client.ref(`documents/${userId}/${fileName}`).put(bytes, {
+        contentType: 'text/csv', customMetadata: { published: 'false', ticketId, role: 'document' },
+      });
+      await (allowed ? assertSucceeds(operation) : assertFails(operation));
+    }
+    await assertFails(userStorage().ref('documents/admin1/cccc33333333333333333333.csv').put(bytes, {
+      contentType: 'text/csv', customMetadata: { published: 'true' },
+    }));
+  });
   it('allows users to upload their own unpublished documents', async () => {
     const ticketId = 'aaaaaaaaaaaaaaaaaaaaaaaa';
     await seedDocumentTicket({ ticketId, fileName: `${ticketId}.pdf`, contentType: 'application/pdf', sizeBytes: pdf.length });

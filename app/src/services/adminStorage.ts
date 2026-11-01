@@ -95,9 +95,10 @@ export function canManageDocumentObject(object: AdminStorageObject): boolean {
   return object.name.startsWith('documents/') && !isCurrentDocumentObject(object);
 }
 
-export function storageObjectPreviewType(object: AdminStorageObject): 'PDF' | 'PNG' | 'JPG' | '' {
+export function storageObjectPreviewType(object: AdminStorageObject): 'PDF' | 'PNG' | 'JPG' | 'CSV' | '' {
   if (object.contentType === 'application/pdf') return 'PDF';
   if (object.contentType === 'image/png') return 'PNG';
   if (object.contentType === 'image/jpeg') return 'JPG';
+  if (object.contentType === 'text/csv') return 'CSV';
   return '';
 }

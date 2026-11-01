@@ -106,7 +106,7 @@ export default function PrivacyPage() {
           <h2 className="text-lg font-semibold text-gray-800">Contact</h2>
           <p>
             For privacy, account, or volunteer-site questions, email{' '}
-            <a className="text-teal-600 hover:text-teal-700" href="mailto:tilleryvolunteeradmin@gmail.com">
+            <a className="break-all underline text-teal-600 hover:text-teal-700" href="mailto:tilleryvolunteeradmin@gmail.com">
               tilleryvolunteeradmin@gmail.com
             </a>.
           </p>

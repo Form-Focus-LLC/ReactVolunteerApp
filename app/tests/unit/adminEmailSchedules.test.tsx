@@ -1,0 +1,48 @@
+import { beforeEach, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+const mocks = vi.hoisted(() => ({ load: vi.fn(), change: vi.fn() }));
+vi.mock('@runtime/app-context', () => ({ useApp: () => ({ currentUser: { id: 'admin' } }) }));
+vi.mock('../../src/services/emailSchedules', () => ({ loadEmailSchedules: mocks.load, changeEmailSchedule: mocks.change }));
+vi.mock('../../src/libs/callables', () => ({ callableErrorMessage: (_e: unknown, fallback: string) => fallback }));
+import AdminEmailSchedules from '../../src/components/admin/AdminEmailSchedules';
+const row = { id: 'request-id', ownerUid: 'admin', kind: 'newsletter-test', to: 'admin@example.test', subject: 'Cleanup', body: 'Details', revision: 3, status: 'scheduled', scheduledFor: '2027-01-01T15:00:00.000Z', message: 'Pending' };
+beforeEach(() => { mocks.load.mockReset().mockResolvedValue([]); mocks.change.mockReset().mockResolvedValue({}); });
+it('requires explicit confirmation and saves Central time, not a browser-zone conversion', async () => {
+  render(<AdminEmailSchedules draftRevision={2} disabled={false} recipient="admin@example.test" />);
+  await screen.findByText('No scheduled emails yet.');
+  const user = userEvent.setup();
+  const button = screen.getByRole('button', { name: 'Schedule saved newsletter test' });
+  expect(button).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Send date and time (Central)'), { target: { value: '2027-01-01T09:00' } });
+  await user.click(screen.getByRole('checkbox')); await user.click(button);
+  expect(mocks.change).toHaveBeenCalledWith(expect.objectContaining({ action: 'create', draftRevision: 2, confirmed: true, centralTime: '2027-01-01T09:00' }));
+});
+it('loads queued content for editing and requires separate cancel confirmation', async () => {
+  mocks.load.mockResolvedValue([row]);
+  render(<AdminEmailSchedules draftRevision={2} disabled={false} recipient="admin@example.test" />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Edit scheduled email' }));
+  expect(screen.getByLabelText('Scheduled subject')).toHaveValue('Cleanup');
+  expect(screen.getByLabelText('Scheduled message')).toHaveValue('Details');
+  expect(screen.getByLabelText('Send date and time (Central)')).toHaveValue('2027-01-01T09:00');
+  await user.click(screen.getByRole('checkbox'));
+  await user.type(screen.getByLabelText('Scheduled subject'), '!');
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Cancel scheduled email' }));
+  expect(mocks.change).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel this email' }));
+  expect(mocks.change).toHaveBeenCalledWith({ action: 'cancel', id: row.id });
+});
+it('blocks another creation after an uncertain response until refresh', async () => {
+  mocks.change.mockRejectedValue(new Error('offline'));
+  render(<AdminEmailSchedules draftRevision={2} disabled={false} recipient="admin@example.test" />);
+  await screen.findByText('No scheduled emails yet.');
+  const user = userEvent.setup();
+  fireEvent.change(screen.getByLabelText('Send date and time (Central)'), { target: { value: '2027-01-01T09:00' } });
+  await user.click(screen.getByRole('checkbox'));
+  await user.click(screen.getByRole('button', { name: 'Schedule saved newsletter test' }));
+  await screen.findByRole('alert');
+  expect(screen.getByRole('checkbox')).toBeDisabled();
+  expect(mocks.change).toHaveBeenCalledTimes(1);
+});

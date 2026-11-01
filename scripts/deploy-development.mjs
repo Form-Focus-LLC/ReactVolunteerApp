@@ -16,7 +16,10 @@ const backendEnv = parseEnv(readFileSync(path.join(root, `functions/.env.${devel
 // Set before importing deployment metadata: every runtime identity must be dev-owned.
 process.env.GCLOUD_PROJECT = developmentProject;
 process.env.FIREBASE_PROJECT_ID = developmentProject;
-for (const key of ['WATERSHED_SITE_URL', 'WATERSHED_WEB_APP_ID', 'WATERSHED_EMAIL_ENABLED']) process.env[key] = backendEnv[key];
+for (const key of ['WATERSHED_SITE_URL', 'WATERSHED_WEB_APP_ID', 'WATERSHED_EMAIL_ENABLED', 'WATERSHED_NEWSLETTERS_ENABLED']) {
+  if (backendEnv[key] !== undefined) process.env[key] = backendEnv[key];
+  else delete process.env[key];
+}
 const require = createRequire(import.meta.url);
 const functions = require('../functions/lib/functions/src/index.js');
 const withEmail = backendEnv.WATERSHED_EMAIL_ENABLED === 'true';
@@ -45,7 +48,7 @@ async function deploy(only) {
   // Firebase requires --force to enable a retry policy non-interactively.
   // Limit it to batches containing these reviewed, transaction-fenced triggers.
   const notificationRetryBatch = only.split(',').some(target =>
-    ['functions:notifyForumActivity', 'functions:notifyNewEvent'].includes(target));
+    ['functions:notifyForumActivity', 'functions:notifyNewEvent', 'functions:syncEventEmailSchedules'].includes(target));
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [
       path.join(root, 'node_modules/firebase-tools/lib/bin/firebase.js'), 'deploy',

@@ -191,13 +191,13 @@ describe('HomePage landing content', () => {
     render(<HomePage />);
     const user = userEvent.setup();
 
-    expect(screen.queryByText(/check email morning-of/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/check email morning-of/i)).not.toBeVisible();
 
     await user.click(screen.getByRole('button', { name: /what if it rains/i }));
     expect(screen.getByText(/check email morning-of/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /what if it rains/i }));
-    expect(screen.queryByText(/check email morning-of/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/check email morning-of/i)).not.toBeVisible();
     expect(screen.getByRole('heading', { name: /volunteer/i })).toBeInTheDocument();
   });
 });
