@@ -1,5 +1,6 @@
 // components/shared/AccountMenu.jsx
 import { User, Shield, LogOut } from 'lucide-react';
+import { useRef } from 'react';
 import { useApp } from '@runtime/app-context';
 
 export default function AccountMenu({ embedded = false, adminOnly = false }: { embedded?: boolean; adminOnly?: boolean }) {
@@ -8,14 +9,18 @@ export default function AccountMenu({ embedded = false, adminOnly = false }: { e
     accountMenuOpen, setAccountMenuOpen, handleSignOut, setAuthMode, setShowAuthModal,
   } = useApp();
   const username = currentUser?.userName || 'there';
+  const openerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <div className={embedded ? 'relative z-[3000] flex-shrink-0' : 'fixed top-4 right-4 z-[3000]'}>
       {currentUser ? (
         <div className="relative">
           <button
+            ref={openerRef}
             onClick={() => setAccountMenuOpen(o => !o)}
-            aria-label="Account menu"
+            aria-label={`Hi, ${username}. Account menu`}
+            aria-expanded={accountMenuOpen}
+            aria-controls="account-menu-options"
             className="h-11 max-w-[11rem] rounded-full bg-teal-500 hover:bg-teal-600 text-white flex items-center gap-2 px-3 shadow-lg ring-2 ring-white"
           >
             <User size={20} className="flex-shrink-0" />
@@ -24,7 +29,8 @@ export default function AccountMenu({ embedded = false, adminOnly = false }: { e
           {accountMenuOpen && (
             <>
               <div className="fixed inset-0 z-[2999]" onClick={() => setAccountMenuOpen(false)} />
-              <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-[3001]">
+              <div id="account-menu-options" className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-gray-100 py-2 z-[3001]"
+                onKeyDown={event => { if (event.key === 'Escape') { setAccountMenuOpen(false); openerRef.current?.focus(); } }}>
                 <div className="px-4 py-2 border-b border-gray-100">
                   <p className="font-semibold text-gray-800 truncate">{currentUser.userName ? `@${currentUser.userName}` : 'Account'}</p>
                   <p className="text-xs text-gray-500 truncate">{currentUser.email}</p>

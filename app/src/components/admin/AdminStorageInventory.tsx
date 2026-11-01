@@ -47,6 +47,7 @@ function previewDocument(object: AdminStorageObject) {
     name,
     type,
     storagePath: object.name,
+    inventoryPreview: true,
     notes: `Storage object: ${object.name}`,
   };
 }

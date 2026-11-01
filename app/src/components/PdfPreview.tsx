@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { loadPdf } from '../utils/pdfjs';
-import { logError } from '../utils/logError';
+
+function reportPdfError(error: unknown, context: string, extra: Record<string, unknown>) {
+  // Local, not-yet-uploaded previews must not initialize Firebase/analytics
+  // through the logger's imports or send document errors to the backend.
+  void import('../utils/logError').then(({ logError }) => logError(error, context, extra)).catch(() => {});
+}
 
 type PdfDocument = Awaited<ReturnType<typeof loadPdf>['promise']>;
 
@@ -9,9 +14,10 @@ type PdfPreviewProps = {
   blob: Blob;
   docId: string;
   title: string;
+  reportErrors?: boolean;
 };
 
-export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
+export default function PdfPreview({ blob, docId, title, reportErrors = true }: PdfPreviewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const renderRequestRef = useRef(0);
@@ -22,11 +28,13 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
   const [loading, setLoading] = useState(true);
   const [rendering, setRendering] = useState(false);
   const [error, setError] = useState('');
+  const [pageText, setPageText] = useState('');
+  const [textView, setTextView] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const updateWidth = () => setContainerWidth(Math.max(320, container.clientWidth));
+    const updateWidth = () => setContainerWidth(Math.max(160, container.clientWidth));
     updateWidth();
     const observer = new ResizeObserver(updateWidth);
     observer.observe(container);
@@ -42,6 +50,8 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
     setError('');
     setPdf(null);
     setPageNumber(1);
+    setPageText('');
+    setTextView(false);
     navigationLockedRef.current = true;
     canvasHostRef.current?.replaceChildren();
 
@@ -63,7 +73,7 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
         if (!active) return;
         navigationLockedRef.current = false;
         setError('Could not render this PDF.');
-        logError(err, 'PdfPreview-load', { docId });
+        if (reportErrors) reportPdfError(err, 'PdfPreview-load', { docId });
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -73,7 +83,7 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
       active = false;
       void loadingTask?.destroy();
     };
-  }, [blob, docId]);
+  }, [blob, docId, reportErrors]);
 
   useEffect(() => {
     if (!pdf || !canvasHostRef.current) return;
@@ -84,13 +94,21 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
     navigationLockedRef.current = true;
     setRendering(true);
     setError('');
+    setPageText('');
     pdf.getPage(pageNumber)
       .then((page) => {
         if (!active || requestId !== renderRequestRef.current || !canvasHostRef.current) return null;
         const baseViewport = page.getViewport({ scale: 1 });
-        const availableWidth = Math.max(240, containerWidth - 64);
+        // Expose text without executing PDF actions, annotations, or scripts.
+        void page.getTextContent?.().then(content => {
+          if (!active || requestId !== renderRequestRef.current) return;
+          setPageText(content.items.map(item => 'str' in item ? `${item.str}${item.hasEOL ? '\n' : ' '}` : '').join('').trim());
+        }).catch(() => { /* The image remains usable; announce the missing text below. */ });
+        const availableWidth = Math.max(120, containerWidth - 64);
         const cssScale = Math.min(1.6, availableWidth / baseViewport.width);
-        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+        // Bound raster allocation for oversized engineering drawings.
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2,
+          Math.sqrt(16_000_000 / (baseViewport.width * baseViewport.height * cssScale * cssScale)));
         const viewport = page.getViewport({ scale: cssScale * pixelRatio });
         const renderCanvas = document.createElement('canvas');
         renderCanvas.width = Math.floor(viewport.width);
@@ -123,7 +141,7 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
       .catch((err) => {
         if (!active || requestId !== renderRequestRef.current || err?.name === 'RenderingCancelledException') return;
         setError('Could not render this PDF page.');
-        logError(err, 'PdfPreview-render', { docId, pageNumber });
+        if (reportErrors) reportPdfError(err, 'PdfPreview-render', { docId, pageNumber });
       })
       .finally(() => {
         if (active && requestId === renderRequestRef.current) {
@@ -136,7 +154,7 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
       active = false;
       renderTask?.cancel();
     };
-  }, [containerWidth, docId, pageNumber, pdf, title]);
+  }, [containerWidth, docId, pageNumber, pdf, title, reportErrors]);
 
   const pageCount = pdf?.numPages || 0;
   const busy = loading || rendering;
@@ -155,7 +173,7 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
     <div ref={containerRef} className="h-full w-full overflow-auto rounded-lg bg-gray-200" role="document"
       aria-label={`${title} PDF preview`} aria-busy={busy}>
       {pdf && (
-        <div className="sticky top-0 z-10 flex items-center justify-center gap-4 border-b border-gray-300 bg-white px-4 py-2 shadow-sm">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-center gap-2 border-b border-gray-300 bg-white px-2 py-2 shadow-sm">
           <button
             type="button"
             onClick={() => showPage(pageNumber - 1)}
@@ -177,13 +195,23 @@ export default function PdfPreview({ blob, docId, title }: PdfPreviewProps) {
           >
             <ChevronRight size={18} aria-hidden="true" />
           </button>
+          <button type="button" aria-pressed={textView} onClick={() => setTextView(value => !value)}
+            className="rounded-lg border border-teal-700 px-3 py-2 text-sm text-teal-800">
+            {textView ? 'Show PDF image' : 'Read page text'}
+          </button>
         </div>
       )}
 
       {error && <p className="m-4 rounded-lg bg-red-50 p-4 text-center text-sm font-medium text-red-600" role="alert">{error}</p>}
       <div className="relative flex min-h-80 justify-center p-6 sm:p-8" role="group" aria-label="PDF page display">
-        <div ref={canvasHostRef} className={`flex w-full justify-center ${busy || error ? 'invisible' : ''}`}
-          aria-hidden={busy || !!error} />
+        <div ref={canvasHostRef} className={`flex w-full justify-center ${textView ? 'hidden' : busy || error ? 'invisible' : ''}`}
+          aria-hidden={textView || busy || !!error} />
+        {textView && !busy && !error && <section aria-label={`Text of page ${pageNumber}`} tabIndex={0} className="w-full max-w-3xl rounded bg-white p-4 text-gray-900">
+          <h4 className="font-semibold mb-3">Page {pageNumber} text</h4>
+          {pageText ? <p className="whitespace-pre-wrap break-words leading-relaxed">{pageText}</p>
+            : <p>No readable text is available for this page. <a className="underline" href="mailto:tilleryvolunteeradmin@gmail.com?subject=Accessible%20document%20request">Request an accessible copy</a>.</p>}
+          <p className="mt-4 text-sm text-gray-600">Extracted text may not preserve tables or diagrams. Contact us if you need an alternative format.</p>
+        </section>}
         {busy && (
           <div className="absolute inset-6 flex items-center justify-center rounded-xl bg-white/95 text-gray-700 shadow-sm sm:inset-8">
             <div className="flex flex-col items-center gap-3 px-6 py-10 text-sm font-medium" role="status" aria-live="polite">

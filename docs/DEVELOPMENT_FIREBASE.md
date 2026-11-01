@@ -53,6 +53,17 @@ DESKTOP_SIGN_IN_URL=https://tillerystreettrail-dev.web.app/desktop-sign-in npm r
 
 The desktop renderer uses `app/.env.development.local`. `DESKTOP_SIGN_IN_URL` also directs the Electron browser handoff to dev; its default is the production sign-in page. Click **Sign in with browser**, use your dev administrator account and authenticator code, then return to the desktop window. Start sign-in from the desktop button so it includes the temporary callback and state.
 
+If desktop startup reports Firebase `app/duplicate-app`, check for shared code
+importing the website's `app/src/firebase.ts` or `app/src/context/AppContext.tsx`
+directly. Shared components must use `@runtime/firebase` and
+`@runtime/app-context`, which select the desktop adapters. Do not mask this by
+reusing an arbitrary default Firebase app: the web and desktop Auth/App Check
+flows are intentionally different. The desktop Vite runtime-boundary plugin
+now rejects these imports during development and builds. After a fix, stop
+the running desktop dev command with Ctrl+C and relaunch it using the command
+above. Vite configuration deprecation and GPU video-decoder warnings are not
+the duplicate-Firebase initialization error.
+
 ## GitHub previews
 
 The `dev` branch CI job uses the `development` GitHub Environment to deploy the dev backend plus its persistent dev site after the quality gate. The operator applied `configure-dev-ci-permissions.mjs --apply` on 2026-10-16, and the first complete GitHub-authenticated deployment passed in [run 38989290564](https://github.com/mjohnsonatx/ReactVolunteerApp/actions/runs/38989290564) for `b169fa59`. Local deployment uses the authenticated operator instead. Its Firebase variables must all reference `tillerystreettrail-dev`, including `VITE_RECAPTCHA_PROVIDER=enterprise`. Google authentication uses the Environment's `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`; no service-account key belongs in the repository. The provider restricts that identity to this repository, `refs/heads/dev`, and the `development` Environment.

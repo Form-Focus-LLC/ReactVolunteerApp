@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   resolveMfaSignIn: vi.fn(),
   assertionForSignIn: vi.fn(),
   getBlob: vi.fn(),
+  getDocumentContentFn: vi.fn(),
   uploadBytes: vi.fn(),
   getDownloadURL: vi.fn(),
   logError: vi.fn(),
@@ -147,6 +148,7 @@ vi.mock('../../src/libs/callables', () => {
   castVoteFn: mocks.castVoteFn,
   flagContentFn: mocks.flagContentFn,
   createDocumentUploadTicketFn: mocks.createDocumentUploadTicketFn,
+  getDocumentContentFn: mocks.getDocumentContentFn,
   createDocumentRecordFn: mocks.createDocumentRecordFn,
   createAdminDocumentRecordFn: mocks.createAdminDocumentRecordFn,
   setDocumentStatusFn: mocks.setDocumentStatusFn,
@@ -336,6 +338,7 @@ beforeEach(() => {
     resolveSignIn: mocks.resolveMfaSignIn,
   });
   mocks.getBlob.mockResolvedValue(new Blob(['ok'], { type: 'application/pdf' }));
+  mocks.getDocumentContentFn.mockResolvedValue({ data: { base64: 'b2s=', contentType: 'application/pdf', sizeBytes: 2 } });
   mocks.uploadBytes.mockResolvedValue({});
   mocks.getDownloadURL.mockResolvedValue('https://example.test/document.pdf');
   mocks.initializeAccountProfileFn.mockResolvedValue({ data: { uid: 'new-user', userName: 'jane-2' } });
@@ -661,7 +664,7 @@ describe('authentication flows', () => {
 
 describe('account form autocomplete', () => {
   it('distinguishes the existing password from both new-password fields', () => {
-    const { container } = renderWithProvider(<ChangePasswordModal open onClose={vi.fn()} />);
+    const { baseElement: container } = renderWithProvider(<ChangePasswordModal open onClose={vi.fn()} />);
     expect(container.querySelector('input[name="currentPassword"]')).toHaveAttribute('autocomplete', 'current-password');
     expect(container.querySelector('input[name="newPassword"]')).toHaveAttribute('autocomplete', 'new-password');
     expect(container.querySelector('input[name="newPassword"]')).toHaveAttribute('minlength', '15');
@@ -672,13 +675,13 @@ describe('account form autocomplete', () => {
   });
 
   it('identifies the new email and existing password when changing email', () => {
-    const { container } = renderWithProvider(<ChangeEmailModal open currentEmail="jane@example.com" onClose={vi.fn()} />);
+    const { baseElement: container } = renderWithProvider(<ChangeEmailModal open currentEmail="jane@example.com" onClose={vi.fn()} />);
     expect(container.querySelector('input[name="newEmail"]')).toHaveAttribute('autocomplete', 'email');
     expect(container.querySelector('input[name="currentPassword"]')).toHaveAttribute('autocomplete', 'current-password');
   });
 
   it('allows password-manager reauthentication while keeping deletion confirmation manual', async () => {
-    const { container } = renderWithProvider(<DeleteAccountModal open onClose={vi.fn()} />);
+    const { baseElement: container } = renderWithProvider(<DeleteAccountModal open onClose={vi.fn()} />);
     const password = container.querySelector<HTMLInputElement>('input[name="currentPassword"]')!;
     const confirmation = screen.getByPlaceholderText('DELETE');
     const submit = screen.getByRole('button', { name: /permanently delete/i });
@@ -1020,10 +1023,12 @@ describe('document and profile flows', () => {
     expect(await screen.findByRole('document', { name: /cleanup pdf pdf preview/i })).toBeInTheDocument();
     expect(screen.queryByTitle('Cleanup PDF')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /download/i })).not.toBeInTheDocument();
+    expect(mocks.getDocumentContentFn).toHaveBeenCalledWith({ id: 'doc-1' });
+    expect(mocks.getBlob).not.toHaveBeenCalled();
   });
 
   it('shows document viewer load failures gracefully', async () => {
-    mocks.getBlob.mockRejectedValueOnce(new Error('storage down'));
+    mocks.getDocumentContentFn.mockRejectedValueOnce(new Error('backend down'));
 
     render(<DocumentViewer doc={{ id: 'doc-1', title: 'Cleanup PDF', name: 'cleanup.pdf', type: 'PDF', storagePath: 'documents/doc-1' }} onClose={() => {}} />);
 

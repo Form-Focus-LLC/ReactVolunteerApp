@@ -1,3 +1,4 @@
+import AccessibleDialog from '../shared/AccessibleDialog';
 // components/modals/EventFormModal.jsx
 import { X } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
@@ -13,29 +14,39 @@ export default function EventFormModal() {
   } = useApp();
 
   const editingEvent = editingEventId ? events.find(item => item.id === editingEventId) : null;
+  const hasCoordinates = Number.isFinite(eventForm.lat) && Number.isFinite(eventForm.lng);
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[2000] p-4 overflow-y-auto">
+    <AccessibleDialog label="Event details" onClose={() => setShowEventModal(false)}>
       <div className="bg-white rounded-2xl p-8 max-w-2xl w-full shadow-2xl my-8">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-800">{editingEventId ? 'Edit Event' : 'New Event'}</h2>
-          <button onClick={() => setShowEventModal(false)} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+          <button aria-label="Close dialog" onClick={() => setShowEventModal(false)} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         <form onSubmit={saveEvent} className="space-y-4">
-          <input type="text" placeholder="Title" required value={eventForm.title} onChange={e => setEventForm({ ...eventForm, title: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <div className="grid grid-cols-2 gap-4">
-            <input type="date" required value={eventForm.date} onChange={e => setEventForm({ ...eventForm, date: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-            <input type="text" placeholder="Time (e.g. 9:00 AM)" required value={eventForm.time} onChange={e => setEventForm({ ...eventForm, time: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <label htmlFor="event-title" className="block text-sm">Title</label>
+          <input id="event-title" type="text" placeholder="Title" required value={eventForm.title} onChange={e => setEventForm({ ...eventForm, title: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <div className="grid sm:grid-cols-2 gap-4">
+            <label className="text-sm">Date<input type="date" required value={eventForm.date} onChange={e => setEventForm({ ...eventForm, date: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" /></label>
+            <label className="text-sm">Time<input type="text" placeholder="Time (e.g. 9:00 AM)" required value={eventForm.time} onChange={e => setEventForm({ ...eventForm, time: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" /></label>
           </div>
-          <input type="text" placeholder="Location" required value={eventForm.location} onChange={e => setEventForm({ ...eventForm, location: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
-          <textarea placeholder="Description" value={eventForm.description} onChange={e => setEventForm({ ...eventForm, description: e.target.value })} rows={2} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <label htmlFor="event-location" className="block text-sm">Location</label>
+          <input id="event-location" type="text" placeholder="Location" required value={eventForm.location} onChange={e => setEventForm({ ...eventForm, location: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
+          <label htmlFor="event-description" className="block text-sm">Description</label>
+          <textarea id="event-description" placeholder="Description" value={eventForm.description} onChange={e => setEventForm({ ...eventForm, description: e.target.value })} rows={2} className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           <div>
-            <p className="text-xs text-gray-500 mb-1">Click the map to pin the event location</p>
-            <MapView center={eventForm.lat ? [eventForm.lat, eventForm.lng] : [30.244, -97.712]} zoom={eventForm.lat ? 15 : 13} height="200px"
+            <p className="text-xs text-gray-500 mb-1">Choose a map location or enter its latitude and longitude below.</p>
+            <MapView center={hasCoordinates ? [eventForm.lat, eventForm.lng] : [30.244, -97.712]} zoom={hasCoordinates ? 15 : 13} height="200px"
               pickMode={true} onPick={(latlng) => setEventForm({ ...eventForm, lat: latlng.lat, lng: latlng.lng })}
-              pickedLocation={eventForm.lat ? { lat: eventForm.lat, lng: eventForm.lng } : null}
+              pickedLocation={hasCoordinates ? { lat: eventForm.lat, lng: eventForm.lng } : null}
               overlayGroups={overlayGroups} visibleGroupIds={effectiveVisibleIds} />
-            {eventForm.lat && (
+            <div className="grid sm:grid-cols-2 gap-3 mt-3">
+              <label className="text-sm">Latitude<input type="number" step="any" min={-90} max={90} required={eventForm.lng != null} value={eventForm.lat ?? ''}
+                onChange={e => setEventForm({ ...eventForm, lat: e.target.value === '' ? null : Number(e.target.value) })} className="w-full border rounded-lg p-2" /></label>
+              <label className="text-sm">Longitude<input type="number" step="any" min={-180} max={180} required={eventForm.lat != null} value={eventForm.lng ?? ''}
+                onChange={e => setEventForm({ ...eventForm, lng: e.target.value === '' ? null : Number(e.target.value) })} className="w-full border rounded-lg p-2" /></label>
+            </div>
+            {hasCoordinates && (
               <p className="text-xs text-teal-600 mt-1 flex items-center gap-2">
                 Pinned: {eventForm.lat.toFixed(5)}, {eventForm.lng.toFixed(5)}
                 <button type="button" onClick={() => setEventForm({ ...eventForm, lat: null, lng: null })} className="text-red-400 hover:text-red-600">Clear</button>
@@ -43,7 +54,7 @@ export default function EventFormModal() {
             )}
           </div>
           {eventError && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{eventError}</p>}
-          {eventNotice && <p className="text-emerald-700 text-sm bg-emerald-50 px-4 py-2 rounded-lg">{eventNotice}</p>}
+          {eventNotice && <p role="status" className="text-emerald-700 text-sm bg-emerald-50 px-4 py-2 rounded-lg">{eventNotice}</p>}
           <div className="flex gap-3">
             <button type="button" onClick={() => { setShowEventModal(false); setEventError(''); setEventNotice(''); }} className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Close</button>
             <button type="submit" className="flex-1 bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">Save Event</button>
@@ -58,6 +69,6 @@ export default function EventFormModal() {
             </p>
           )}
       </div>
-    </div>
+    </AccessibleDialog>
   );
 }

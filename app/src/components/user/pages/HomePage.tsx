@@ -111,11 +111,11 @@ export default function HomePage() {
           <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><HelpCircle className="text-teal-600" size={24} />FAQ</h2>
           <div className="space-y-2">{faqs.map((f, i) => (
             <div key={i} className="border border-gray-100 rounded-xl">
-              <button onClick={() => setOpenFaq(openFaq === i ? null : i)} className="w-full px-4 py-3 flex justify-between items-center hover:bg-gray-50">
+              <button aria-expanded={openFaq === i} aria-controls={`faq-answer-${i}`} onClick={() => setOpenFaq(openFaq === i ? null : i)} className="w-full px-4 py-3 flex justify-between items-center hover:bg-gray-50">
                 <span className="font-medium text-gray-700">{f.q}</span>
                 <ChevronDown size={18} className={`text-gray-400 transition ${openFaq === i ? 'rotate-180' : ''}`} />
               </button>
-              {openFaq === i && <div className="px-4 py-3 bg-gray-50 text-gray-600 border-t">{f.a}</div>}
+              <div id={`faq-answer-${i}`} hidden={openFaq !== i} className="px-4 py-3 bg-gray-50 text-gray-600 border-t">{f.a}</div>
             </div>
           ))}</div>
         </div>

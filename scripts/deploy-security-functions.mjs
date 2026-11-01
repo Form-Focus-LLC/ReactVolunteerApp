@@ -16,10 +16,12 @@ const stopArgument = process.argv.find(a => a.startsWith('--stop-batch='));
 const stop = stopArgument ? Number(stopArgument.split('=')[1]) : batches.length;
 assert.ok(Number.isInteger(start) && start >= 1 && start <= batches.length, 'Invalid start batch');
 assert.ok(Number.isInteger(stop) && stop >= start && stop <= batches.length, 'Invalid stop batch');
-assert.equal(names.length, 84, 'Review the inventory before deployment');
+assert.equal(names.length, 92, 'Review the inventory before deployment');
 const cli = path.join(root, 'node_modules/firebase-tools/lib/bin/firebase.js');
 for (let i = start - 1; i < stop; i++) {
   const args = [cli, 'deploy', '--project', project, '--only', batches[i].map(name => `functions:${name}`).join(','), '--non-interactive'];
+  // Retry is intentional for this idempotent, canonical-data refresh trigger.
+  if (batches[i].includes('syncEventEmailSchedules')) args.push('--force');
   console.log(`Batch ${i + 1}/${batches.length}: ${batches[i].join(', ')}`);
   if (!process.argv.includes('--apply')) continue;
   await new Promise((resolve, reject) => {

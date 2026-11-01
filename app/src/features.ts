@@ -1,9 +1,6 @@
-// Temporary launch gate while PDF rendering is investigated. Both Hosting
-// preview and live releases use production builds, so this cannot be enabled
-// by a URL, local storage, or a client-side setting. Keep local development
-// available for repairs; admin document/storage maintenance is independent.
-// This is a product gate, not a replacement for Firebase access controls.
-export const PUBLIC_DOCUMENTS_ENABLED = import.meta.env.DEV;
+// Public listings are server-filtered; bytes use the authorized content
+// callable. This does not publish previously private/unlisted records.
+export const PUBLIC_DOCUMENTS_ENABLED = true;
 
 export const DEVELOPMENT_PREVIEW = import.meta.env.VITE_FIREBASE_PROJECT_ID === 'tillerystreettrail-dev';
 

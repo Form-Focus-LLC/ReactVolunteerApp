@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { X, FileText, Loader, AlertTriangle } from 'lucide-react';
-import { getBlob, ref } from 'firebase/storage';
-import { storage } from '@runtime/firebase';
+import { fetchDocumentContent } from '../services/documentContent';
 import { logError } from '../utils/logError';
+import AccessibleDialog from './shared/AccessibleDialog';
+import CsvPreview from './CsvPreview';
 
 const PdfPreview = lazy(() => import('./PdfPreview'));
 
@@ -13,8 +14,8 @@ export default function DocumentViewer({ doc, onClose }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!doc?.storagePath) {
-      setError('This document is missing its storage reference.');
+    if (!doc?.id) {
+      setError('This document is missing its reference.');
       setLoading(false);
       return;
     }
@@ -28,7 +29,7 @@ export default function DocumentViewer({ doc, onClose }) {
       setBlobUrl(null);
       setFileBlob(null);
       try {
-        const blob = await getBlob(ref(storage, doc.storagePath));
+        const blob = await fetchDocumentContent({ id: doc.id, storagePath: doc.storagePath, inventoryPreview: doc.inventoryPreview });
         if (cancelled) return;
         setFileBlob(blob);
         if (['JPG', 'PNG'].includes(doc.type)) {
@@ -48,14 +49,15 @@ export default function DocumentViewer({ doc, onClose }) {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [doc?.id, doc?.storagePath, doc?.type]);
+  }, [doc?.id, doc?.storagePath, doc?.type, doc?.inventoryPreview]);
 
   if (!doc) return null;
   const isPdf = doc.type === 'PDF';
   const isImg = ['JPG', 'PNG'].includes(doc.type);
+  const isCsv = doc.type === 'CSV';
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-[3000] flex flex-col" role="dialog" aria-modal="true" aria-label={doc.title || doc.name}>
+    <AccessibleDialog fullscreen label={doc.title || doc.name} onClose={onClose}>
       <div className="bg-white border-b px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
           <FileText size={18} className="text-teal-600 shrink-0" />
@@ -76,14 +78,14 @@ export default function DocumentViewer({ doc, onClose }) {
 
       <div className="flex-1 overflow-hidden bg-gray-100 flex items-center justify-center p-4">
         {loading && (
-          <div className="flex flex-col items-center gap-3 text-white">
+          <div className="flex flex-col items-center gap-3 text-gray-700" role="status">
             <Loader size={48} className="animate-spin text-teal-400" />
             <p className="text-sm">Loading document…</p>
           </div>
         )}
 
         {!loading && error && (
-          <div className="bg-white rounded-xl p-6 max-w-md text-center">
+          <div className="bg-white rounded-xl p-6 max-w-md text-center" role="alert">
             <AlertTriangle size={32} className="text-red-500 mx-auto mb-2" />
             <p className="text-red-600 font-medium">{error}</p>
           </div>
@@ -103,7 +105,9 @@ export default function DocumentViewer({ doc, onClose }) {
           />
         )}
 
-        {!loading && !error && fileBlob && !isPdf && !isImg && (
+        {!loading && !error && fileBlob && isCsv && <CsvPreview blob={fileBlob} title={doc.title || doc.name} />}
+
+        {!loading && !error && fileBlob && !isPdf && !isImg && !isCsv && (
           <div className="bg-white rounded-xl p-6 text-center">
             <p className="text-gray-600">Preview not available for this file type.</p>
           </div>
@@ -115,6 +119,6 @@ export default function DocumentViewer({ doc, onClose }) {
           {doc.notes}
         </div>
       )}
-    </div>
+    </AccessibleDialog>
   );
 }

@@ -6,6 +6,7 @@ import StorageImage from '../../shared/StorageImage';
 import AccountSettings from '../AccountSettings';
 import NotificationSettings from '../NotificationSettings';
 import { PUBLIC_DOCUMENTS_ENABLED } from '../../../features';
+import PdfUploadPreview from '../../PdfUploadPreview';
 
 function messageDateLabel(value) {
   const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
@@ -154,10 +155,12 @@ export default function ProfilePage() {
           <Upload className="text-emerald-600" size={20} />Upload a Document
         </h3>
         <form onSubmit={handleDocumentUpload} className="space-y-3">
-          <input type="text" placeholder="Title" maxLength={LIMITS.name} value={uploadForm.title}
+          <label htmlFor="profile-doc-title" className="block text-sm">Document title</label>
+          <input id="profile-doc-title" type="text" placeholder="Title" maxLength={LIMITS.name} value={uploadForm.title}
             onChange={e => { setUploadError(''); setUploadForm({ ...uploadForm, title: e.target.value }); }}
             className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
-          <textarea placeholder="Notes / description (optional)" maxLength={LIMITS.comment} rows={3} value={uploadForm.notes}
+          <label htmlFor="profile-doc-notes" className="block text-sm">Notes / description (optional)</label>
+          <textarea id="profile-doc-notes" placeholder="Notes / description (optional)" maxLength={LIMITS.comment} rows={3} value={uploadForm.notes}
             onChange={e => { setUploadError(''); setUploadForm({ ...uploadForm, notes: e.target.value }); }}
             className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
           <div className="flex items-center gap-4">
@@ -170,10 +173,12 @@ export default function ProfilePage() {
                 onChange={() => setUploadForm({ ...uploadForm, visibility: 'public' })} /> Public (request listing)
             </label>
           </div>
-          <input type="file" accept=".pdf,.jpg,.jpeg,.png"
+          <label htmlFor="profile-doc-file" className="block text-sm">Document file (PDF, JPEG or PNG)</label>
+          <input id="profile-doc-file" type="file" accept=".pdf,.jpg,.jpeg,.png"
             onChange={e => { setUploadError(''); setUploadForm({ ...uploadForm, file: e.target.files[0] || null }); }}
             className="block w-full text-sm text-gray-500 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" />
-          {uploadError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{uploadError}</p>}
+          <PdfUploadPreview file={uploadForm.file} />
+          {uploadError && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{uploadError}</p>}
           <button type="submit" disabled={uploadLoading}
             className={`w-full py-2 rounded-lg font-medium text-white ${uploadLoading ? 'bg-gray-300' : 'bg-emerald-500 hover:bg-emerald-600'}`}>
             {uploadLoading ? <span className="flex items-center justify-center gap-2"><Loader size={16} className="animate-spin" />Uploading…</span> : 'Upload'}
