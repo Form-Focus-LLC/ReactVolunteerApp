@@ -1159,7 +1159,7 @@ test('contact import cancellation and retry share an atomic completion boundary'
 });
 
 test('mailing admin UI selects recipients, manages groups, and confirms deletion accessibly', async ({ page }) => {
-  await page.route('https://upload.wikimedia.org/newsletter-test.png', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64') }));
+  await page.route('https://tillerystreetvolunteers.org/newsletter-test.png', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64') }));
   const admin = await createSignedInUser({ admin: true });
   await setDoc('mailingList/ui-contact', { email: 'ui-contact@example.test', name: 'Test volunteer', status: 'subscribed', preferences: { newsletters: true, reminders: false } });
   await page.goto('/admin/mailing-list');
@@ -1192,7 +1192,7 @@ test('mailing admin UI selects recipients, manages groups, and confirms deletion
   // Inserting artwork must retain the selected, formatted message text.
   await page.getByRole('textbox', { name: 'Newsletter message', exact: true }).press('ControlOrMeta+a');
   await page.getByRole('button', { name: 'Image URL', exact: true }).click();
-  await page.getByLabel('Public HTTPS image URL').fill('https://upload.wikimedia.org/newsletter-test.png');
+  await page.getByLabel('Public HTTPS image URL').fill('https://tillerystreetvolunteers.org/newsletter-test.png');
   await page.getByLabel('Image description (alt text)').fill('Volunteers caring for the creek');
   await page.getByRole('button', { name: 'Insert image', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('u')).toHaveText('Meet us Saturday.');

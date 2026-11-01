@@ -50,6 +50,10 @@ test.beforeEach(async () => {
         imagePath: '',
       },
     });
+    await db.doc('systemState/mailingAddressIndex').set({
+      complete: true,
+      completedAt: new Date(),
+    });
     await db.doc('events/event-1').set({
       title: 'Trail Cleanup',
       date: '2026-06-15',
@@ -107,7 +111,7 @@ test('visitor can use public navigation and forms with the inline document featu
 
   await page.getByPlaceholder('Email').nth(1).fill(`newsletter_${suffix}@example.test`);
   await page.getByRole('button', { name: /subscribe/i }).click();
-  await expect(page.getByText(/subscribed/i)).toBeVisible();
+  await expect(page.getByText(/confirm this mailbox before sending newsletters/i)).toBeVisible();
 
   await expect(primaryNavigation.getByRole('link', { name: /documents/i })).toBeVisible();
 
