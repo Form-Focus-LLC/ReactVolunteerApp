@@ -9,17 +9,16 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  # Pull-request checks are replaceable; a pushed dev/staging release may
-  # already be deploying Functions and must finish before another starts.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   quality-gate:
     name: Quality gate
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Checks are replaceable. Deployments use their own non-cancelable groups,
+    # so a newer check can run while an already-started deployment finishes.
+    concurrency:
+      group: ci-checks-${{ github.ref }}
+      cancel-in-progress: true
 
     steps:
       - name: Check out source
@@ -105,7 +104,7 @@ jobs:
         run: npm run test:e2e
 
       - name: Upload browser-test artifacts on failure
-        if: failure()
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report

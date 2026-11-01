@@ -30,10 +30,10 @@ Do not deploy the new Functions or Firestore/Storage rules until at least two ad
 8. Exercise one backup account against an admin read and write, then verify one administrator can complete the desktop browser handoff.
 9. Promote `dev` to `staging` by pull request. Let CI pass and verify the stable `staging` Hosting preview.
 10. Promote `staging` to `main` by pull request. After CI passes, manually run **Deploy Firebase Backend** from `main`, type `deploy-production-backend`, and approve the protected `production-backend` Environment.
-11. Manually run **Deploy Firebase Hosting** from `main`, type `deploy-production`, and approve the protected `production` Environment.
+11. After the backend workflow succeeds, manually run **Deploy Frontend Only** from the same `main` revision, type `deploy-frontend`, and approve the protected `production` Environment. Its gate requires both exact-revision CI and backend deployment attestation.
 12. Repeat fresh web and desktop sign-ins for the primary and at least one backup administrator on the live domain.
 
-The backend and production Hosting workflows are intentionally manual and environment-protected. Pushing a branch cannot deploy production.
+The backend and production frontend workflows are intentionally manual and environment-protected. Pushing a branch cannot deploy production.
 
 ## Recovery
 
@@ -91,7 +91,7 @@ The `dev` configuration now uses the isolated `tillerystreettrail-dev` Firebase 
 
 ## Workflow behavior
 
-- `.github/workflows/ci.yml`: full quality gate for pushes and pull requests targeting `dev`, `staging`, or `main`; once its deployment identity is configured, a successful `dev` push deploys the isolated dev backend and persistent site. A successful `staging` push updates its 30-day Hosting preview channel.
-- `.github/workflows/deploy-hosting.yml`: live Hosting is a confirmed, protected, manual action from `main`.
-- `.github/workflows/deploy-backend.yml`: reruns audits, builds, unit/rules/integration tests, then deploys Functions in bounded batches and deploys Firestore/Storage policy. It is a confirmed, protected, manual action from `main`.
+- `.github/workflows/ci.yml`: full quality gate for pushes and pull requests targeting `dev`, `staging`, or `main`; replaceable check jobs may be canceled by a newer revision, while already-started deployment jobs use separate non-canceling concurrency groups. A successful `dev` push deploys the isolated dev backend and persistent site. A successful `staging` push updates its 30-day Hosting preview channel.
+- `.github/workflows/deploy-frontend.yml`: live Hosting is a confirmed, protected, manual action from `main`; it requires exact-revision CI and either exact backend attestation or a proven frontend-only delta.
+- `.github/workflows/deploy-backend.yml`: requires successful CI for the exact selected `main` revision, rebuilds and validates the deployable Functions inventory, then deploys Functions in bounded batches and deploys Firestore/Storage policy. It does not rerun the full browser suite inside the credentialed deployment job.
 - `.github/workflows/release.yml`: tags continue to produce GitHub releases; tags do not deploy Firebase.

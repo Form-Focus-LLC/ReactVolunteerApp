@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  actions: read
 
 concurrency:
   group: firebase-production-hosting
@@ -40,10 +41,32 @@ jobs:
       VITE_FIREBASE_VAPID_KEY: ${{ vars.VITE_FIREBASE_VAPID_KEY }}
 
     steps:
-      - name: Check out main
+      - name: Check out the selected main commit
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Reject a stale production commit
+        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+
+      - name: Require production backend attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_PRODUCTION_RELEASE: 'true'
+        run: node scripts/frontend-release-scope.mjs
+
+      - name: Require successful main CI for this exact production commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=main -f head_sha="$GITHUB_SHA" -f event=push -f status=success \
+            --jq '.workflow_runs | length')
+          if [[ "$count" -eq 0 ]]; then
+            echo 'Production requires successful main CI for this commit. Wait for CI, then rerun.' >&2
+            exit 1
+          fi
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -51,12 +74,6 @@ jobs:
           node-version: 22.23.1
           cache: npm
           cache-dependency-path: package-lock.json
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Validate deployment variables
         shell: bash
@@ -80,9 +97,14 @@ jobs:
       - name: Audit production dependencies
         run: npm run audit:production
 
+      - name: Validate Hosting-only configuration before authentication
+        run: node scripts/deploy-frontend.mjs
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
       - name: Deploy live Hosting site
-        run: >-
-          node node_modules/firebase-tools/lib/bin/firebase.js deploy
-          --only hosting
-          --project "$FIREBASE_PROJECT_ID"
-          --non-interactive
+        run: node scripts/deploy-frontend.mjs --apply

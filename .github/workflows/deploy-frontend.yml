@@ -60,7 +60,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f head_sha="$GITHUB_SHA" -f event=push -f status=success --jq '.workflow_runs | length')
+            -f branch=main -f head_sha="$GITHUB_SHA" -f event=push -f status=success \
+            --jq '.workflow_runs | length')
           if [[ "$count" -eq 0 ]]; then
             echo 'Production requires successful main CI for this commit. Wait for CI, then rerun.' >&2
             exit 1

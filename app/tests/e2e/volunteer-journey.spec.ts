@@ -5,6 +5,8 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { forumAuthorKey } from '@watershed/shared';
+import { signInThroughUi } from './helpers/auth';
 
 const projectId = 'demo-watershed';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -286,37 +288,23 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   });
 });
 
-test('anonymous forum participants keep thread handles and admins can inspect the real authors', async ({ page, browser, baseURL }, testInfo) => {
-  // Four browser contexts, three sign-ins and screenshots share one test budget.
-  // Allow slower CI CPUs; server-backed authentication has its own readiness wait.
-  test.setTimeout(90_000);
+test('anonymous forum participants keep thread handles private', async ({ page, browser, baseURL }, testInfo) => {
+  // Two signed-in members plus a public reader share one browser test budget.
+  test.setTimeout(75_000);
   const suffix = Date.now();
   const password = 'local-test-password';
   const accounts = [];
-  for (const name of ['alpha', 'bravo', 'moderator']) {
+  for (const name of ['alpha', 'bravo']) {
     const userName = `${name}-${suffix}`;
     const email = `${userName}@example.test`;
     const account = await getAdminAuth(adminApp).createUser({ email, password, emailVerified: true });
-    if (name === 'moderator') await getAdminAuth(adminApp).setCustomUserClaims(account.uid, { admin: true, desktop_admin_mfa: true });
     await testEnv.withSecurityRulesDisabled(ctx => ctx.firestore().doc(`users/${account.uid}`).set({ userName, name: userName, email, moderated: false }));
     accounts.push({ ...account, userName, email });
   }
-  const login = async (p, member) => {
-    await p.goto('/forum');
-    await p.getByRole('button', { name: /sign in/i }).click();
-    const dialog = p.getByRole('dialog', { name: 'Sign In' });
-    await dialog.getByPlaceholder('Email').fill(member.email);
-    await dialog.getByPlaceholder('Password').fill(password);
-    await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
-    // Auth plus a fresh server-only profile read can exceed five seconds on CI.
-    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
-    await expect(p.getByRole('button', { name: /Account menu/ })).toBeVisible({ timeout: 15_000 });
-  };
   const otherContext = await browser.newContext({ baseURL });
   const guestContext = await browser.newContext({ baseURL });
-  const adminContext = await browser.newContext({ baseURL });
   try {
-    await login(page, accounts[0]);
+    await signInThroughUi(page, { email: accounts[0].email, password }, { startAt: '/forum' });
     await page.getByRole('button', { name: 'New Post', exact: true }).click();
     const modal = page.getByRole('dialog', { name: 'New Post' });
     await modal.getByLabel('Title').fill('Anonymous discussion');
@@ -330,7 +318,7 @@ test('anonymous forum participants keep thread handles and admins can inspect th
     await page.getByRole('heading', { name: 'Anonymous discussion' }).click();
 
     const otherPage = await otherContext.newPage();
-    await login(otherPage, accounts[1]);
+    await signInThroughUi(otherPage, { email: accounts[1].email, password }, { startAt: '/forum' });
     await otherPage.getByRole('heading', { name: 'Anonymous discussion' }).click();
     const send = async (p, text) => {
       await p.getByPlaceholder('Write a reply...').fill(text);
@@ -356,18 +344,60 @@ test('anonymous forum participants keep thread handles and admins can inspect th
       await expect(guestPage.locator('body')).not.toContainText(member.uid);
     }
     await guestPage.screenshot({ path: testInfo.outputPath('anonymous-thread-public.png'), fullPage: true });
-
-    const adminPage = await adminContext.newPage();
-    await login(adminPage, accounts[2]);
-    await adminPage.goto('/admin/forum');
-    await expect(adminPage.getByRole('button', { name: `Author ID: ${accounts[0].uid}`, exact: true })).toBeVisible();
-    await expect(adminPage.getByText(`@${accounts[0].userName}`, { exact: true }).first()).toBeVisible();
-    await adminPage.getByRole('button', { name: `Author ID: ${accounts[0].uid}`, exact: true }).click();
-    await expect(adminPage.getByRole('heading', { name: `@${accounts[0].userName}`, exact: true })).toBeVisible();
-    await adminPage.screenshot({ path: testInfo.outputPath('anonymous-author-admin.png'), fullPage: true });
   } finally {
-    await Promise.all([otherContext.close(), guestContext.close(), adminContext.close()]);
+    await Promise.all([otherContext.close(), guestContext.close()]);
   }
+});
+
+test('admins can inspect real authors behind anonymous forum handles', async ({ page }, testInfo) => {
+  const suffix = Date.now();
+  const password = 'local-test-password';
+  const authorUserName = `alpha-${suffix}`;
+  const authorEmail = `${authorUserName}@example.test`;
+  const author = await getAdminAuth(adminApp).createUser({ email: authorEmail, password, emailVerified: true });
+  const moderatorUserName = `moderator-${suffix}`;
+  const moderatorEmail = `${moderatorUserName}@example.test`;
+  const moderator = await getAdminAuth(adminApp).createUser({ email: moderatorEmail, password, emailVerified: true });
+  await getAdminAuth(adminApp).setCustomUserClaims(moderator.uid, { admin: true, desktop_admin_mfa: true });
+
+  const postId = `anonymous-admin-${suffix}`;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await Promise.all([
+      db.doc(`users/${author.uid}`).set({ userName: authorUserName, name: authorUserName, email: authorEmail, moderated: false }),
+      db.doc(`users/${moderator.uid}`).set({ userName: moderatorUserName, name: moderatorUserName, email: moderatorEmail, moderated: false }),
+      db.doc(`forumPosts/${postId}`).set({
+        title: 'Anonymous admin review',
+        content: 'A private identity review fixture.',
+        author: 'Anonymous 1',
+        anonymous: true,
+        anonymousLabel: 'Anonymous 1',
+        date: 'today',
+        createdAt: new Date(),
+        status: 'approved',
+        flagged: false,
+        upvotes: 0,
+        downvotes: 0,
+        replies: [],
+      }),
+      db.doc(`forumAuthors/${forumAuthorKey(postId)}`).set({
+        postId,
+        replyId: '',
+        authorId: author.uid,
+        author: authorUserName,
+        authorUserName,
+        createdAt: new Date(),
+      }),
+    ]);
+  });
+
+  await signInThroughUi(page, { email: moderatorEmail, password }, { startAt: '/forum' });
+  await page.goto('/admin/forum');
+  await expect(page.getByRole('button', { name: `Author ID: ${author.uid}`, exact: true })).toBeVisible();
+  await expect(page.getByText(`@${authorUserName}`, { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: `Author ID: ${author.uid}`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: `@${authorUserName}`, exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('anonymous-author-admin.png'), fullPage: true });
 });
 
 test('forum threads keep URL, history, notification links, and replies in sync', async ({ page }) => {
@@ -421,12 +451,7 @@ test('forum threads keep URL, history, notification links, and replies in sync',
   // A signed-in reply sent with an impatient double Enter posts once and the
   // thread stays on screen.
   await page.goto('/forum/post-a');
-  await page.getByRole('button', { name: /sign in/i }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Sign In' });
-  await dialog.getByPlaceholder('Email').fill(email);
-  await dialog.getByPlaceholder('Password').fill(password);
-  await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await signInThroughUi(page, { email, password });
   await expect(page).toHaveURL(/\/forum\/post-a$/);
   const replyBox = page.getByPlaceholder('Write a reply...');
   await replyBox.fill('Count me in.');

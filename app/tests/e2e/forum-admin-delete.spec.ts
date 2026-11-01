@@ -1,10 +1,11 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp, type App as AdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { signInThroughUi } from './helpers/auth';
 
 // End-to-end admin moderation: an MFA-verified admin removes a reported
 // thread through the admin panel while a member has it open with a reply
@@ -67,16 +68,6 @@ async function call(request: APIRequestContext, name: string, data: Record<strin
   return { ok: response.ok() && !payload.error, result: payload.result, error: payload.error?.message as string | undefined };
 }
 
-async function signInThroughUi(page: Page, member: Member) {
-  await page.getByRole('button', { name: 'Sign In' }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Sign In' });
-  await dialog.getByPlaceholder('Email').fill(member.email);
-  await dialog.getByPlaceholder('Password').fill(password);
-  await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible();
-}
-
 // withSecurityRulesDisabled resolves to void, so hand results out explicitly.
 async function readDb<T>(read: (db: any) => Promise<T>): Promise<T> {
   let result: T | undefined;
@@ -127,7 +118,7 @@ test('an admin removes a reported thread while a member is replying to it', asyn
 
   // The member opens the thread and starts a reply.
   await page.goto(`/forum/${postId}`);
-  await signInThroughUi(page, viewer);
+  await signInThroughUi(page, { email: viewer.email, password });
   await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible();
   await expect(page.getByText('Visible anonymous reply.')).toBeVisible();
   await expect(page.getByText('Reply waiting for review.')).toHaveCount(0);
@@ -140,7 +131,7 @@ test('an admin removes a reported thread while a member is replying to it', asyn
     // and deletes it from the thread view.
     const adminPage = await adminContext.newPage();
     await adminPage.goto('/forum');
-    await signInThroughUi(adminPage, admin);
+    await signInThroughUi(adminPage, { email: admin.email, password });
     await adminPage.goto('/admin/forum');
     await expect(adminPage.getByRole('heading', { name: /needs attention/i })).toBeVisible();
     await adminPage.getByRole('button', { name: `View post: ${title}` }).first().click();

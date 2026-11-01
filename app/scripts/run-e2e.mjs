@@ -17,16 +17,51 @@ const runtimeFirebaseJson = path.join(
 const firebaseConfigHome = path.join(appDir, '.firebase-config');
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const localPreview = process.argv.includes('--local-preview');
+let activeChild;
+let activeChildOwnsProcessGroup = false;
+let shuttingDown = false;
 
 function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: 'inherit', ...options });
+    activeChild = child;
+    activeChildOwnsProcessGroup = process.platform !== 'win32' && options.detached === true;
     child.once('error', reject);
     child.once('exit', (code, signal) => {
+      if (activeChild === child) {
+        activeChild = undefined;
+        activeChildOwnsProcessGroup = false;
+      }
       if (code === 0) resolve();
       else reject(new Error(`${command} exited with ${signal || code}`));
     });
   });
+}
+
+function signalChild(child, ownsProcessGroup, signal) {
+  try {
+    if (ownsProcessGroup && child.pid) process.kill(-child.pid, signal);
+    else child.kill(signal);
+  } catch (error) {
+    if (error?.code !== 'ESRCH') throw error;
+  }
+}
+
+async function stopActiveChild() {
+  const child = activeChild;
+  const ownsProcessGroup = activeChildOwnsProcessGroup;
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exit = new Promise(resolve => child.once('exit', () => resolve(true)));
+  // Let Firebase own the graceful shutdown of its emulator children. The
+  // isolated process group is reserved for a forced cleanup after timeout.
+  signalChild(child, false, 'SIGTERM');
+  const exited = await Promise.race([
+    exit,
+    new Promise(resolve => setTimeout(() => resolve(false), 20_000)),
+  ]);
+  if (!exited && child.exitCode === null && child.signalCode === null) {
+    signalChild(child, ownsProcessGroup, 'SIGKILL');
+  }
 }
 
 function reservePort() {
@@ -90,9 +125,18 @@ function cleanupRuntimeFirebaseConfig() {
 
 process.once('exit', cleanupRuntimeFirebaseConfig);
 for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.once(signal, () => {
-    cleanupRuntimeFirebaseConfig();
-    process.kill(process.pid, signal);
+  process.on(signal, () => {
+    if (shuttingDown) {
+      if (activeChild?.exitCode === null && activeChild.signalCode === null) {
+        signalChild(activeChild, activeChildOwnsProcessGroup, 'SIGKILL');
+      }
+      process.exit(signal === 'SIGINT' ? 130 : 143);
+    }
+    shuttingDown = true;
+    void stopActiveChild().finally(() => {
+      cleanupRuntimeFirebaseConfig();
+      process.exit(signal === 'SIGINT' ? 130 : 143);
+    });
   });
 }
 
@@ -168,7 +212,14 @@ try {
     '--project', 'demo-watershed',
     '--only', 'functions,firestore,auth,storage',
     localPreview ? 'node scripts/run-local-preview-suite.mjs' : 'node scripts/run-e2e-suite.mjs',
-  ], { cwd: appDir, env: emulatorEnvironment });
+  ], {
+    cwd: appDir,
+    env: emulatorEnvironment,
+    // GitHub can signal this runner's process group during cancellation.
+    // Isolate Firebase so it receives exactly one graceful shutdown signal;
+    // a stalled emulator tree is killed as a group only after the timeout.
+    detached: process.platform !== 'win32',
+  });
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

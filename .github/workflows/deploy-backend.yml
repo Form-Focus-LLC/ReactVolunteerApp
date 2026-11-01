@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  actions: read
 
 concurrency:
   group: firebase-production-backend
@@ -48,16 +49,22 @@ jobs:
             package-lock.json
             functions/package-lock.json
 
-      - name: Set up Java for Firebase emulators
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
       - name: Validate deployment variables
         run: |
           if [[ -z "$FIREBASE_PROJECT_ID" ]]; then
             echo "Missing GitHub Environment variable: FIREBASE_PROJECT_ID" >&2
+            exit 1
+          fi
+
+      - name: Require successful main CI for this exact production commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=main -f head_sha="$GITHUB_SHA" -f event=push -f status=success \
+            --jq '.workflow_runs | length')
+          if [[ "$count" -eq 0 ]]; then
+            echo 'Production backend deployment requires successful main CI for this exact commit.' >&2
             exit 1
           fi
 
@@ -68,15 +75,14 @@ jobs:
         working-directory: functions
         run: npm ci --workspaces=false --no-audit
 
-      - name: Install Chromium for integration tests
-        run: npx playwright install --with-deps chromium
-
-      - name: Run complete backend quality gate
+      - name: Build and validate the deployable backend
         run: |
           npm run audit:production
-          npm run ci
-          npm run test:rules
-          npm run test:e2e
+          npm run build --workspace functions
+          npm run verify:runtime-identities
+          npm run verify:storage-auth
+          node scripts/deploy-security-functions.mjs
+          node scripts/deploy-production-policy.mjs
 
       # Keep deployment credentials out of the quality gate and emulator runs.
       - name: Authenticate to Google Cloud for deployment

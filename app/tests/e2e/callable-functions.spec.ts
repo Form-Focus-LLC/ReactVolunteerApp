@@ -9,6 +9,7 @@ import path from 'node:path';
 import { forumAuthorKey, sanitizeCsvDocument } from '@watershed/shared';
 import AxeBuilder from '@axe-core/playwright';
 import { fileURLToPath } from 'node:url';
+import { signInThroughUi } from './helpers/auth';
 import {
   deleteApp,
   initializeApp as initializeClientApp,
@@ -1119,12 +1120,7 @@ test('profile and forum client errors are stored with searchable categories', as
 test('admin can preview and confirm a volunteer CSV in the accessible admin form', async ({ page }) => {
   const admin = await createSignedInUser({ admin: true });
   await page.goto('/admin/volunteers');
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Email', { exact: true }).fill(admin.email);
-  await dialog.getByLabel('Password', { exact: true }).fill(admin.password);
-  await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible();
+  await signInThroughUi(page, admin);
   await page.goto('/admin/volunteers');
   await expect(page.getByRole('heading', { name: /import volunteers from CSV/i })).toBeVisible();
   await page.getByLabel('Contact CSV file').setInputFiles({ name: 'volunteers.csv', mimeType: 'text/csv', buffer: Buffer.from('Email,Name\nvolunteer-import@example.test,New Volunteer') });
@@ -1206,12 +1202,7 @@ test('mailing admin UI selects recipients, manages groups, and confirms deletion
   const admin = await createSignedInUser({ admin: true });
   await setDoc('mailingList/ui-contact', { email: 'ui-contact@example.test', name: 'Test volunteer', status: 'subscribed', preferences: { newsletters: true, reminders: false } });
   await page.goto('/admin/mailing-list');
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-  const signIn = page.getByRole('dialog');
-  await signIn.getByLabel('Email', { exact: true }).fill(admin.email);
-  await signIn.getByLabel('Password', { exact: true }).fill(admin.password);
-  await signIn.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible();
+  await signInThroughUi(page, admin);
   await page.goto('/admin/mailing-list');
   await expect(page.getByRole('heading', { name: 'Newsletter editor' })).toBeVisible();
   await page.getByLabel('Create a mailing group').fill('Creek team');

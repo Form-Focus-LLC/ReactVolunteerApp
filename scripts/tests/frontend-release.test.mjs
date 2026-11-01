@@ -14,6 +14,45 @@ test('frontend workflow installs the browser required by desktop sign-in tests',
   assert.ok(install !== -1 && desktopTests > install, 'Chromium must be installed before desktop browser tests');
 });
 
+test('replaceable CI checks do not cancel or block active deployments', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const quality = workflow.slice(workflow.indexOf('  quality-gate:'), workflow.indexOf('  deploy-preview:'));
+  const deploy = workflow.slice(workflow.indexOf('  deploy-preview:'));
+  assert.match(quality, /group: ci-checks-\$\{\{ github\.ref \}\}/);
+  assert.match(quality, /cancel-in-progress: true/);
+  assert.match(deploy, /group: .*firebase-development-deploy/);
+  assert.match(deploy, /cancel-in-progress: false/);
+  assert.equal(workflow.indexOf('\nconcurrency:'), -1, 'workflow-level concurrency would queue checks behind deploys');
+});
+
+test('backend deployment reuses exact green main CI and keeps a narrow deploy preflight', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/deploy-backend.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/);
+  assert.match(workflow, /npm run build --workspace functions/);
+  assert.match(workflow, /npm run verify:runtime-identities/);
+  assert.match(workflow, /node scripts\/deploy-security-functions\.mjs --apply/);
+  assert.doesNotMatch(workflow, /npm run test:e2e/);
+  assert.match(workflow, /group: firebase-production-backend\s+cancel-in-progress: false/);
+});
+
+test('every production frontend entry point requires exact main CI and backend attestation', () => {
+  for (const filename of ['deploy-frontend.yml', 'deploy-hosting.yml']) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8');
+    assert.match(workflow, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/, filename);
+    assert.match(workflow, /VERIFY_PRODUCTION_RELEASE: 'true'/, filename);
+    assert.match(workflow, /node scripts\/frontend-release-scope\.mjs/, filename);
+  }
+});
+
+test('browser artifacts are retained after failures and cancellation', () => {
+  for (const filename of ['ci.yml', 'release.yml']) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8');
+    assert.match(workflow, /if: \$\{\{ failure\(\) \|\| cancelled\(\) \}\}/, filename);
+    assert.match(workflow, /app\/playwright-report\//, filename);
+    assert.match(workflow, /app\/test-results\//, filename);
+  }
+});
+
 test('only explicit frontend paths qualify', () => {
   assert.equal(isFrontendOnly(['app/src/components/shared/Markdown.tsx', 'app/tests/integration/markdownRender.test.tsx']), true);
   assert.equal(isFrontendOnly(['app/public/logo.svg', 'app/index.html']), true);
