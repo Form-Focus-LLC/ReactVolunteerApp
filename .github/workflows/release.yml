@@ -17,6 +17,10 @@ jobs:
     name: Verify and publish release
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    concurrency:
+      group: ci-emulator-checks
+      queue: max
+      cancel-in-progress: false
 
     steps:
       - name: Check out tagged source

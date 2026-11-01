@@ -14,11 +14,12 @@ jobs:
     name: Quality gate
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Checks are replaceable. Deployments use their own non-cancelable groups,
-    # so a newer check can run while an already-started deployment finishes.
+    # Share one queue across push, PR, and tagged-release emulator suites.
+    # Deployments keep their separate groups and can finish independently.
     concurrency:
-      group: ci-checks-${{ github.ref }}
-      cancel-in-progress: true
+      group: ci-emulator-checks
+      queue: max
+      cancel-in-progress: false
 
     steps:
       - name: Check out source

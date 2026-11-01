@@ -14,12 +14,16 @@ test('frontend workflow installs the browser required by desktop sign-in tests',
   assert.ok(install !== -1 && desktopTests > install, 'Chromium must be installed before desktop browser tests');
 });
 
-test('replaceable CI checks do not cancel or block active deployments', () => {
+test('emulator suites share a non-cancelling queue independent of deployments', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const release = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
   const quality = workflow.slice(workflow.indexOf('  quality-gate:'), workflow.indexOf('  deploy-preview:'));
+  const releaseQuality = release.slice(release.indexOf('  verify-and-publish:'));
   const deploy = workflow.slice(workflow.indexOf('  deploy-preview:'));
-  assert.match(quality, /group: ci-checks-\$\{\{ github\.ref \}\}/);
-  assert.match(quality, /cancel-in-progress: true/);
+  for (const gate of [quality, releaseQuality]) {
+    assert.match(gate, /group: ci-emulator-checks\s+queue: max\s+cancel-in-progress: false/);
+  }
+  assert.doesNotMatch(deploy, /group: ci-emulator-checks/);
   assert.match(deploy, /group: .*firebase-development-deploy/);
   assert.match(deploy, /cancel-in-progress: false/);
   assert.equal(workflow.indexOf('\nconcurrency:'), -1, 'workflow-level concurrency would queue checks behind deploys');

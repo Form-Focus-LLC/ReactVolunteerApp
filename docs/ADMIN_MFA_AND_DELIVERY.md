@@ -91,7 +91,7 @@ The `dev` configuration now uses the isolated `tillerystreettrail-dev` Firebase 
 
 ## Workflow behavior
 
-- `.github/workflows/ci.yml`: full quality gate for pushes and pull requests targeting `dev`, `staging`, or `main`; replaceable check jobs may be canceled by a newer revision, while already-started deployment jobs use separate non-canceling concurrency groups. A successful `dev` push deploys the isolated dev backend and persistent site. A successful `staging` push updates its 30-day Hosting preview channel.
+- `.github/workflows/ci.yml`: full quality gate for pushes and pull requests targeting `dev`, `staging`, or `main`; emulator suites share one non-canceling queue with tagged-release checks and run one at a time. Deployment jobs use separate non-canceling concurrency groups. A successful `dev` push deploys the isolated dev backend and persistent site. A successful `staging` push updates its 30-day Hosting preview channel.
 - `.github/workflows/deploy-frontend.yml`: live Hosting is a confirmed, protected, manual action from `main`; it requires exact-revision CI and either exact backend attestation or a proven frontend-only delta.
 - `.github/workflows/deploy-backend.yml`: requires successful CI for the exact selected `main` revision, rebuilds and validates the deployable Functions inventory, then deploys Functions in bounded batches and deploys Firestore/Storage policy. It does not rerun the full browser suite inside the credentialed deployment job.
 - `.github/workflows/release.yml`: tags continue to produce GitHub releases; tags do not deploy Firebase.
