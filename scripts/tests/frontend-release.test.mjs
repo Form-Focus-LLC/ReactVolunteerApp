@@ -30,10 +30,12 @@ test('backend deployment reuses exact green main CI and keeps a narrow deploy pr
   assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /run: test "\$CONFIRMATION" = deploy-production-backend/);
   assert.doesNotMatch(workflow, /if:[^\n]*confirmation/);
+  assert.doesNotMatch(workflow, /continue-on-error/);
   assert.match(workflow, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/);
   assert.match(workflow, /npm run build --workspace functions/);
   assert.match(workflow, /npm run verify:runtime-identities/);
   assert.match(workflow, /node scripts\/deploy-security-functions\.mjs --apply/);
+  assert.match(workflow, /node scripts\/deploy-production-policy\.mjs --apply/);
   assert.doesNotMatch(workflow, /npm run test:e2e/);
   assert.match(workflow, /group: firebase-production-backend\s+cancel-in-progress: false/);
 });
@@ -118,19 +120,20 @@ test('successful ancestor comparison preserves backend work left by failed deplo
 test('production requires exact backend attestation or a frontend-only delta from one', async t => {
   const env = {GITHUB_REF:'refs/heads/main', GITHUB_REPOSITORY:'owner/repo', GITHUB_SHA:'c'.repeat(40), GH_TOKEN:'test'};
   const base = 'a'.repeat(40);
-  const successfulJobs = {jobs:[{
-    name:'Verify and deploy production backend', conclusion:'success', steps:[
-      {name:'Deploy Functions in reviewed batches', conclusion:'success'},
-      {name:'Deploy Firestore and Storage policy', conclusion:'success'},
+  const successfulJobs = (sha, runAttempt = 1) => ({total_count:1, jobs:[{
+    name:'Verify and deploy production backend', status:'completed', conclusion:'success', head_sha:sha, run_attempt:runAttempt, steps:[
+      {name:'Deploy Functions in reviewed batches', status:'completed', conclusion:'success'},
+      {name:'Deploy Firestore and Storage policy', status:'completed', conclusion:'success'},
     ],
-  }]};
+  }]});
   t.mock.method(globalThis, 'fetch', async url => {
     if (url.pathname.endsWith('/deploy-backend.yml/runs')) {
       assert.equal(url.searchParams.get('event'), 'workflow_dispatch');
-      return {ok:true, json:async () => ({workflow_runs:[{id:10, head_sha:base}]})};
+      return {ok:true, json:async () => ({workflow_runs:[{id:10, head_sha:base, run_attempt:1}]})};
     }
     assert.match(url.pathname, /actions\/runs\/10\/jobs$/);
-    return {ok:true, json:async () => successfulJobs};
+    assert.equal(url.searchParams.get('filter'), 'latest');
+    return {ok:true, json:async () => successfulJobs(base)};
   });
   assert.equal(await verifyProductionRelease(env, (from, to) => {
     assert.equal(from, base); assert.equal(to, env.GITHUB_SHA);
@@ -139,20 +142,39 @@ test('production requires exact backend attestation or a frontend-only delta fro
   assert.equal(await verifyProductionRelease(env, () => ['app/src/index.css', 'functions/src/index.ts']), false);
 
   globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
-    ? {ok:true, json:async () => ({workflow_runs:[{id:11, head_sha:env.GITHUB_SHA}]})}
-    : {ok:true, json:async () => successfulJobs});
+    ? {ok:true, json:async () => ({workflow_runs:[{id:11, head_sha:env.GITHUB_SHA, run_attempt:2}]})}
+    : {ok:true, json:async () => successfulJobs(env.GITHUB_SHA, 2)});
   assert.equal(await verifyProductionRelease(env, () => { throw new Error('Exact attestations need no diff'); }), true);
 
   globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
-    ? {ok:true, json:async () => ({workflow_runs:[{id:12, head_sha:env.GITHUB_SHA}]})}
-    : {ok:true, json:async () => ({jobs:[{name:'Verify and deploy production backend', conclusion:'skipped', steps:[]}]})});
+    ? {ok:true, json:async () => ({workflow_runs:[{id:12, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:true, json:async () => ({total_count:1, jobs:[{name:'Verify and deploy production backend', status:'completed', conclusion:'skipped', head_sha:env.GITHUB_SHA, run_attempt:1, steps:[]}]})});
   await assert.rejects(() => verifyProductionRelease(env), /No successful ancestral production backend deployment/);
   globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
-    ? {ok:true, json:async () => ({workflow_runs:[{id:13, head_sha:env.GITHUB_SHA}]})}
-    : {ok:true, json:async () => ({jobs:[{...successfulJobs.jobs[0], steps:successfulJobs.jobs[0].steps.slice(0, 1)}]})});
+    ? {ok:true, json:async () => ({workflow_runs:[{id:13, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:true, json:async () => {
+      const payload = successfulJobs(env.GITHUB_SHA);
+      payload.jobs[0].steps.pop();
+      return payload;
+    }});
   await assert.rejects(() => verifyProductionRelease(env), /No successful ancestral production backend deployment/);
 
-  globalThis.fetch.mock.mockImplementation(async () => ({ok:false, status:403}));
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:14, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:true, json:async () => {
+      const payload = successfulJobs(env.GITHUB_SHA);
+      payload.jobs[0].steps.push({...payload.jobs[0].steps[0]});
+      return payload;
+    }});
+  await assert.rejects(() => verifyProductionRelease(env), /No successful ancestral production backend deployment/);
+
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:15, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:true, json:async () => ({total_count:2, jobs:successfulJobs(env.GITHUB_SHA).jobs})});
+  await assert.rejects(() => verifyProductionRelease(env), /incomplete page/);
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:16, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:false, status:403});
   await assert.rejects(() => verifyProductionRelease(env), /returned 403/);
 });
 
