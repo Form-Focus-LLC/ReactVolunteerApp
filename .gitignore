@@ -28,6 +28,7 @@ firebase-debug*.log
 app/.local-preview-dist/
 .firebase.dev.deploy.*.json
 .firebase.production-policy.*.json
+.firebase.frontend.*.json
 
 # Local generated documents and accidental cloud CLI artifacts.
 /output/

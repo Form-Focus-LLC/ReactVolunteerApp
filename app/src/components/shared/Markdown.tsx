@@ -8,6 +8,10 @@ export default function Markdown({ children, className = '' }) {
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          // Tailwind resets native markers; do not rely on the optional prose plugin.
+          ul: ({ children, className = '' }) => <ul className={`list-disc list-outside ps-6 ${className}`}>{children}</ul>,
+          ol: ({ children, start }) => <ol start={start} className="list-decimal list-outside ps-6">{children}</ol>,
+          li: ({ children, className = '' }) => <li className={`my-1 ${className}`}>{children}</li>,
           a: ({ href = '', ...props }) => href.startsWith('/')
             ? <AppLink {...props} to={href} />
             : <a {...props} href={href} target="_blank" rel="noopener noreferrer" />,

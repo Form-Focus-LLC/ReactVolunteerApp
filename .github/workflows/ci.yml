@@ -57,6 +57,7 @@ jobs:
 
       - name: Verify Firebase/runtime configuration
         run: |
+          node --test scripts/tests/frontend-release.test.mjs
           npm run verify:config
           npm run verify:preview-domains
 
@@ -123,9 +124,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ github.ref_name == 'dev' && 'development' || 'staging' }}
+    concurrency:
+      group: ${{ github.ref_name == 'dev' && 'firebase-development-deploy' || 'firebase-staging-hosting' }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
+      actions: read
     env:
       FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
       FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
@@ -144,6 +149,9 @@ jobs:
     steps:
       - name: Check out the verified commit
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -152,11 +160,15 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - name: Reject stale deployment commits
+        run: test "$(git ls-remote origin "$GITHUB_REF" | cut -f1)" = "$GITHUB_SHA"
+
+      - name: Select safe development deployment scope
+        id: scope
+        if: github.ref == 'refs/heads/dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/frontend-release-scope.mjs
 
       - name: Validate deployment variables
         shell: bash
@@ -177,8 +189,18 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --no-audit
 
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Deploy frontend-only development changes
+        if: github.ref == 'refs/heads/dev' && steps.scope.outputs.frontend_only == 'true'
+        run: node scripts/deploy-frontend.mjs --apply
+
       - name: Deploy isolated development backend and preview site
-        if: github.ref == 'refs/heads/dev'
+        if: github.ref == 'refs/heads/dev' && steps.scope.outputs.frontend_only != 'true'
         run: npm run deploy:dev -- --apply
 
       - name: Deploy stable staging preview channel
