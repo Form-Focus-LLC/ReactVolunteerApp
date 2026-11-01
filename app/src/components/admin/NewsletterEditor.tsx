@@ -60,7 +60,10 @@ export default function NewsletterEditor({ value, onChange, disabled, label = 'N
       const href = emailUrl(url.trim(), insert === 'image');
       if (insert === 'image') {
         if (!alt.trim() || alt.trim().length > 300) throw new Error('Describe the image with 1–300 characters of alt text.');
-        editor!.chain().focus().setImage({ src: href, alt: alt.trim() }).run();
+        // Adding artwork must not replace highlighted message text. Toolbar
+        // focus can leave a range selected, so insert after that range instead.
+        editor!.chain().focus().setTextSelection(editor!.state.selection.to)
+          .setImage({ src: href, alt: alt.trim() }).run();
       } else editor!.chain().focus().extendMarkRange('link').setLink({ href }).run();
       setInsert(null); setError('');
     } catch (err) { setError((err as Error).message); }

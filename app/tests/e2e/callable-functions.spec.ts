@@ -1164,11 +1164,14 @@ test('mailing admin UI selects recipients, manages groups, and confirms deletion
   await page.getByRole('button', { name: 'Underline', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('u')).toHaveText('Meet us Saturday.');
   await page.getByRole('button', { name: 'Bullet list', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Newsletter message', exact: true }).press('ControlOrMeta+End');
+  // Inserting artwork must retain the selected, formatted message text.
+  await page.getByRole('textbox', { name: 'Newsletter message', exact: true }).press('ControlOrMeta+a');
   await page.getByRole('button', { name: 'Image URL', exact: true }).click();
   await page.getByLabel('Public HTTPS image URL').fill('https://upload.wikimedia.org/newsletter-test.png');
   await page.getByLabel('Image description (alt text)').fill('Volunteers caring for the creek');
   await page.getByRole('button', { name: 'Insert image', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('u')).toHaveText('Meet us Saturday.');
+  await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('ul')).toHaveCount(1);
   await page.getByRole('button', { name: 'Save newsletter draft' }).click();
   await expect(page.getByText('Draft saved. No email was sent.')).toBeVisible();
   await page.reload();
