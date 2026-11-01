@@ -573,7 +573,7 @@ export const replyToProfileMessage = onCall(callableOptions, async (request) => 
 });
 
 export const saveSiteContent = onCall(callableOptions, async (request) => {
-  const { uid } = requireAdmin(request);
+  requireAdmin(request);
   const clean = sanitizeSiteContentForm(request.data ?? {});
   for (const [label, value] of [
     ['Mission', clean.mission],
@@ -594,7 +594,9 @@ export const saveSiteContent = onCall(callableOptions, async (request) => {
   await db.collection('siteContent').doc('main').set({
     ...clean,
     updatedAt: FieldValue.serverTimestamp(),
-    updatedBy: uid,
+    // Attribution belongs in the MFA-admin-only audit log below. Firestore
+    // cannot field-filter this otherwise-public presentation document.
+    updatedBy: FieldValue.delete(),
   }, { merge: true });
 
   if (oldPath && oldPath !== newPath) await deleteStorageFile(oldPath);

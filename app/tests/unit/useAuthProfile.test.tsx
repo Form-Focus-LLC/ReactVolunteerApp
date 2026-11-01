@@ -2,7 +2,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ listener: null as any, read: vi.fn(), currentUser: null as any }));
-vi.mock('firebase/auth', () => ({ onIdTokenChanged: vi.fn((_auth, callback) => { h.listener = callback; return vi.fn(); }) }));
+vi.mock('firebase/auth', () => ({
+  onIdTokenChanged: vi.fn((_auth, callback) => { h.listener = callback; return vi.fn(); }),
+  TotpMultiFactorGenerator: { FACTOR_ID: 'totp' },
+}));
 vi.mock('firebase/firestore', () => ({ doc: vi.fn(), getDocFromServer: h.read }));
 vi.mock('../../src/firebase', () => ({ auth: { get currentUser() { return h.currentUser; } }, db: {} }));
 vi.mock('../../src/utils/logError', () => ({ logError: vi.fn() }));
@@ -67,18 +70,37 @@ describe('account profile loading', () => {
   });
 
   it('keeps the page when a background token refresh cannot reread the profile', async () => {
+    h.currentUser.getIdTokenResult.mockResolvedValue({ claims: { admin: true, desktop_admin_mfa: true } });
     h.read.mockResolvedValue({ exists: () => true, data: () => ({ userName: 'member' }) });
     const { result } = renderHook(useAuth);
     await act(() => h.listener(h.currentUser));
+    await waitFor(() => expect(result.current.isAdmin).toBe(true));
+    h.currentUser.getIdTokenResult.mockResolvedValue({ claims: {} });
     h.read.mockRejectedValue(new Error('unavailable'));
     await act(() => h.listener(h.currentUser));
     expect(result.current.currentUser.userName).toBe('member');
+    expect(result.current.hasAdminClaim).toBe(false);
+    expect(result.current.hasAdminMfaSession).toBe(false);
+    expect(result.current.isAdmin).toBe(false);
     expect(result.current.accountLoadError).toBe('');
     expect(result.current.authLoading).toBe(false);
 
     // An explicit retry still reports the failure.
     await act(() => result.current.refreshUserProfile());
     expect(result.current.accountLoadError).toMatch(/could not load/i);
+  });
+
+  it('fails stale administrator UI closed when token refresh itself fails', async () => {
+    h.currentUser.getIdTokenResult.mockResolvedValue({ claims: { admin: true, desktop_admin_mfa: true } });
+    h.read.mockResolvedValue({ exists: () => true, data: () => ({ userName: 'admin' }) });
+    const { result } = renderHook(useAuth);
+    await act(() => h.listener(h.currentUser));
+    await waitFor(() => expect(result.current.isAdmin).toBe(true));
+
+    h.currentUser.getIdTokenResult.mockRejectedValue(new Error('offline'));
+    await act(() => h.listener(h.currentUser));
+    expect(result.current.currentUser.userName).toBe('admin');
+    expect(result.current.isAdmin).toBe(false);
   });
 
   it('only offers setup after verification and never for deleting accounts', () => {

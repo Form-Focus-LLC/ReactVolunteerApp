@@ -7,7 +7,7 @@ import { db } from '../lib/firebaseAdmin';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { recordAdminAction } from '../lib/adminAudit';
 import { parseContactCsv, sanitizeText } from '../shared';
-import { mailingRecordId, verifiedMailingMatches } from '../lib/mailingContacts';
+import { mailingAddressIndexRef, mailingRecordId, verifiedMailingMatches } from '../lib/mailingContacts';
 
 export const importContactsCsv = onCall(callableOptions, async request => {
   const { uid } = requireAdmin(request);
@@ -67,7 +67,8 @@ export const importContactsCsv = onCall(callableOptions, async request => {
       const ref = db.collection(target).doc(id);
       const byId = await tx.get(ref);
       const suppression = target === 'mailingList' ? await tx.get(db.doc(`mailingSuppressions/${id}`)) : null;
-      return { contact, ref, exists: existingEmails.has(contact.email) || byId.exists || suppression?.exists };
+      const indexRef = target === 'mailingList' ? mailingAddressIndexRef(contact.email) : null;
+      return { contact, ref, indexRef, exists: existingEmails.has(contact.email) || byId.exists || suppression?.exists };
     }));
     const profiles = matches.size ? await tx.getAll(...[...new Set(matches.values())].map(id => db.collection('users').doc(id))) : [];
     const validUsers = new Set(profiles.filter(doc => doc.exists && doc.data()?.accountStatus !== 'deleting'
@@ -89,6 +90,9 @@ export const importContactsCsv = onCall(callableOptions, async request => {
           ? { status: 'subscribed', preferences: { newsletters: preferences.newsletters, reminders: preferences.reminders }, addedAt: FieldValue.serverTimestamp(), consentSource: source, consentRecordedAt: FieldValue.serverTimestamp() }
           : { joinDate: FieldValue.serverTimestamp() }),
       });
+      if (entry.indexRef) {
+        tx.set(entry.indexRef, { contactIds: FieldValue.arrayUnion(entry.ref.id), createdAt: FieldValue.serverTimestamp() }, { merge: true });
+      }
     }
     const summary = { added, existing, duplicates: parsed.duplicates, excluded: parsed.excluded, total: parsed.total, dryRun: dryRun === true };
     if (run && !dryRun) tx.set(run, { ownerUid: uid, status: 'completed', fingerprint, target, result: summary, at: FieldValue.serverTimestamp() });

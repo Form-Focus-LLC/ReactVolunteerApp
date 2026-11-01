@@ -1,5 +1,5 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { mailingRecordId } from '../lib/mailingContacts';
+import { mailingAddressIndexRef, mailingAddressIndexStateRef, mailingRecordId } from '../lib/mailingContacts';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { clientIp, requireAuth } from '../lib/guards';
@@ -40,20 +40,40 @@ export const submitVolunteerSignup = onCall(callableOptions, async (request) => 
 
 export const subscribeMailingList = onCall(callableOptions, async (request) => {
   await enforceRateLimit({ key: `mailingList:${clientIp(request)}`, max: 5, windowSeconds: 3600 });
+  await enforceRateLimit({ key: 'mailingListGlobal', max: 200, windowSeconds: 3600 });
 
   const email = sanitizeEmail(request.data?.email);
   if (!email) throw new HttpsError('invalid-argument', 'Please enter a valid email address.');
 
   await db.runTransaction(async tx => {
-    if ((await tx.get(db.doc(`mailingSuppressions/${mailingRecordId(email)}`))).exists) return;
-    const existing = await tx.get(db.collection('mailingList').limit(10001));
-    if (existing.size > 10000) throw new HttpsError('resource-exhausted', 'Please contact an administrator to join the mailing list.');
-    if (existing.docs.some(doc => sanitizeEmail(doc.data().email) === email)) return;
     const ref = db.collection('mailingList').doc(mailingRecordId(email));
-    tx.create(ref, { email, contactId: ref.id, source: 'website', status: 'subscribed', preferences: { newsletters: true, reminders: false },
-      consentSource: 'Website newsletter signup', consentRecordedAt: FieldValue.serverTimestamp(), addedAt: FieldValue.serverTimestamp() });
+    const indexRef = mailingAddressIndexRef(email);
+    const [migration, suppression, index, existing] = await Promise.all([
+      tx.get(mailingAddressIndexStateRef()),
+      tx.get(db.doc(`mailingSuppressions/${mailingRecordId(email)}`)),
+      tx.get(indexRef),
+      tx.get(ref),
+    ]);
+    // The one-time index migration prevents a mixed-case/random-ID legacy
+    // contact from being bypassed without scanning the list in a public call.
+    if (migration.data()?.complete !== true) {
+      throw new HttpsError('unavailable', 'Newsletter signup is temporarily unavailable. Please try again later.');
+    }
+    if (suppression.exists || index.exists || existing.exists) return;
+    tx.create(ref, {
+      email,
+      contactId: ref.id,
+      source: 'website',
+      status: 'pending-confirmation',
+      mailboxConfirmationRequired: true,
+      preferences: { newsletters: true, reminders: false },
+      consentSource: 'Website newsletter signup',
+      consentRecordedAt: FieldValue.serverTimestamp(),
+      addedAt: FieldValue.serverTimestamp(),
+    });
+    tx.create(indexRef, { contactIds: [ref.id], createdAt: FieldValue.serverTimestamp() });
   });
-  return { ok: true };
+  return { ok: true, pendingConfirmation: true };
 });
 
 export const submitProfileMessage = onCall(callableOptions, async (request) => {

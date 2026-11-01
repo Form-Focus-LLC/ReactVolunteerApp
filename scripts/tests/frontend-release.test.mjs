@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { isFrontendOnly, changesSince, selectScope } from '../frontend-release-scope.mjs';
+import { isFrontendOnly, changesSince, selectScope, verifyProductionRelease } from '../frontend-release-scope.mjs';
 import { hostingConfig } from '../deploy-frontend.mjs';
 
 test('frontend workflow installs the browser required by desktop sign-in tests', () => {
@@ -71,6 +71,26 @@ test('successful ancestor comparison preserves backend work left by failed deplo
   };
   assert.equal(await selectScope(env, diff), false);
   assert.equal(await selectScope(env, () => ['app/src/index.css']), true);
+});
+
+test('production requires exact backend attestation or a frontend-only delta from one', async t => {
+  const env = {GITHUB_REF:'refs/heads/main', GITHUB_REPOSITORY:'owner/repo', GITHUB_SHA:'c'.repeat(40), GH_TOKEN:'test'};
+  const base = 'a'.repeat(40);
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.match(url.pathname, /deploy-backend\.yml\/runs$/);
+    assert.equal(url.searchParams.get('event'), 'workflow_dispatch');
+    return {ok:true, json:async () => ({workflow_runs:[{id:10, head_sha:base}]})};
+  });
+  assert.equal(await verifyProductionRelease(env, (from, to) => {
+    assert.equal(from, base); assert.equal(to, env.GITHUB_SHA);
+    return ['app/src/index.css'];
+  }), true);
+  assert.equal(await verifyProductionRelease(env, () => ['app/src/index.css', 'functions/src/index.ts']), false);
+
+  globalThis.fetch.mock.mockImplementation(async () => ({ok:true, json:async () => ({workflow_runs:[{id:11, head_sha:env.GITHUB_SHA}]})}));
+  assert.equal(await verifyProductionRelease(env, () => { throw new Error('Exact attestations need no diff'); }), true);
+  globalThis.fetch.mock.mockImplementation(async () => ({ok:false, status:403}));
+  await assert.rejects(() => verifyProductionRelease(env), /returned 403/);
 });
 
 const base = JSON.parse(readFileSync(new URL('../../firebase.json', import.meta.url), 'utf8'));

@@ -45,8 +45,40 @@ export async function selectScope(env = process.env, diff = changesSince) {
   return false;
 }
 
+export async function verifyProductionRelease(env = process.env, diff = changesSince) {
+  if (env.GITHUB_REF !== 'refs/heads/main') throw new Error('Production release verification requires main.');
+  const url = new URL(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/deploy-backend.yml/runs`);
+  url.search = new URLSearchParams({branch:'main', event:'workflow_dispatch', status:'success', per_page:'100'}).toString();
+  const response = await fetch(url, {
+    headers:{Authorization:`Bearer ${env.GH_TOKEN}`, Accept:'application/vnd.github+json'},
+    signal:AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw new Error(`Backend deployment history lookup returned ${response.status}`);
+  const {workflow_runs: runs} = await response.json();
+  for (const run of runs) {
+    if (run.head_sha === env.GITHUB_SHA) {
+      console.log(`Exact backend deployment attestation: run ${run.id} (${run.head_sha}).`);
+      return true;
+    }
+    try {
+      const files = diff(run.head_sha, env.GITHUB_SHA);
+      console.log(`Production backend baseline: successful deployment ${run.id} (${run.head_sha}); ${files.length} changed paths.`);
+      return isFrontendOnly(files);
+    } catch {
+      // Ignore deleted/force-pushed/non-ancestor deployment history.
+    }
+  }
+  throw new Error('No successful ancestral production backend deployment could be verified.');
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const frontendOnly = await selectScope();
-  console.log(`Frontend-only deployment: ${frontendOnly}`);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `frontend_only=${frontendOnly}\n`);
+  if (process.env.VERIFY_PRODUCTION_RELEASE === 'true') {
+    const safe = await verifyProductionRelease();
+    if (!safe) throw new Error('Production contains backend, rules, dependency, configuration, or unknown changes not covered by the last successful backend deployment.');
+    console.log('Production Hosting release is covered by backend attestation or a proven frontend-only delta.');
+  } else {
+    const frontendOnly = await selectScope();
+    console.log(`Frontend-only deployment: ${frontendOnly}`);
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `frontend_only=${frontendOnly}\n`);
+  }
 }

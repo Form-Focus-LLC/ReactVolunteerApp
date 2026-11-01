@@ -6,8 +6,11 @@ export const emptyMailingAudience = (): MailingAudience => ({ topic: 'newsletter
 /** No inferred consent from membership, imports without evidence, or old status. */
 export function mailingEligibility(contact: {
   status?: string; archivedAt?: unknown; unsubscribedAt?: unknown; deletedAt?: unknown;
+  source?: string; mailboxConfirmedAt?: unknown;
   preferences?: Partial<Record<MailingTopic, boolean>>;
 }, topic: MailingTopic): boolean {
   return contact.status === 'subscribed' && !contact.archivedAt && !contact.unsubscribedAt
-    && !contact.deletedAt && contact.preferences?.[topic] === true;
+    && !contact.deletedAt
+    && (contact.source !== 'website' || !!contact.mailboxConfirmedAt)
+    && contact.preferences?.[topic] === true;
 }

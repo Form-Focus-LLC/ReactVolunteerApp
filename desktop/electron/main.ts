@@ -2,6 +2,12 @@
 import { app, BrowserWindow, ipcMain, protocol, session, shell } from 'electron';
 import path from 'node:path';
 import { browserSignIn } from './browserSignIn';
+import {
+  desktopProtocolPath,
+  externalHttpsUrl,
+  isAllowedDesktopNavigation,
+  isAllowedDevelopmentNavigation,
+} from '../src/appProtocol';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const APP_SCHEME = 'app';
@@ -18,7 +24,7 @@ const DEVELOPMENT_CSP = [
 const PRODUCTION_CSP = [
   "default-src 'self'",
   "connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://firebasestorage.googleapis.com",
-  "img-src 'self' https: data: blob:",
+  "img-src 'self' data: blob: https://tillerystreetvolunteers.org https://cdnjs.cloudflare.com https://*.tile.openstreetmap.org https://commons.wikimedia.org https://upload.wikimedia.org https://d9-wret.s3.us-west-2.amazonaws.com https://firebasestorage.googleapis.com",
   "style-src 'self' 'unsafe-inline'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "font-src 'self' blob: data:",
@@ -46,11 +52,14 @@ function createWindow() {
 
   // Block all navigation away from the app and open external links in the OS browser.
   win.webContents.on('will-navigate', (e, url) => {
-    const ok = DEV_URL ? url.startsWith(DEV_URL) : url.startsWith(`${APP_SCHEME}://${APP_HOST}`);
+    const ok = DEV_URL
+      ? isAllowedDevelopmentNavigation(url, DEV_URL)
+      : isAllowedDesktopNavigation(url);
     if (!ok) { e.preventDefault(); }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https:')) shell.openExternal(url);
+    const external = externalHttpsUrl(url);
+    if (external) shell.openExternal(external);
     return { action: 'deny' };
   });
 
@@ -85,9 +94,9 @@ app.whenReady().then(() => {
   // Serve built renderer files under app://admin-desktop/ so callables see a
   // stable Origin that matches the CORS allowlist.
   protocol.registerFileProtocol(APP_SCHEME, (request, callback) => {
-    const url = new URL(request.url);
+    const requestedPath = desktopProtocolPath(request.url);
+    if (!requestedPath) return callback({ error: -10 });
     const rendererRoot = path.resolve(__dirname, '../dist');
-    const requestedPath = decodeURIComponent(url.pathname).replace(/^\/+/, '');
     const file = path.resolve(rendererRoot, requestedPath);
     if (file !== rendererRoot && !file.startsWith(`${rendererRoot}${path.sep}`)) return callback({ error: -10 });
     callback({ path: file });

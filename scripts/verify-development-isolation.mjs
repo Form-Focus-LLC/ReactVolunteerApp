@@ -32,8 +32,11 @@ assert.ok(!JSON.stringify(config).includes('https://us-central1-tillerystreettra
 assert.ok(JSON.stringify(base).includes('https://us-central1-tillerystreettrail.cloudfunctions.net'), 'Production config was mutated');
 const csp = value => value.hosting.headers.flatMap(rule => rule.headers).find(header => header.key === 'Content-Security-Policy').value;
 const directive = (value, name) => value.split(';').map(part => part.trim()).find(part => part.startsWith(`${name} `));
-assert.ok(directive(csp(config), 'img-src').split(' ').includes('https:'), 'Dev email image previews need HTTPS images');
-assert.ok(directive(csp(base), 'img-src').split(' ').includes('https:'), 'Production email previews need HTTPS images too');
+assert.ok(!directive(csp(config), 'img-src').split(' ').includes('https:'), 'Dev image policy must not allow every HTTPS host');
+assert.ok(!directive(csp(base), 'img-src').split(' ').includes('https:'), 'Production image policy must not allow every HTTPS host');
+for (const source of ['https://tillerystreetvolunteers.org', 'https://*.tile.openstreetmap.org', 'https://firebasestorage.googleapis.com']) {
+  assert.ok(directive(csp(base), 'img-src').split(' ').includes(source), `Missing required image source: ${source}`);
+}
 assert.equal(directive(csp(config), 'img-src'), directive(csp(base), 'img-src'));
 for (const name of ['script-src', 'frame-src', 'style-src']) assert.equal(directive(csp(config), name), directive(csp(base), name));
 const script = `

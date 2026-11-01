@@ -16,7 +16,7 @@ describe('Brevo campaign adapter', () => {
     vi.stubGlobal('fetch', fetch); const api = await load();
     const content = api.newsletterContent({ subject: 'Cleanup', body: '<script>ignored</script>', richDoc: { type: 'doc', content: [
       { type: 'paragraph', content: [{ type: 'text', text: 'Bring gloves', marks: [{ type: 'underline' }] }] },
-      { type: 'image', attrs: { src: 'https://example.org/cleanup.jpg', alt: 'Our cleanup team' } },
+      { type: 'image', attrs: { src: 'https://tillerystreetvolunteers.org/newsletter/cleanup.jpg', alt: 'Our cleanup team' } },
     ] } });
     expect(content.body).toContain('Bring gloves'); expect(content.body).not.toContain('script');
     await api.createNewsletterTest(content, 'formatted');

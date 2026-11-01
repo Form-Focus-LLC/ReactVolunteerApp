@@ -176,15 +176,52 @@ async function summarizeExistingDocuments(uid: string): Promise<{ storedCount: n
   };
 }
 
-async function updatePublishedMetadata(path: unknown, published: boolean): Promise<void> {
+type PublicationMetadataResult = {
+  downloadTokensRevoked: boolean;
+  downloadTokenRotatedAt: string;
+};
+
+async function updatePublishedMetadata(
+  path: unknown,
+  published: boolean,
+): Promise<PublicationMetadataResult> {
   const cleanPath = cleanStoragePath(path);
-  if (!cleanPath) return;
+  if (!cleanPath) return { downloadTokensRevoked: false, downloadTokenRotatedAt: '' };
+  const file = adminStorage.bucket().file(cleanPath);
   try {
-    await adminStorage.bucket().file(cleanPath).setMetadata({
-      metadata: { published: published ? 'true' : 'false' },
+    const [before] = await file.getMetadata();
+    const previousTokens = downloadTokens(before.metadata?.firebaseStorageDownloadTokens);
+    const downloadTokensRevoked = !published && previousTokens.length > 0;
+    const downloadTokenRotatedAt = downloadTokensRevoked
+      ? new Date().toISOString()
+      : sanitizeText(before.metadata?.downloadTokenRotatedAt);
+
+    await file.setMetadata({
+      metadata: {
+        published: published ? 'true' : 'false',
+        ...(downloadTokensRevoked ? {
+          firebaseStorageDownloadTokens: randomUUID(),
+          downloadTokenRotatedAt,
+        } : {}),
+      },
     });
+    if (downloadTokensRevoked) {
+      // The Storage emulator keeps a separate token registry. Production
+      // revocation is performed by replacing the object's token metadata.
+      await deleteEmulatorDownloadTokens(file.bucket.name, cleanPath, previousTokens);
+    }
+
+    const [after] = await file.getMetadata();
+    const currentTokens = downloadTokens(after.metadata?.firebaseStorageDownloadTokens);
+    if (after.metadata?.published !== (published ? 'true' : 'false')) {
+      throw new Error('Storage did not persist the requested document publication state.');
+    }
+    if (!published && previousTokens.some(token => currentTokens.includes(token))) {
+      throw new Error('Storage did not revoke every previous Firebase download token.');
+    }
+    return { downloadTokensRevoked, downloadTokenRotatedAt };
   } catch (err: any) {
-    if (err?.code === 404) return;
+    if (err?.code === 404) return { downloadTokensRevoked: false, downloadTokenRotatedAt: '' };
     throw err;
   }
 }
@@ -423,33 +460,7 @@ export const setAdminStorageObjectPublished = onCall(callableOptions, async (req
     throw new HttpsError('failed-precondition', 'Only safe PDF, PNG, or JPEG document objects can be public.');
   }
 
-  const previousTokens = downloadTokens(metadata.metadata?.firebaseStorageDownloadTokens);
-  const downloadTokensRevoked = !published && previousTokens.length > 0;
-  let rotatedAt = sanitizeText(metadata.metadata?.downloadTokenRotatedAt);
-
-  if (downloadTokensRevoked) {
-    // Replacing the token revokes every previously shared download URL while
-    // retaining one undisclosed capability token. The emulator models tokens
-    // separately, so remove its old values through its token endpoint too.
-    const replacementToken = randomUUID();
-    await file.setMetadata({
-      metadata: {
-        published: 'false',
-        firebaseStorageDownloadTokens: replacementToken,
-      },
-    });
-    await deleteEmulatorDownloadTokens(file.bucket.name, path, previousTokens);
-
-    const [updatedMetadata] = await file.getMetadata();
-    const remainingTokens = downloadTokens(updatedMetadata.metadata?.firebaseStorageDownloadTokens);
-    if (previousTokens.some(token => remainingTokens.includes(token))) {
-      throw new Error('Storage did not revoke every previous Firebase download token.');
-    }
-    rotatedAt = new Date().toISOString();
-    await file.setMetadata({ metadata: { downloadTokenRotatedAt: rotatedAt } });
-  } else {
-    await file.setMetadata({ metadata: { published: published ? 'true' : 'false' } });
-  }
+  const publication = await updatePublishedMetadata(path, published);
 
   const [finalMetadata] = await file.getMetadata();
   const hasDownloadToken = downloadTokens(finalMetadata.metadata?.firebaseStorageDownloadTokens).length > 0;
@@ -460,9 +471,19 @@ export const setAdminStorageObjectPublished = onCall(callableOptions, async (req
     resourceType: 'storage-object',
     resourceId: path,
     tags: ['document', 'storage'],
-    details: { published, downloadTokensRevoked, downloadTokenRotatedAt: rotatedAt },
+    details: {
+      published,
+      downloadTokensRevoked: publication.downloadTokensRevoked,
+      downloadTokenRotatedAt: publication.downloadTokenRotatedAt,
+    },
   });
-  return { path, published, hasDownloadToken, downloadTokensRevoked, downloadTokenRotatedAt: rotatedAt };
+  return {
+    path,
+    published,
+    hasDownloadToken,
+    downloadTokensRevoked: publication.downloadTokensRevoked,
+    downloadTokenRotatedAt: publication.downloadTokenRotatedAt,
+  };
 });
 
 // Reserves the only Storage paths a member may create. Quota state is updated
@@ -666,8 +687,18 @@ export const createAdminDocumentRecord = onCall(callableOptions, request => fina
 // Storage URL. Authorization is rechecked on every request, including unpublish.
 // A 10 MB binary expands in JSON/base64. Bound in-instance concurrency so
 // simultaneous previews cannot multiply those buffers beyond runtime memory.
-export const getDocumentContent = onCall({ ...callableOptions, memory: '256MiB', concurrency: 1 }, async request => {
-  await enforceRateLimit({ key: `documentContent:${request.auth?.uid || clientIp(request)}`, max: 120, windowSeconds: 3600 });
+export const getDocumentContent = onCall({
+  ...callableOptions,
+  memory: '256MiB',
+  concurrency: 1,
+  maxInstances: 4,
+}, async request => {
+  const anonymous = !request.auth;
+  await enforceRateLimit({
+    key: `documentContent:${request.auth?.uid || clientIp(request)}`,
+    max: anonymous ? 10 : 120,
+    windowSeconds: 3600,
+  });
   let storagePath: string;
   if (request.data?.storagePath) {
     // Inventory previews may refer to preserved originals with no current record.
@@ -692,6 +723,15 @@ export const getDocumentContent = onCall({ ...callableOptions, memory: '256MiB',
     }
     storagePath = requireDocumentStorageObjectPath(data.storagePath);
     if (!storagePath.startsWith(`documents/${data.userId}/`)) throw new HttpsError('failed-precondition', 'Invalid document reference.');
+    if (anonymous) {
+      // Anonymous previews are intentionally budgeted both globally and per
+      // document so distributed clients cannot multiply 10 MiB/base64 egress
+      // solely by rotating IP addresses.
+      await Promise.all([
+        enforceRateLimit({ key: 'documentContentAnonymousGlobal', max: 100, windowSeconds: 3600 }),
+        enforceRateLimit({ key: `documentContentAnonymousDocument:${id}`, max: 30, windowSeconds: 3600 }),
+      ]);
+    }
   }
   const metadata = await getVerifiedMetadata(storagePath);
   const contentType = normalizedContentType(metadata.contentType);

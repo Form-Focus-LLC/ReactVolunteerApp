@@ -5,6 +5,8 @@ import { adminAuth, db } from './firebaseAdmin';
 import { sanitizeEmail } from '../shared';
 
 export const mailingRecordId = (email: string) => `csv-${createHash('sha256').update(email).digest('hex')}`;
+export const mailingAddressIndexRef = (email: string) => db.collection('mailingAddressIndex').doc(mailingRecordId(email));
+export const mailingAddressIndexStateRef = () => db.collection('systemState').doc('mailingAddressIndex');
 export function mailingIds(value: unknown): string[] {
   if (!Array.isArray(value) || !value.length || value.length > 200 || value.some(id => typeof id !== 'string' || !id || id.length > 150 || id.includes('/'))) {
     throw new HttpsError('invalid-argument', 'Select between 1 and 200 valid mailing records.');
