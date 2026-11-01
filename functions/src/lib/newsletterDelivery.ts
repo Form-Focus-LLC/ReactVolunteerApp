@@ -58,6 +58,13 @@ export async function blockBrevoNewsletterAddress(email: string): Promise<void> 
   catch (error) { if (!(error instanceof BrevoFailure) || error.statusCode !== 404) throw error; }
 }
 
+export async function blockDeletedBrevoContact(id: unknown): Promise<void> {
+  if (!Number.isSafeInteger(id) || Number(id) <= 0) throw new Error('Invalid provider contact ID');
+  // The numeric provider ID lets deletion reconciliation avoid retaining the
+  // raw email address after its local contact/token records are erased.
+  await blockBrevoNewsletterAddress(String(id));
+}
+
 export async function newsletterUnsubscribeUrl(email: string): Promise<string> {
   const token = await db.runTransaction(async tx => {
     const ref = db.doc(`newsletterPrivateAddresses/${mailingRecordId(email)}`);
@@ -99,11 +106,13 @@ export async function syncNewsletterContact(email: string, listId: number): Prom
   const attributes = { NEWSLETTER_UNSUBSCRIBE_URL: await newsletterUnsubscribeUrl(email), _PIXEL_TRACKING_CONSENT: false };
   if (exists) await brevo(`contacts/${encodeURIComponent(email)}`, { listIds: [listId], attributes }, 'PUT');
   else await brevo('contacts', { email, listIds: [listId], attributes });
-  const verified = await brevo<{ email: string; emailBlacklisted: boolean; attributes?: Record<string, unknown> }>(`contacts/${encodeURIComponent(email)}`);
+  const verified = await brevo<{ id: number; email: string; emailBlacklisted: boolean; attributes?: Record<string, unknown> }>(`contacts/${encodeURIComponent(email)}`);
   if (sanitizeEmail(verified.email) !== email || verified.attributes?._PIXEL_TRACKING_CONSENT !== false
     || verified.attributes?.NEWSLETTER_UNSUBSCRIBE_URL !== attributes.NEWSLETTER_UNSUBSCRIBE_URL) {
     throw new BrevoFailure(true, 'Brevo did not retain the no-tracking preference and unsubscribe link. Delivery remains blocked.');
   }
+  if (!Number.isSafeInteger(verified.id) || verified.id <= 0) throw new Error('Invalid provider contact ID');
+  await mailingAddressIndexRef(email).set({ brevoContactId: verified.id }, { merge: true });
   if (verified.emailBlacklisted) { await suppressNewsletterAddress(email, 'provider-blocked'); return false; }
   return true;
 }

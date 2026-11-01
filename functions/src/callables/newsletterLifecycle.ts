@@ -7,7 +7,7 @@ import { db } from '../lib/firebaseAdmin';
 import { sanitizeEmail } from '../shared';
 import { newsletterConfigured, newsletterSecrets } from '../lib/brevoCampaigns';
 import { enforceRateLimit } from '../lib/rateLimiter';
-import { addressEligible, blockBrevoNewsletterAddress, deliverySettings, reportNewsletterFailure, suppressNewsletterAddress, syncNewsletterContact, unsubscribeWithToken, validWebhookAuthorization } from '../lib/newsletterDelivery';
+import { addressEligible, blockBrevoNewsletterAddress, blockDeletedBrevoContact, deliverySettings, reportNewsletterFailure, suppressNewsletterAddress, syncNewsletterContact, unsubscribeWithToken, validWebhookAuthorization } from '../lib/newsletterDelivery';
 import { newsletterSuppressionScope } from '../../../shared/src/mailingPolicy';
 
 const options = { region: runtimeConfig.region, serviceAccount: runtimeIdentity.notify, maxInstances: 2, timeoutSeconds: 60 };
@@ -59,7 +59,14 @@ export const reconcileNewsletterContacts = onSchedule({
       if (typeof id !== 'string' || id.includes('/')) continue;
       const contact = (await db.doc(`mailingList/${id}`).get()).data();
       const email = sanitizeEmail(contact?.email);
-      if (!email) continue;
+      if (!email) {
+        // A local deletion retains only its digest index and provider ID, not
+        // a raw address. Still propagate that deletion's suppression to Brevo.
+        if (index.data().brevoContactId && (await db.doc(`mailingSuppressions/${index.id}`).get()).exists) {
+          await blockDeletedBrevoContact(index.data().brevoContactId);
+        }
+        continue;
+      }
       if (await addressEligible(email)) await syncNewsletterContact(email, settings!.listId);
       else await blockBrevoNewsletterAddress(email);
     }

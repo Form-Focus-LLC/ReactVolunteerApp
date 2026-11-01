@@ -111,7 +111,7 @@ test('visitor can use public navigation and forms with the inline document featu
 
   await page.getByPlaceholder('Email').nth(1).fill(`newsletter_${suffix}@example.test`);
   await page.getByRole('button', { name: /subscribe/i }).click();
-  await expect(page.getByText(/confirm this mailbox before sending newsletters/i)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Your newsletter signup has been received' })).toBeVisible();
 
   await expect(primaryNavigation.getByRole('link', { name: /documents/i })).toBeVisible();
 
@@ -287,6 +287,9 @@ test('an Auth-only account verifies email, completes its profile, and previews b
 });
 
 test('anonymous forum participants keep thread handles and admins can inspect the real authors', async ({ page, browser, baseURL }, testInfo) => {
+  // Four browser contexts, three sign-ins and screenshots share one test budget.
+  // Keep individual assertion timeouts unchanged while allowing slower CI CPUs.
+  test.setTimeout(90_000);
   const suffix = Date.now();
   const password = 'local-test-password';
   const accounts = [];

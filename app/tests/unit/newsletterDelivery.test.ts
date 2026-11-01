@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ brevo: vi.fn(), get: vi.fn(), set: vi.fn(), create: vi.fn() }));
 vi.mock('../../../functions/src/lib/firebaseAdmin', () => ({ db: {
-  doc: (path: string) => ({ path }), collection: (name: string) => ({ doc: (id: string) => ({ path: `${name}/${id}` }) }),
+  doc: (path: string) => ({ path }), collection: (name: string) => ({ doc: (id: string) => ({ path: `${name}/${id}`, set: mocks.set }) }),
   runTransaction: (fn: (tx: unknown) => unknown) => fn({ get: mocks.get, set: mocks.set, create: mocks.create }),
 } }));
 vi.mock('../../../functions/src/lib/brevoCampaigns', async importOriginal => ({
@@ -9,7 +9,7 @@ vi.mock('../../../functions/src/lib/brevoCampaigns', async importOriginal => ({
   brevo: mocks.brevo, newsletterEmulated: () => false,
 }));
 vi.mock('../../../functions/src/lib/environment', () => ({ projectId: 'demo-watershed', siteUrl: 'https://example.test' }));
-import { subscriberNewsletterHtml, syncNewsletterContact, tokenHash, validWebhookAuthorization } from '../../../functions/src/lib/newsletterDelivery';
+import { blockDeletedBrevoContact, subscriberNewsletterHtml, syncNewsletterContact, tokenHash, validWebhookAuthorization } from '../../../functions/src/lib/newsletterDelivery';
 beforeEach(() => { mocks.brevo.mockReset(); mocks.get.mockReset(); mocks.set.mockReset(); mocks.create.mockReset(); });
 describe('Newsletter delivery safeguards', () => {
   it('requires the exact webhook bearer secret and rejects malformed hashes', () => {
@@ -36,9 +36,16 @@ describe('Newsletter delivery safeguards', () => {
     const attributes = { _PIXEL_TRACKING_CONSENT: false, NEWSLETTER_UNSUBSCRIBE_URL: `https://example.test/newsletter/unsubscribe#${token}` };
     mocks.get.mockResolvedValue({ data: () => ({ token }) });
     mocks.brevo.mockResolvedValueOnce({ email, emailBlacklisted: false }).mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ email, emailBlacklisted: false, attributes });
+      .mockResolvedValueOnce({ id: 7, email, emailBlacklisted: false, attributes });
     expect(await syncNewsletterContact(email, 2)).toBe(true);
     expect(mocks.brevo).toHaveBeenNthCalledWith(2, 'contacts/person%40example.test', { listIds: [2], attributes }, 'PUT');
+    expect(mocks.set).toHaveBeenCalledWith({ brevoContactId: 7 }, { merge: true });
+  });
+  it('propagates deleted-contact blocks using a provider ID without a retained email', async () => {
+    mocks.brevo.mockResolvedValue(undefined);
+    await blockDeletedBrevoContact(7);
+    expect(mocks.brevo).toHaveBeenCalledExactlyOnceWith('contacts/7', { emailBlacklisted: true }, 'PUT');
+    await expect(blockDeletedBrevoContact('../contacts')).rejects.toThrow('Invalid provider contact ID');
   });
   it('fails closed when the provider ignores the privacy attribute', async () => {
     mocks.get.mockResolvedValue({ data: () => ({ token: 'a'.repeat(64) }) });

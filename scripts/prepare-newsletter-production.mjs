@@ -73,7 +73,7 @@ if (process.argv.includes('--verify-live')) {
   assert.ok(members.length > 0 && members.length === list.count, 'Review the initial provider audience.');
   for (const contact of members) {
     assert.equal(contact.attributes?._PIXEL_TRACKING_CONSENT, false, 'Every synced contact must refuse tracking.');
-    assert.match(contact.attributes?.NEWSLETTER_UNSUBSCRIBE_URL || '', /^https:\/\/tillerystreetvolunteers\.org\/newsletter\/unsubscribe#[a-f0-9]{64}$/);
+    assert.ok(/^https:\/\/tillerystreetvolunteers\.org\/newsletter\/unsubscribe#[a-f0-9]{64}$/.test(contact.attributes?.NEWSLETTER_UNSUBSCRIBE_URL || ''), 'Invalid unsubscribe URL; token intentionally omitted from diagnostics.');
   }
   const alert = await google(`https://monitoring.googleapis.com/v3/${current.alertPolicy}`);
   assert.equal(alert.enabled, true); assert.ok(alert.notificationChannels?.length);
