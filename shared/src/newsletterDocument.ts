@@ -2,6 +2,7 @@
 export type EmailMark = { type: string; attrs?: { href: string } };
 export type EmailNode = { type: string; text?: string; attrs?: Record<string, string | number>; marks?: EmailMark[]; content?: EmailNode[] };
 export const emailEscape = (text: string) => text.replace(/[&<>"'{}]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '{': '&#123;', '}': '&#125;' })[c]!);
+const NEWSLETTER_IMAGE_HOSTS = new Set(['tillerystreetvolunteers.org']);
 
 export function emailUrl(input: unknown, image = false): string {
   if (typeof input !== 'string' || input.length > 2048 || /[\x00-\x20{}]/.test(input)) throw new Error('Use a public HTTPS URL without spaces or template variables.');
@@ -11,6 +12,9 @@ export function emailUrl(input: unknown, image = false): string {
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')
     || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':')
     || /(?:^|\.)(localhost|local|internal|test|invalid)$/.test(url.hostname)) throw new Error('Use a public HTTPS URL, not a local address or embedded image.');
+  if (image && !NEWSLETTER_IMAGE_HOSTS.has(url.hostname)) {
+    throw new Error('Newsletter images must be published on tillerystreetvolunteers.org.');
+  }
   return url.href;
 }
 

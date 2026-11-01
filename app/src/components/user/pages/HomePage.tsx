@@ -94,7 +94,7 @@ export default function HomePage() {
             <div className="min-w-0 border-t border-gray-100 pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
               <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2"><Mail className="text-emerald-600" size={20} />Newsletter</h3>
               {mailSubmitted
-                ? <div className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-xl flex items-center gap-2"><Check size={20} />Subscribed!</div>
+                ? <div className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-xl flex items-center gap-2"><Check size={20} />Request received. We will confirm this mailbox before sending newsletters.</div>
                 : <form onSubmit={handleMailingList} className="space-y-3">
                     <label className="sr-only" htmlFor="newsletter-email">Newsletter email</label>
                     <input id="newsletter-email" type="email" autoComplete="email" placeholder="Email" required value={mailForm} onChange={e => { setMailError(''); setMailForm(e.target.value); }}

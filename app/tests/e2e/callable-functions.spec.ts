@@ -269,19 +269,26 @@ async function uploadDocumentForUser(
     notes?: string;
     publish?: boolean;
     admin?: boolean;
+    thumbnail?: boolean;
   },
-): Promise<{ id: string; ticketId: string }> {
+): Promise<{ id: string; ticketId: string; storagePath: string; thumbnailPath: string }> {
   const bytes = new Uint8Array([37, 80, 68, 70]);
-  const ticket = await callFunction<{ ticketId: string; storagePath: string }>(
+  const ticket = await callFunction<{ ticketId: string; storagePath: string; thumbnailPath: string }>(
     request,
     'createDocumentUploadTicket',
-    { name: `${options.title}.pdf`, contentType: 'application/pdf', sizeBytes: bytes.length, wantsThumbnail: false },
+    { name: `${options.title}.pdf`, contentType: 'application/pdf', sizeBytes: bytes.length, wantsThumbnail: options.thumbnail === true },
     user.token,
   );
   await uploadStorageBytes(storageRef(user.storage, ticket.storagePath), bytes, {
     contentType: 'application/pdf',
     customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'document' },
   });
+  if (ticket.thumbnailPath) {
+    await uploadStorageBytes(storageRef(user.storage, ticket.thumbnailPath), new Uint8Array([255, 216, 255, 217]), {
+      contentType: 'image/jpeg',
+      customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'thumbnail' },
+    });
+  }
   const result = await callFunction<{ id: string }>(
     request,
     options.admin ? 'createAdminDocumentRecord' : 'createDocumentRecord',
@@ -299,7 +306,7 @@ async function uploadDocumentForUser(
     },
     user.token,
   );
-  return { id: result.id, ticketId: ticket.ticketId };
+  return { id: result.id, ticketId: ticket.ticketId, storagePath: ticket.storagePath, thumbnailPath: ticket.thumbnailPath };
 }
 
 async function tokenFor(email: string, password: string): Promise<string> {
@@ -313,6 +320,7 @@ async function clearEmulators(request: APIRequestContext): Promise<void> {
   expect(firestoreResponse.ok()).toBe(true);
   const authResponse = await request.delete(authClearUrl);
   expect(authResponse.ok()).toBe(true);
+  await setDoc('systemState/mailingAddressIndex', { complete: true, completedAt: new Date() });
 }
 
 function sampleGeojson(): string {
@@ -482,12 +490,17 @@ test('public signup, mailing list, and client-error callables write server-owned
 
   await callFunction(request, 'subscribeMailingList', { email: 'NEWS@example.TEST' });
   await callFunction(request, 'subscribeMailingList', { email: 'news@example.test' });
-  expect(await collectionData('mailingList')).toMatchObject([{ email: 'news@example.test' }]);
+  expect(await collectionData('mailingList')).toMatchObject([{
+    email: 'news@example.test',
+    status: 'pending-confirmation',
+    mailboxConfirmationRequired: true,
+  }]);
+  expect(await collectionData('mailingAddressIndex')).toHaveLength(1);
 
   await callFunction(request, 'logClientError', {
     context: 'e2e-client-error<script>',
-    message: 'Something broke at https://example.test/file?token=secret',
-    stack: 'stack line access_token=secret',
+    message: 'Something broke at https://example.test/file?token=secret for private@example.test',
+    stack: 'stack line access_token=secret Bearer abcdefgh.ijklmnop.qrstuvwx',
     url: `${appOrigin}/documents?token=secret#preview`,
     userAgent: 'Playwright',
     extra: { feature: 'crash', email: 'private@example.test', docId: 'secret-doc' },
@@ -497,15 +510,27 @@ test('public signup, mailing list, and client-error callables write server-owned
   expect(logs[0]).toMatchObject({
     type: 'error',
     context: 'e2e-client-error',
-    message: 'Something broke at https://example.test/file',
-    stack: 'stack line access_token=[redacted]',
+    message: 'Something broke at https://example.test/file for [redacted-email]',
+    stack: 'stack line access_token=[redacted] Bearer [redacted]',
     url: `${appOrigin}/documents`,
     uid: null,
     actorUid: null,
     surface: 'web',
     tags: ['error', 'e2e-client-error', 'web'],
     extra: { feature: 'crash' },
+    count: 1,
   });
+  expect(logs[0].expireAt).toBeTruthy();
+
+  await callFunction(request, 'logClientError', {
+    context: 'e2e-client-error<script>',
+    message: 'Something broke at https://example.test/file?different=secret for private@example.test',
+    stack: 'stack line access_token=other Bearer different.token.value',
+    url: `${appOrigin}/documents?other=secret`,
+    userAgent: 'Playwright',
+    extra: { feature: 'crash' },
+  });
+  expect(await collectionData('errorLogs')).toMatchObject([{ count: 2 }]);
 });
 
 test('email usernames are assigned server-side and stay unique across domains and concurrent signups', async ({ request }) => {
@@ -1669,6 +1694,7 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
     mission: '**Mission** text',
     updatedBy: admin.uid,
   });
+  expect(await getDocData('siteContent/main')).not.toHaveProperty('updatedBy');
 
   const linkedVolunteerId = await addDoc('volunteers', { name: 'Linked Old', email: 'old-linked@example.test', phone: '' });
   await callFunction(request, 'toggleUserModeration', { uid: user.uid }, admin.token);
@@ -1828,6 +1854,7 @@ test('document moderation keeps rejected documents unpublished and blocks invali
   const doc = await uploadDocumentForUser(request, user, {
     title: 'Field Report',
     visibility: 'public',
+    thumbnail: true,
   });
 
   // A pending document cannot be published.
@@ -1839,9 +1866,37 @@ test('document moderation keeps rejected documents unpublished and blocks invali
   expect(published.published).toBe(true);
   expect(await getDocData(`documents/${doc.id}`)).toMatchObject({ status: 'approved', published: true });
 
+  const tokenUrl = (path: string, token: string) =>
+    `http://${emulatorHost}:${storagePort}/v0/b/${encodeURIComponent(clientConfig.storageBucket)}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+  await withAdminStorage(async bucket => {
+    await Promise.all([
+      bucket.file(doc.storagePath).setMetadata({ metadata: { published: 'true', firebaseStorageDownloadTokens: 'toggle-token' } }),
+      bucket.file(doc.thumbnailPath).setMetadata({ metadata: { published: 'true', firebaseStorageDownloadTokens: 'toggle-thumb-token' } }),
+    ]);
+  });
+  expect((await request.get(tokenUrl(doc.storagePath, 'toggle-token'))).status()).toBe(200);
+  expect((await request.get(tokenUrl(doc.thumbnailPath, 'toggle-thumb-token'))).status()).toBe(200);
+
+  // Unpublishing must revoke retained capability URLs for both objects.
+  await callFunction(request, 'toggleDocumentPublished', { id: doc.id }, admin.token);
+  expect((await request.get(tokenUrl(doc.storagePath, 'toggle-token'))).status()).toBe(403);
+  expect((await request.get(tokenUrl(doc.thumbnailPath, 'toggle-thumb-token'))).status()).toBe(403);
+
+  // Re-publish, attach a second pair of known tokens, and prove rejection
+  // routes through the same revocation boundary.
+  await callFunction(request, 'toggleDocumentPublished', { id: doc.id }, admin.token);
+  await withAdminStorage(async bucket => {
+    await Promise.all([
+      bucket.file(doc.storagePath).setMetadata({ metadata: { published: 'true', firebaseStorageDownloadTokens: 'reject-token' } }),
+      bucket.file(doc.thumbnailPath).setMetadata({ metadata: { published: 'true', firebaseStorageDownloadTokens: 'reject-thumb-token' } }),
+    ]);
+  });
+
   // Rejecting must always unpublish (status:rejected + published:true can never persist).
   await callFunction(request, 'setDocumentStatus', { id: doc.id, status: 'rejected' }, admin.token);
   expect(await getDocData(`documents/${doc.id}`)).toMatchObject({ status: 'rejected', published: false });
+  expect((await request.get(tokenUrl(doc.storagePath, 'reject-token'))).status()).toBe(403);
+  expect((await request.get(tokenUrl(doc.thumbnailPath, 'reject-thumb-token'))).status()).toBe(403);
 
   // A rejected document can never be re-published.
   await expectCallableError(request, 'toggleDocumentPublished', { id: doc.id }, admin.token, /approved/i);

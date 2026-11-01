@@ -246,6 +246,6 @@ describe('HomePage public forms', () => {
     rerender(<HomePage />);
 
     expect(screen.getByText(/thanks for signing up/i)).toBeInTheDocument();
-    expect(screen.getByText(/subscribed/i)).toBeInTheDocument();
+    expect(screen.getByText(/confirm this mailbox before sending newsletters/i)).toBeInTheDocument();
   });
 });

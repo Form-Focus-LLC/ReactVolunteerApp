@@ -82,7 +82,7 @@ export default function NewsletterEditor({ value, onChange, disabled, label = 'N
     {insert && <div className="space-y-2 rounded border bg-stone-50 p-3">
       <label className="block">{insert === 'image' ? 'Public HTTPS image URL' : 'Link URL (HTTPS or mailto)'}<input className="mt-1 w-full rounded border p-2" value={url} disabled={disabled} onChange={e => setUrl(e.target.value)} /></label>
       {insert === 'image' ? <><label className="block">Image description (alt text)<input className="mt-1 w-full rounded border p-2" maxLength={300} value={alt} disabled={disabled} onChange={e => setAlt(e.target.value)} /></label>
-        <p className="text-sm">Use a public PNG, JPEG or GIF you have permission to share. The image host receives requests when images load; email apps may block images. No private documents or signed/expiring URLs. Up to eight images.</p></>
+        <p className="text-sm">Use a public image published on tillerystreetvolunteers.org that you have permission to share. Email apps may block images. No private documents or signed/expiring URLs. Up to eight images.</p></>
         : <p className="text-sm">Select the text to link before opening this control.</p>}
       <button type="button" className={button} disabled={disabled || !url.trim() || (insert === 'image' && !alt.trim())} onClick={applyInsert}>Insert {insert}</button>{' '}
       <button type="button" className={button} onClick={() => { setInsert(null); setError(''); }}>Cancel insertion</button>

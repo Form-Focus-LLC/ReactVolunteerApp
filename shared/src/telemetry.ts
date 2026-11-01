@@ -25,6 +25,9 @@ export function sanitizeTelemetryText(value: unknown, maxLength: number): string
       return secretStart >= 0 ? url.slice(0, secretStart) : url;
     })
     .replace(/\b(access_token|id_token|token|api_key|apikey|authorization|password)=([^\s&]+)/gi, '$1=[redacted]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+    .replace(/\b[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[redacted-jwt]')
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted-email]')
     .slice(0, maxLength);
 }
 

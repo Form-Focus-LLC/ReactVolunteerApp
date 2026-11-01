@@ -34,9 +34,23 @@ export function useAuth() {
         setUserVotes({});
       }
       setAccountLoadError('');
+      if (user) {
+        // Admin visibility is a capability, not profile display state. Clear
+        // it before every token refresh so a failed/ambiguous refresh cannot
+        // leave stale administrator UI on screen.
+        setHasAdminClaim(false);
+        setHasAdminMfaSession(false);
+        setIsAdmin(false);
+      }
       try {
         if (user) {
           const token = await user.getIdTokenResult();
+          if (version !== loadVersion.current.value) return;
+          const adminClaim = token.claims.admin === true;
+          const adminMfaSession = adminClaim && adminMfaSessionFromToken(token);
+          setHasAdminClaim(adminClaim);
+          setHasAdminMfaSession(adminMfaSession);
+          setIsAdmin(adminMfaSession);
           // An offline cache miss must not be mistaken for an absent profile.
           const snap = await getDocFromServer(doc(db, 'users', user.uid));
           if (version !== loadVersion.current.value) return;
@@ -54,11 +68,6 @@ export function useAuth() {
             reportedContent: data.reportedContent || {},
             profileStatus: profileStatus(snap.exists(), data),
           });
-          const adminClaim = token.claims.admin === true;
-          const adminMfaSession = adminClaim && adminMfaSessionFromToken(token);
-          setHasAdminClaim(adminClaim);
-          setHasAdminMfaSession(adminMfaSession);
-          setIsAdmin(adminMfaSession);
           setUserVotes(data.votes || {});
           shownUid.current = user.uid;
         } else {
@@ -71,10 +80,9 @@ export function useAuth() {
       } catch (err) {
         if (version !== loadVersion.current.value) return;
         logError(err, 'auth-listener');
-        // Token refreshes happen in the background (hourly, or when a callable
-        // such as submitReply needs a fresh token). A transient profile read
-        // failure then must not replace the page the member is using with the
-        // account error screen; keep the profile already shown.
+        // A transient profile read failure must not replace the ordinary
+        // member page already in use. Administrator state was independently
+        // refreshed (or cleared) above and is never preserved by this return.
         if (!explicit && user && shownUid.current === user.uid) return;
         setCurrentUser(null);
         setUserVotes({});

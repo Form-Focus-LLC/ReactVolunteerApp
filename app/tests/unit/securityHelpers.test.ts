@@ -35,8 +35,8 @@ describe('telemetry sanitization', () => {
 
   it('redacts secrets and strips query strings from URLs embedded in messages', () => {
     expect(sanitizeTelemetryText(
-      'Failed https://example.test/file.pdf?alt=media&token=secret access_token=topsecret',
+      'Failed https://example.test/file.pdf?alt=media&token=secret access_token=topsecret Bearer abc.def-ghi_123 user@example.test abcdefgh.ijklmnop.qrstuvwx',
       500,
-    )).toBe('Failed https://example.test/file.pdf access_token=[redacted]');
+    )).toBe('Failed https://example.test/file.pdf access_token=[redacted] Bearer [redacted] [redacted-email] [redacted-jwt]');
   });
 });

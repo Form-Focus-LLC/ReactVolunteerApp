@@ -55,7 +55,7 @@ const sections = [
     title: 'Retention and security',
     items: [
       'We keep active records while needed to provide the site. Account deletion removes or anonymizes the records described above. Guest poll votes and records submitted independently without your account may not be linked to your account deletion request.',
-      'Account-linked rate-limit records are removed on account deletion. Other rate-limit records carry expiration timestamps and depend on the configured database cleanup policy. Service-provider logs and backups may persist under the provider’s retention settings; contact us if you need help with a specific record or deletion request.',
+      'Account-linked rate-limit records are removed on account deletion. Client error diagnostics are scheduled for deletion within 90 days after their last recorded occurrence. Other rate-limit records carry expiration timestamps and depend on the configured database cleanup policy. Service-provider logs and backups may persist under the provider’s retention settings; contact us if you need help with a specific record or deletion request.',
       'We use Firebase security rules, server-side callable functions, authentication checks, and role-based admin access to limit who can read or change data.',
       'Queued digest items are deleted after they are emailed or within three days. Push registrations are deleted when you turn push off, sign out, or the browser reports them as no longer valid.',
       'No online service can guarantee perfect security, but we work to protect information using reasonable technical and organizational safeguards.',
@@ -69,7 +69,7 @@ export default function PrivacyPage() {
     <div className="bg-white rounded-2xl p-8 shadow-sm border border-gray-100 max-w-4xl mx-auto">
       <button onClick={() => setPage('home')} className="flex items-center gap-2 text-teal-600 hover:text-teal-700 mb-4"><ArrowLeft size={18} />Back</button>
       <h1 className="text-2xl font-bold text-gray-800 mb-2">Privacy Policy</h1>
-      <p className="text-sm text-gray-500 mb-6">Last updated October 16, 2026</p>
+      <p className="text-sm text-gray-500 mb-6">Last updated November 1, 2026</p>
       <div className="text-gray-600 space-y-6 text-sm leading-relaxed">
         <p>
           WatershedCrew is a volunteer coordination site. This policy explains the general types of information
