@@ -12,6 +12,17 @@ const appPort = Number.isInteger(requestedPort) && requestedPort > 0 && requeste
   : 5173;
 const baseURL = `http://127.0.0.1:${appPort}`;
 
+function positiveIntegerArgument(name) {
+  const raw = process.env[name];
+  if (!raw) return [];
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer.`);
+  }
+  return ['--repeat-each', String(value)];
+}
+const repeatEachArguments = positiveIntegerArgument('E2E_REPEAT_EACH');
+
 function exitResult(child) {
   return new Promise((resolve, reject) => {
     child.once('error', reject);
@@ -71,6 +82,7 @@ try {
   await waitForServer(baseURL);
   const playwright = spawn(process.execPath, [playwrightCli, 'test',
     ...(process.env.E2E_GREP ? ['--grep', process.env.E2E_GREP] : []),
+    ...repeatEachArguments,
   ], {
     cwd: appDir,
     env: { ...process.env, E2E_APP_PORT: String(appPort) },

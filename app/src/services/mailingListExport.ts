@@ -39,6 +39,6 @@ export async function exportMailingListCsv(): Promise<MailingListExportResult> {
     };
   } catch (err) {
     recordCrash(err, 'mailingList-export');
-    throw new Error(callableErrorMessage(err, 'Could not export the mailing list. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not export the mailing list. Please try again.'), { cause: err });
   }
 }

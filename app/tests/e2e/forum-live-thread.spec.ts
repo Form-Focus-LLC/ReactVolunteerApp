@@ -5,6 +5,7 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { signInThroughUi } from './helpers/auth';
 
 // A member writing a reply must keep the thread and their draft on screen
 // while everything around them changes: other replies, votes, reports,
@@ -59,12 +60,7 @@ test('a reply draft and its thread survive live activity, moderation, and networ
   });
 
   await page.goto(`/forum/${postId}`);
-  await page.getByRole('button', { name: 'Sign In' }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Sign In' });
-  await dialog.getByPlaceholder('Email').fill(email);
-  await dialog.getByPlaceholder('Password').fill(password);
-  await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await signInThroughUi(page, { email, password });
   await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible();
 
   const draft = 'I can bring gloves and';

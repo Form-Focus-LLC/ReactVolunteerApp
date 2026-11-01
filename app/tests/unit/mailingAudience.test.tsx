@@ -22,6 +22,9 @@ it('never infers a permission from subscribed status or group membership', () =>
   expect(mailingEligibility({ ...contacts[0], unsubscribedAt: 'yesterday' }, 'newsletters')).toBe(false);
   expect(mailingEligibility({ ...contacts[0], source: 'website' }, 'newsletters')).toBe(false);
   expect(mailingEligibility({ ...contacts[0], source: 'website', mailboxConfirmedAt: 'today' }, 'newsletters')).toBe(true);
+  expect(mailingEligibility({ ...contacts[0], source: 'website', consentMethod: 'single-opt-in', consentRecordedAt: 'today' }, 'newsletters')).toBe(true);
+  expect(mailingEligibility({ ...contacts[0], source: 'website', consentMethod: 'single-opt-in' }, 'newsletters')).toBe(false);
+  expect(mailingEligibility({ ...contacts[0], source: 'website', consentMethod: 'single-opt-in', consentRecordedAt: 'today', unsubscribedAt: 'yesterday' }, 'newsletters')).toBe(false);
 });
 it('selects people and groups, removes chips, and clears stale reviews when message type changes', async () => {
   function Harness() { const [value, onChange] = useState(emptyMailingAudience); return <MailingAudiencePicker value={value} onChange={onChange} contacts={contacts} groups={groups} disabled={false} />; }

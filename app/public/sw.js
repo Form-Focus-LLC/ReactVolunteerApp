@@ -6,7 +6,7 @@ self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim(
 const safeLink = (link) => (typeof link === 'string' && /^\/(?!\/)[A-Za-z0-9/_?=&%.-]*$/.test(link) ? link : '/');
 
 self.addEventListener('push', (event) => {
-  let payload = {};
+  let payload;
   try { payload = event.data ? event.data.json() : {}; } catch { payload = {}; }
   const data = payload.data || payload.notification || {};
   const title = String(data.title || 'WatershedCrew').slice(0, 120);

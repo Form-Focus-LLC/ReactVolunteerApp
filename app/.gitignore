@@ -13,6 +13,8 @@ dist-ssr
 coverage/
 test-results/
 playwright-report/
+test-results-isolated/
+playwright-report-isolated/
 *.local
 
 # Environment variables — NEVER commit these

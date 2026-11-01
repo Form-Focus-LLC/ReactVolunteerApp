@@ -245,7 +245,8 @@ describe('HomePage public forms', () => {
     mocks.state.mailError = '';
     rerender(<HomePage />);
 
-    expect(screen.getByText(/thanks for signing up/i)).toBeInTheDocument();
-    expect(screen.getByText(/confirm this mailbox before sending newsletters/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/thanks for signing up/i)).toHaveLength(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Your newsletter signup has been received');
+    expect(screen.queryByText(/confirm this mailbox before sending newsletters/i)).not.toBeInTheDocument();
   });
 });

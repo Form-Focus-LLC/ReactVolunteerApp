@@ -53,7 +53,7 @@ export async function fetchEventComments(eventId: string, options: { cursor?: nu
     };
   } catch (err) {
     recordCrash(err, 'eventComments-list', { eventId });
-    throw new Error(callableErrorMessage(err, 'Could not load comments. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not load comments. Please try again.'), { cause: err });
   }
 }
 
@@ -65,7 +65,7 @@ export async function postEventComment(eventId: string, body: string, anonymous:
     return (response.data as { comment: EventComment }).comment;
   } catch (err) {
     recordCrash(err, 'eventComments-submit', { eventId });
-    throw new Error(callableErrorMessage(err, 'Could not post your comment. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not post your comment. Please try again.'), { cause: err });
   }
 }
 
@@ -79,7 +79,7 @@ export async function updateEventComment(commentId: string, body: string, anonym
     return (response.data as { comment: EventComment }).comment;
   } catch (err) {
     recordCrash(err, 'eventComments-edit', { commentId });
-    throw new Error(callableErrorMessage(err, 'Could not save your changes. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not save your changes. Please try again.'), { cause: err });
   }
 }
 
@@ -88,7 +88,7 @@ export async function removeEventComment(commentId: string): Promise<void> {
     await deleteEventCommentFn({ commentId });
   } catch (err) {
     recordCrash(err, 'eventComments-delete', { commentId });
-    throw new Error(callableErrorMessage(err, 'Could not delete the comment. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not delete the comment. Please try again.'), { cause: err });
   }
 }
 
@@ -98,7 +98,7 @@ export async function reportEventComment(commentId: string, reason: string, deta
     return response.data as { reportedContent: Record<string, boolean> };
   } catch (err) {
     recordCrash(err, 'eventComments-report', { commentId });
-    throw new Error(callableErrorMessage(err, 'Could not submit the report. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not submit the report. Please try again.'), { cause: err });
   }
 }
 
@@ -108,6 +108,6 @@ export async function moderateEventComment(commentId: string, action: 'approve' 
     return response.data as { status: string };
   } catch (err) {
     recordCrash(err, 'eventComments-moderate', { commentId, action });
-    throw new Error(callableErrorMessage(err, 'Could not update the comment. Please try again.'));
+    throw new Error(callableErrorMessage(err, 'Could not update the comment. Please try again.'), { cause: err });
   }
 }

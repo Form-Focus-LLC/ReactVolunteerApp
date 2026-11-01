@@ -2,6 +2,8 @@ import type { Query } from 'firebase-admin/firestore';
 import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { db, adminAuth, adminStorage } from './firebaseAdmin';
 import { forumAuthorKey } from '../shared';
+import { createHash } from 'node:crypto';
+import { mailingRecordId } from './mailingContacts';
 
 const DELETED_AUTHOR = '[Deleted User]';
 const DELETED_AUTHOR_ID = 'deleted';
@@ -202,6 +204,16 @@ export async function deleteAccountData(uid: string, fallbackEmail = ''): Promis
   });
   await attempt('mailing list and volunteer signups', async () => {
     const linked = await db.collection('mailingList').where('userId', '==', uid).get();
+    const addresses = new Set([email, ...linked.docs.map(doc => doc.data().email)].filter(value => typeof value === 'string' && value).map(value => value.trim().toLowerCase()));
+    for (const address of addresses) await db.runTransaction(async tx => {
+      const privateRef = db.doc(`newsletterPrivateAddresses/${mailingRecordId(address)}`);
+      const [privateAddress, draft] = await Promise.all([tx.get(privateRef), tx.get(db.doc('newsletterDrafts/current'))]);
+      if (['pending', 'unknown'].includes(draft.data()?.lastSend?.status)) throw new Error('A newsletter send needs reconciliation before account removal.');
+      const token = privateAddress.data()?.token;
+      tx.set(db.doc(`mailingSuppressions/${mailingRecordId(address)}`), { reason: 'account-deletion' });
+      if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) tx.delete(db.doc(`newsletterUnsubscribeTokens/${createHash('sha256').update(token).digest('hex')}`));
+      tx.delete(privateRef);
+    });
     for (const doc of linked.docs) await db.recursiveDelete(doc.ref);
     if (email) {
       const mailing = await db.collection('mailingList').where('email', '==', email).get();

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@runtime/app-context';
 import { callableErrorMessage } from '../../libs/callables';
-import { loadNewsletterDraft, saveNewsletterDraft, sendNewsletterTest, type NewsletterDraft } from '../../services/newsletters';
+import { loadNewsletterDraft, saveNewsletterDraft, sendNewsletterTest, sendNewsletter, type NewsletterDraft } from '../../services/newsletters';
 import AdminEmailSchedules from './AdminEmailSchedules';
 import MailingAudiencePicker from './MailingAudiencePicker';
 import NewsletterEditor from './NewsletterEditor';
@@ -20,6 +20,8 @@ export default function AdminNewsletter({ groups = [] }: { groups?: MailingGroup
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [subscriberConfirmed, setSubscriberConfirmed] = useState(false);
+  useEffect(() => { setSubscriberConfirmed(false); }, [subject, body, richDoc, audience]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -37,6 +39,9 @@ export default function AdminNewsletter({ groups = [] }: { groups?: MailingGroup
   let previewHtml = '', formatError = '';
   try { previewHtml = emailDocumentHtml(richDoc); } catch (err) { formatError = (err as Error).message; }
   const unresolved = saved?.lastTest && ['pending', 'unknown'].includes(saved.lastTest.status);
+  const subscriberBlocked = !saved?.subscriberSendingEnabled || !saved.revision || audience.topic !== 'newsletters'
+    || (!audience.contactIds.length && !audience.groupIds.length)
+    || (saved.lastSend && (saved.lastSend.revision === saved.revision || ['pending', 'unknown'].includes(saved.lastSend.status)));
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -66,10 +71,23 @@ export default function AdminNewsletter({ groups = [] }: { groups?: MailingGroup
       catch { setSaved(current => current ? { ...current, configured: false } : current); }
     } finally { busyRef.current = false; setBusy(false); }
   }
+  async function sendToSubscribers() {
+    if (!saved || dirty || !subscriberConfirmed || subscriberBlocked || busyRef.current) return;
+    busyRef.current = true; setBusy(true); setError(''); setMessage(''); setSubscriberConfirmed(false);
+    try {
+      const lastSend = await sendNewsletter(saved.revision);
+      setSaved(current => current ? { ...current, lastSend } : current);
+      setMessage(lastSend.message);
+    } catch (err) {
+      setError(callableErrorMessage(err, 'Could not confirm the newsletter result. Reload and check Brevo before trying again.'));
+      try { setSaved(await loadNewsletterDraft()); }
+      catch { setSaved(current => current ? { ...current, subscriberSendingEnabled: false } : current); }
+    } finally { busyRef.current = false; setBusy(false); }
+  }
   return (
     <section aria-labelledby="newsletter-heading" className="space-y-4 rounded-2xl bg-white p-6 shadow-lg">
       <h2 id="newsletter-heading" className="text-xl font-bold text-gray-800">Newsletter editor</h2>
-      <p className="text-sm text-gray-700">Test-only setup. Save a shared draft, preview it, and email a test to yourself. Subscriber sending is disabled.</p>
+      <p className="text-sm text-gray-700">Save a shared draft, preview it, and email a test to yourself. Sending to subscribers requires a separate confirmation below.</p>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
       <p role="status" aria-live="polite" className="text-sm text-emerald-800">{message}</p>
       {!saved ? <p>{error ? 'Reload this page to try again.' : 'Loading newsletter…'}</p> : <>
@@ -109,6 +127,25 @@ export default function AdminNewsletter({ groups = [] }: { groups?: MailingGroup
           <p>{saved.lastTest.message}</p>
           {unresolved && <p role="alert">Test result is unconfirmed. Check Brevo before retrying; automatic resending is blocked.</p>}
         </div>}
+        <section aria-label="Send newsletter to subscribers" className="space-y-3 rounded-xl border border-emerald-800 p-4">
+          <h3 className="font-bold">Send to subscribers</h3>
+          {!saved.subscriberSendingEnabled ? <p>Subscriber delivery is paused until provider setup and privacy checks are complete.</p> : <>
+            <p>Up to 200 eligible addresses per send. Newsletter opt-outs and provider blocks are checked again before sending. Event reminders are separate.</p>
+            <label className="flex items-start gap-3">
+              <input type="checkbox" checked={subscriberConfirmed} disabled={busy || dirty || !!subscriberBlocked}
+                onChange={event => setSubscriberConfirmed(event.target.checked)} />
+              I have reviewed the saved newsletter and selected recipients. Send this newsletter to those subscribers.
+            </label>
+            <button type="button" onClick={sendToSubscribers} disabled={busy || dirty || !subscriberConfirmed || !!subscriberBlocked}
+              className="rounded-lg bg-emerald-800 px-4 py-3 font-medium text-white disabled:opacity-50">Send newsletter to selected subscribers</button>
+          </>}
+          {saved.lastSend && <div aria-label="Last newsletter send">
+            <p>Last send: {saved.lastSend.status} · draft revision {saved.lastSend.revision} · up to {saved.lastSend.count} recipients</p>
+            <p>{saved.lastSend.message}</p>
+            {saved.lastSend.campaignId && <p>Subscriber campaign ID: {saved.lastSend.campaignId}</p>}
+            {['pending', 'unknown'].includes(saved.lastSend.status) && <p role="alert">Result unconfirmed. Check Brevo before another send; automatic resending is blocked.</p>}
+          </div>}
+        </section>
         {saved.schedulingEnabled && <AdminEmailSchedules draftRevision={saved.revision} disabled={busy || dirty || !saved.configured || !saved.revision} recipient={saved.testRecipient} />}
       </>}
     </section>

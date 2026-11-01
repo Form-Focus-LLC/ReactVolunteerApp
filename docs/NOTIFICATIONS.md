@@ -117,7 +117,84 @@ The transactional race/retry checks belong in `npm run test:e2e`; manual clicks 
 
 ## Troubleshooting
 
-### Admin newsletter API (test-only milestone)
+### Production newsletter rollout (2026-11-01)
+
+The website uses single opt-in: new signups receive a persistent success message
+after the backend accepts the request. The owner approved existing list consent;
+the operator migration records that attestation without inventing mailbox
+verification or overriding prior opt-outs, archives, deletion markers, or explicit
+newsletter permission refusals. Event reminders retain their separate permission.
+
+The production API key is separate from dev. Restricted permissions: Email
+campaigns All, Contacts All, Webhooks Read/write, Account Read, Transactional email
+Read, everything else None. Dev reminder-send tests additionally need
+Transactional email All. Never paste keys into source or logs.
+
+`WATERSHED_NEWSLETTERS_ENABLED=true` binds the API secret but does **not** enable
+subscriber sending. The server-only `systemState/newsletterDelivery` record also
+requires `enabled=true`, verified tracking settings, provider folder/list IDs,
+and a hashed webhook secret. Deployment has 98 Functions; the API key is bound to
+`getNewsletterDraft`, `sendNewsletterTest`, `dispatchScheduledEmails`,
+`getMailingContactHistory`, `sendNewsletter`, `unsubscribeNewsletter`, and
+`reconcileNewsletterContacts`. Only the notify identity receives secret access.
+
+Run `FIREBASE_PROJECT_ID=tillerystreettrail node scripts/prepare-newsletter-production.mjs`
+for a read-only preflight. After checking the output, `--apply --confirm-no-tracking
+--approve-existing` prepares the isolated production folder/list, authenticated
+suppression webhook, owner-approved legacy consent, and Cloud Monitoring failure
+alerts to `m.johnsonatx@gmail.com`. It deliberately leaves sending **off**. The
+operator uses existing ADC and Firebase CLI authentication; no JSON service-account
+credential or copied development key is required.
+
+Before enabling delivery, verify Brevo per-contact pixel tracking consent is
+enabled and tracking for unknown consent is No. Sync always writes
+`_PIXEL_TRACKING_CONSENT=false` and reads it back, failing closed if Brevo ignores
+it. Open/click events are excluded from application delivery history; no analytics
+webhook events are subscribed. Anonymous tracking is not equivalent to off.
+
+An admin must save a draft, select Newsletter recipients, and explicitly confirm
+the subscriber-send action. The server resolves canonical consent and suppression,
+checks Brevo blocks without clearing them, and builds a new list per send attempt.
+The rollout limit is 200 unique recipients. One revision cannot be submitted
+twice; pending/unknown results block further sends even after draft edits.
+`accepted` means provider acceptance, not confirmed inbox delivery. No automatic
+retry of the irreversible send endpoint is allowed.
+
+Unsubscribe links use random 256-bit bearer tokens in URL fragments. The public
+`/newsletter/unsubscribe` page requires a deliberate click (not a GET side effect)
+and shows persistent success only after the backend confirms the opt-out. It has
+no analytics or reCAPTCHA initialization. Tokens and recipient mappings are
+server-only; mailing/account deletion removes their local mappings. Newsletter
+unsubscribes preserve reminders; hard-bounce blocks apply to both. Legacy/global
+suppression always takes precedence. The authenticated webhook is replay-safe;
+reconciliation checks up to 25 address-index records every 15 minutes.
+
+Release gates: focused mailing unit/browser/emulator tests, runtime-identity and
+development-isolation checks, full GitHub CI, production backend deployment, then
+frontend deployment for the verified revision. Keep the sending switch off until
+the live unsubscribe page, webhook authentication, provider synchronization, and
+alert configuration are verified. Rollback uses the last known functioning
+release; do not remove suppression records or clear unknown-send guards.
+After deploying the backend and frontend, run the reconciliation Scheduler job,
+then the same operator script with `--verify-live`. `--verify-live --enable`
+checks the live HTTP boundaries, webhook, recent synchronization, no-tracking
+attributes, unsubscribe links, and alert policy before enabling the send button.
+It does not send a newsletter.
+
+Owner hold: do not send newsletters or test emails during this rollout. Leave
+`systemState/newsletterDelivery.enabled=false` after deployment and live checks;
+do not run `--enable` until the owner explicitly asks to enable sending.
+
+Local validation before CI: 473 application tests, 14 focused mailing browser/
+emulator tests, and 27 desktop tests passed. The Linux AppImage was rebuilt with
+Electron 44.10.1; its SHA-256 is
+`058865bd7a290a3da84b06d2347e7b724ddf09607bb9ff08a9dbe526c5012629`.
+Production dependency audits found zero vulnerabilities. Desktop packaging-only
+dependencies retain moderate minimatch advisories; the packaging audit blocks
+high/critical findings. The AppImage build is not evidence of distribution or
+authenticated desktop use.
+
+### Admin newsletter API (earlier test-only milestone)
 
 Admin → Mailing → Newsletter editor uses Brevo's **campaign API**, independently
 of the SMTP digest panel. It saves one shared current draft, renders plain text

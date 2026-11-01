@@ -18,6 +18,41 @@ export function changesSince(base, head, cwd = process.cwd()) {
     .split('\0').filter(Boolean);
 }
 
+const backendJobName = 'Verify and deploy production backend';
+const backendApplySteps = [
+  'Deploy Functions in reviewed batches',
+  'Deploy Firestore and Storage policy',
+];
+
+async function hasSuccessfulBackendDeployment(env, run) {
+  const runId = Number(run.id);
+  if (!Number.isSafeInteger(runId) || runId <= 0) throw new Error('Backend deployment history returned an invalid run ID');
+  const url = new URL(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/runs/${runId}/jobs`);
+  url.search = new URLSearchParams({filter:'latest', per_page:'100'}).toString();
+  const response = await fetch(url, {
+    headers:{Authorization:`Bearer ${env.GH_TOKEN}`, Accept:'application/vnd.github+json'},
+    signal:AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw new Error(`Backend deployment job lookup returned ${response.status}`);
+  const payload = await response.json();
+  if (!payload || !Array.isArray(payload.jobs) || !Number.isInteger(payload.total_count)) {
+    throw new Error('Backend deployment job lookup returned malformed data');
+  }
+  if (payload.jobs.length !== payload.total_count) {
+    throw new Error('Backend deployment job lookup returned an incomplete page');
+  }
+  const matches = payload.jobs.filter(job => job.name === backendJobName);
+  if (matches.length !== 1) return false;
+  const job = matches[0];
+  if (job.status !== 'completed' || job.conclusion !== 'success'
+      || job.head_sha !== run.head_sha || job.run_attempt !== run.run_attempt) return false;
+  if (!Array.isArray(job.steps)) throw new Error('Backend deployment job lookup omitted deployment steps');
+  return backendApplySteps.every(name => {
+    const steps = job.steps.filter(step => step.name === name);
+    return steps.length === 1 && steps[0].status === 'completed' && steps[0].conclusion === 'success';
+  });
+}
+
 export async function selectScope(env = process.env, diff = changesSince) {
   // Comparing to the previous push would miss backend work from failed runs.
   // A successful push CI run includes its completed dev deployment.
@@ -57,16 +92,24 @@ export async function verifyProductionRelease(env = process.env, diff = changesS
   const {workflow_runs: runs} = await response.json();
   for (const run of runs) {
     if (run.head_sha === env.GITHUB_SHA) {
-      console.log(`Exact backend deployment attestation: run ${run.id} (${run.head_sha}).`);
-      return true;
+      if (await hasSuccessfulBackendDeployment(env, run)) {
+        console.log(`Exact backend deployment attestation: run ${run.id} (${run.head_sha}).`);
+        return true;
+      }
+      console.warn(`Ignoring backend workflow ${run.id}: deploy job or apply steps did not succeed.`);
+      continue;
     }
+    let files;
     try {
-      const files = diff(run.head_sha, env.GITHUB_SHA);
-      console.log(`Production backend baseline: successful deployment ${run.id} (${run.head_sha}); ${files.length} changed paths.`);
-      return isFrontendOnly(files);
+      files = diff(run.head_sha, env.GITHUB_SHA);
     } catch {
       // Ignore deleted/force-pushed/non-ancestor deployment history.
+      continue;
     }
+    console.log(`Production backend baseline: successful deployment ${run.id} (${run.head_sha}); ${files.length} changed paths.`);
+    if (!isFrontendOnly(files)) return false;
+    if (await hasSuccessfulBackendDeployment(env, run)) return true;
+    console.warn(`Ignoring backend workflow ${run.id}: deploy job or apply steps did not succeed.`);
   }
   throw new Error('No successful ancestral production backend deployment could be verified.');
 }

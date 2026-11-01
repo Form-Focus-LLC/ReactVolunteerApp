@@ -6,12 +6,101 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isFrontendOnly, changesSince, selectScope, verifyProductionRelease } from '../frontend-release-scope.mjs';
 import { hostingConfig } from '../deploy-frontend.mjs';
+import { parse } from 'yaml';
 
 test('frontend workflow installs the browser required by desktop sign-in tests', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/deploy-frontend.yml', import.meta.url), 'utf8');
-  const install = workflow.indexOf('run: npx playwright install --with-deps chromium');
+  const tools = readFileSync(new URL('../../.github/actions/prepare-test-tools/action.yml', import.meta.url), 'utf8');
+  const install = workflow.indexOf('uses: ./.github/actions/prepare-test-tools');
   const desktopTests = workflow.indexOf('npm run test --workspace @watershed/desktop');
   assert.ok(install !== -1 && desktopTests > install, 'Chromium must be installed before desktop browser tests');
+  assert.match(tools, /run: npx playwright install --with-deps chromium/);
+});
+
+test('emulator caches are primed and saved before the quality suites consume them', () => {
+  const tools = readFileSync(new URL('../../.github/actions/prepare-test-tools/action.yml', import.meta.url), 'utf8');
+  assert.match(tools, /path: ~\/\.cache\/firebase\/emulators/);
+  assert.match(tools, /hashFiles\('node_modules\/firebase-tools\/lib\/emulator\/downloadableEmulatorInfo\.json'\)/);
+  assert.match(tools, /path: ~\/\.cache\/ms-playwright/);
+  assert.match(tools, /hashFiles\('node_modules\/playwright-core\/browsers\.json'\)/);
+  const download = tools.indexOf('setup:emulators:firestore');
+  const save = tools.indexOf('Save Firebase emulator binaries before tests');
+  assert.ok(download !== -1 && save > download);
+  assert.match(tools, /setup:emulators:storage/);
+  assert.doesNotMatch(tools, /path:.*(?:\.firebase-config|\.secret|node_modules|\.config)/);
+  for (const filename of ['ci.yml', 'release.yml']) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8');
+    const prepare = workflow.indexOf('uses: ./.github/actions/prepare-test-tools');
+    const rules = workflow.indexOf('npm run test:rules');
+    assert.ok(prepare !== -1 && rules > prepare, filename);
+    assert.match(workflow, /uses: \.\/\.github\/actions\/prepare-test-tools\s+with:\s+emulators: 'true'/, filename);
+  }
+});
+
+test('emulator suites share a non-cancelling queue independent of deployments', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const release = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+  const quality = workflow.slice(workflow.indexOf('  quality-gate:'), workflow.indexOf('  deploy-preview:'));
+  const releaseQuality = release.slice(release.indexOf('  verify-and-publish:'));
+  const deploy = workflow.slice(workflow.indexOf('  deploy-preview:'));
+  for (const gate of [quality, releaseQuality]) {
+    assert.match(gate, /group: ci-emulator-checks\s+queue: max\s+cancel-in-progress: false/);
+  }
+  assert.doesNotMatch(deploy, /group: ci-emulator-checks/);
+  assert.match(deploy, /group: .*firebase-development-deploy/);
+  assert.match(deploy, /cancel-in-progress: false/);
+  assert.equal(workflow.indexOf('\nconcurrency:'), -1, 'workflow-level concurrency would queue checks behind deploys');
+});
+
+test('backend deployment reuses exact green main CI and keeps a narrow deploy preflight', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/deploy-backend.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /run: test "\$CONFIRMATION" = deploy-production-backend/);
+  assert.doesNotMatch(workflow, /if:[^\n]*confirmation/);
+  assert.doesNotMatch(workflow, /continue-on-error/);
+  assert.match(workflow, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/);
+  assert.match(workflow, /npm run build --workspace functions/);
+  assert.match(workflow, /npm run verify:runtime-identities/);
+  assert.match(workflow, /node scripts\/deploy-security-functions\.mjs --apply/);
+  assert.match(workflow, /node scripts\/deploy-production-policy\.mjs --apply/);
+  assert.doesNotMatch(workflow, /npm run test:e2e/);
+  assert.match(workflow, /group: firebase-production-backend\s+cancel-in-progress: false/);
+});
+
+test('every production frontend entry point requires exact main CI and backend attestation', () => {
+  for (const filename of ['deploy-frontend.yml', 'deploy-hosting.yml']) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8');
+    assert.match(workflow, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/, filename);
+    assert.match(workflow, /VERIFY_PRODUCTION_RELEASE: 'true'/, filename);
+    assert.match(workflow, /node scripts\/frontend-release-scope\.mjs/, filename);
+    assert.ok(workflow.indexOf('uses: actions/setup-node@') < workflow.indexOf('run: node scripts/frontend-release-scope.mjs'),
+      `${filename}: select the project's Node version before running release helpers`);
+  }
+});
+
+test('browser artifacts are retained after failures and cancellation', () => {
+  for (const filename of ['ci.yml', 'release.yml']) {
+    const workflow = readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8');
+    assert.match(workflow, /if: \$\{\{ failure\(\) \|\| cancelled\(\) \|\| steps\.isolated\.outcome == 'failure' \}\}/, filename);
+    assert.match(workflow, /app\/playwright-report\//, filename);
+    assert.match(workflow, /app\/test-results\//, filename);
+    assert.match(workflow, /app\/test-results-isolated\//, filename);
+  }
+});
+
+test('only the isolated mailing check can fail without blocking CI or release', () => {
+  for (const filename of ['ci.yml', 'release.yml']) {
+    const workflow = parse(readFileSync(new URL(`../../.github/workflows/${filename}`, import.meta.url), 'utf8'));
+    const gate = workflow.jobs[filename === 'ci.yml' ? 'quality-gate' : 'verify-and-publish'];
+    const nonblocking = gate.steps.filter(step => step['continue-on-error']);
+    assert.equal(nonblocking.length, 1, filename);
+    assert.equal(nonblocking[0].id, 'isolated', filename);
+    assert.equal(nonblocking[0].env.E2E_ISOLATED_MAILING, 'true', filename);
+    assert.equal(nonblocking[0].run, 'npm run test:e2e', filename);
+    const main = gate.steps.findIndex(step => step.id === 'browser');
+    assert.ok(main !== -1 && main < gate.steps.indexOf(nonblocking[0]), filename);
+    assert.equal(gate.steps[main]['continue-on-error'], undefined, filename);
+  }
 });
 
 test('only explicit frontend paths qualify', () => {
@@ -76,10 +165,20 @@ test('successful ancestor comparison preserves backend work left by failed deplo
 test('production requires exact backend attestation or a frontend-only delta from one', async t => {
   const env = {GITHUB_REF:'refs/heads/main', GITHUB_REPOSITORY:'owner/repo', GITHUB_SHA:'c'.repeat(40), GH_TOKEN:'test'};
   const base = 'a'.repeat(40);
+  const successfulJobs = (sha, runAttempt = 1) => ({total_count:1, jobs:[{
+    name:'Verify and deploy production backend', status:'completed', conclusion:'success', head_sha:sha, run_attempt:runAttempt, steps:[
+      {name:'Deploy Functions in reviewed batches', status:'completed', conclusion:'success'},
+      {name:'Deploy Firestore and Storage policy', status:'completed', conclusion:'success'},
+    ],
+  }]});
   t.mock.method(globalThis, 'fetch', async url => {
-    assert.match(url.pathname, /deploy-backend\.yml\/runs$/);
-    assert.equal(url.searchParams.get('event'), 'workflow_dispatch');
-    return {ok:true, json:async () => ({workflow_runs:[{id:10, head_sha:base}]})};
+    if (url.pathname.endsWith('/deploy-backend.yml/runs')) {
+      assert.equal(url.searchParams.get('event'), 'workflow_dispatch');
+      return {ok:true, json:async () => ({workflow_runs:[{id:10, head_sha:base, run_attempt:1}]})};
+    }
+    assert.match(url.pathname, /actions\/runs\/10\/jobs$/);
+    assert.equal(url.searchParams.get('filter'), 'latest');
+    return {ok:true, json:async () => successfulJobs(base)};
   });
   assert.equal(await verifyProductionRelease(env, (from, to) => {
     assert.equal(from, base); assert.equal(to, env.GITHUB_SHA);
@@ -87,9 +186,40 @@ test('production requires exact backend attestation or a frontend-only delta fro
   }), true);
   assert.equal(await verifyProductionRelease(env, () => ['app/src/index.css', 'functions/src/index.ts']), false);
 
-  globalThis.fetch.mock.mockImplementation(async () => ({ok:true, json:async () => ({workflow_runs:[{id:11, head_sha:env.GITHUB_SHA}]})}));
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:11, head_sha:env.GITHUB_SHA, run_attempt:2}]})}
+    : {ok:true, json:async () => successfulJobs(env.GITHUB_SHA, 2)});
   assert.equal(await verifyProductionRelease(env, () => { throw new Error('Exact attestations need no diff'); }), true);
-  globalThis.fetch.mock.mockImplementation(async () => ({ok:false, status:403}));
+
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:12, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:true, json:async () => ({total_count:1, jobs:[{name:'Verify and deploy production backend', status:'completed', conclusion:'skipped', head_sha:env.GITHUB_SHA, run_attempt:1, steps:[]}]})});
+  await assert.rejects(() => verifyProductionRelease(env), /No successful ancestral production backend deployment/);
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:13, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:true, json:async () => {
+      const payload = successfulJobs(env.GITHUB_SHA);
+      payload.jobs[0].steps.pop();
+      return payload;
+    }});
+  await assert.rejects(() => verifyProductionRelease(env), /No successful ancestral production backend deployment/);
+
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:14, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:true, json:async () => {
+      const payload = successfulJobs(env.GITHUB_SHA);
+      payload.jobs[0].steps.push({...payload.jobs[0].steps[0]});
+      return payload;
+    }});
+  await assert.rejects(() => verifyProductionRelease(env), /No successful ancestral production backend deployment/);
+
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:15, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:true, json:async () => ({total_count:2, jobs:successfulJobs(env.GITHUB_SHA).jobs})});
+  await assert.rejects(() => verifyProductionRelease(env), /incomplete page/);
+  globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
+    ? {ok:true, json:async () => ({workflow_runs:[{id:16, head_sha:env.GITHUB_SHA, run_attempt:1}]})}
+    : {ok:false, status:403});
   await assert.rejects(() => verifyProductionRelease(env), /returned 403/);
 });
 

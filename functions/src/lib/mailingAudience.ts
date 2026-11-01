@@ -5,6 +5,7 @@ import { db } from './firebaseAdmin';
 import { mailingIds, mailingRecordId } from './mailingContacts';
 import { sanitizeText, sanitizeEmail } from '../shared';
 import { emptyMailingAudience, mailingEligibility, type MailingAudience, type MailingGroup } from '../../../shared/src/mailingAudience';
+import { mailingSuppressed } from '../../../shared/src/mailingPolicy';
 
 const groupsRef = () => db.doc('mailingSettings/groups');
 export async function listMailingGroups(): Promise<MailingGroup[]> {
@@ -38,7 +39,13 @@ export function parseMailingAudience(value: unknown): MailingAudience {
 
 /** Preview only. A future send must resolve eligibility and provider suppression again. */
 export async function previewMailingAudience(audience: MailingAudience) {
-  if (!audience.contactIds.length && !audience.groupIds.length) return { eligible: 0, excluded: 0, selected: 0, duplicates: 0 };
+  const { emails: _emails, ...report } = await resolveMailingAudience(audience);
+  return report;
+}
+
+/** Canonical eligibility is re-read immediately before creating each campaign. */
+export async function resolveMailingAudience(audience: MailingAudience) {
+  if (!audience.contactIds.length && !audience.groupIds.length) return { emails: [] as string[], eligible: 0, excluded: 0, selected: 0, duplicates: 0 };
   const groups = await listMailingGroups();
   const validGroups = new Set(groups.map(group => group.id));
   if (audience.groupIds.some(id => !validGroups.has(id))) throw new HttpsError('failed-precondition', 'A selected group no longer exists. Reload the mailing list.');
@@ -51,7 +58,7 @@ export async function previewMailingAudience(audience: MailingAudience) {
   const suppressed = new Set<string>();
   for (let start = 0; start < emails.length; start += 300) {
     const suppressions = await db.getAll(...emails.slice(start, start + 300).map(email => db.doc(`mailingSuppressions/${mailingRecordId(email)}`)));
-    for (const doc of suppressions) if (doc.exists) suppressed.add(doc.id);
+    for (const doc of suppressions) if (mailingSuppressed(doc.data(), audience.topic)) suppressed.add(doc.id);
   }
   // A legacy duplicate unsubscribe must suppress that address, even if another
   // selected record says subscribed. Group overlap never yields duplicate mail.
@@ -65,7 +72,7 @@ export async function previewMailingAudience(audience: MailingAudience) {
     if (!email || blocked.has(email) || suppressed.has(mailingRecordId(email)) || !mailingEligibility(data, audience.topic)) { excluded++; continue; }
     eligible.add(email);
   }
-  return { eligible: eligible.size, excluded, selected: selected.length + missing,
+  return { emails: [...eligible].sort(), eligible: eligible.size, excluded, selected: selected.length + missing,
     duplicates: selected.length + missing - excluded - eligible.size };
 }
 

@@ -58,6 +58,6 @@ export default function MailingAudiencePicker({ value, onChange, contacts, group
     </details>
     <button type="button" className="rounded border border-emerald-800 px-3 py-2 disabled:opacity-50" disabled={checking || (!value.contactIds.length && !value.groupIds.length)} onClick={() => void review()}>{checking ? 'Checking…' : 'Review recipient count'}</button>
     {error && <p role="alert" className="text-red-800">{error}</p>}
-    {report && <p role="status">{report.eligible} eligible unique addresses · {report.excluded} excluded · {report.duplicates} duplicate selections removed. Local permission review only; Brevo suppression must also be checked before subscriber sending is enabled.</p>}
+    {report && <p role="status">{report.eligible} eligible unique addresses · {report.excluded} excluded · {report.duplicates} duplicate selections removed. Local permission review only; Brevo blocks are checked again before sending.</p>}
   </fieldset>;
 }

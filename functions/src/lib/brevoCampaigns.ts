@@ -2,6 +2,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { projectId } from './environment';
 import { validateEmailDocument, emailDocumentHtml, emailDocumentText, type EmailNode } from '../../../shared/src/newsletterDocument';
+import { isDeliveryEvent } from '../../../shared/src/mailingPolicy';
 
 // Separate from the SMTP digest credential. Never bind a production key to dev.
 export const brevoApiKey = process.env.WATERSHED_NEWSLETTERS_ENABLED === 'true'
@@ -48,14 +49,14 @@ export class BrevoFailure extends Error {
 }
 
 /** Fixed origin, no redirects, no retries and no provider response/secret logging. */
-async function brevo<T>(path: string, body?: unknown): Promise<T> {
+export async function brevo<T>(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
   if (newsletterEmulated()) throw new Error('Network access is prohibited in newsletter emulator runs.');
   const key = brevoApiKey?.value().trim();
   if (!key) throw new BrevoFailure(true, 'The Brevo API key is not configured for this backend.');
   let response: Response;
   try {
     response = await fetch(`https://api.brevo.com/v3/${path}`, {
-      method: body === undefined ? 'GET' : 'POST', redirect: 'error',
+      method, redirect: 'error',
       headers: { 'api-key': key, 'content-type': 'application/json', accept: 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(15000),
@@ -122,7 +123,7 @@ export async function readRecipientEvents(to: string, messageId?: string, campai
   if (newsletterEmulated()) return { events: [], limited: false };
   const events: RecipientEvent[] = [];
   const add = (status: unknown, at: unknown) => {
-    if (typeof status === 'string' && status.length < 60 && typeof at === 'string' && Number.isFinite(Date.parse(at))) events.push({ status, at: new Date(at).toISOString() });
+    if (isDeliveryEvent(status) && typeof at === 'string' && Number.isFinite(Date.parse(at))) events.push({ status, at: new Date(at).toISOString() });
   };
   if (messageId) {
     const query = new URLSearchParams({ email: to, messageId, days: '90', limit: '100', sort: 'desc' });
@@ -134,11 +135,10 @@ export async function readRecipientEvents(to: string, messageId?: string, campai
   try {
     const report = await brevo<{ email?: string; statistics?: Record<string, { campaignId?: number; eventTime?: string; links?: { eventTime?: string }[] }[]> }>(`contacts/${encodeURIComponent(to)}?identifierType=email_id`);
     if (report.email?.toLowerCase() !== to) return { events, limited: false };
-    for (const status of ['messagesSent', 'delivered', 'opened', 'clicked', 'hardBounces', 'softBounces', 'unsubscriptions', 'complaints']) {
+    for (const status of ['messagesSent', 'delivered', 'hardBounces', 'softBounces', 'unsubscriptions', 'complaints']) {
       for (const event of report.statistics?.[status] || []) {
         if (event.campaignId !== campaignId) continue;
-        if (status === 'clicked') for (const link of event.links || []) add(status, link.eventTime);
-        else add(status, event.eventTime);
+        add(status, event.eventTime);
       }
     }
   } catch (error) {

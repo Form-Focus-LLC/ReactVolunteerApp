@@ -8,6 +8,7 @@ import { needsProfileSetup } from './auth/profileStatus';
 
 const AdminView = lazy(() => import('./components/admin/AdminView'));
 const DesktopSignIn = lazy(() => import('./components/DesktopSignIn'));
+const NewsletterUnsubscribe = lazy(() => import('./components/NewsletterUnsubscribe'));
 const AdminMfaEnrollment = lazy(() => import('./components/AdminMfaEnrollment'));
 
 function LoadingScreen({ message = 'Loading...' }: { message?: string }) {
@@ -40,6 +41,9 @@ function Shell() {
 }
 
 export default function App() {
+  if (window.location.pathname === '/newsletter/unsubscribe') {
+    return <Suspense fallback={<LoadingScreen />}><NewsletterUnsubscribe /></Suspense>;
+  }
   if (window.location.pathname === '/desktop-sign-in') {
     return <Suspense fallback={<LoadingScreen />}><DesktopSignIn /></Suspense>;
   }

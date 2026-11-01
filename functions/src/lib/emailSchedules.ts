@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, db } from './firebaseAdmin';
 import { projectId, siteUrl } from './environment';
 import { mailingRecordId } from './mailingContacts';
+import { mailingSuppressed } from '../../../shared/src/mailingPolicy';
 import { dayBeforeEventReminder } from '../shared';
 import { BrevoFailure, checkNewsletterSender, createNewsletterTest, newsletterEmulated, sendEventReminderTest, sendNewsletterTestCampaign } from './brevoCampaigns';
 
@@ -40,7 +41,7 @@ export async function processEmailSchedule(ref: FirebaseFirestore.DocumentRefere
   const claimed = await db.runTransaction<FirebaseFirestore.DocumentData | null>(async tx => {
     const data = (await tx.get(ref)).data();
     if (!data || data.status !== 'scheduled' || data.dueAt > now.toISOString()) return null;
-    if ((await tx.get(db.doc(`mailingSuppressions/${mailingRecordId(data.to)}`))).exists) {
+    if (mailingSuppressed((await tx.get(db.doc(`mailingSuppressions/${mailingRecordId(data.to)}`))).data(), data.kind === 'event-reminder' ? 'reminders' : 'newsletters')) {
       tx.update(ref, terminal('cancelled', 'This mailing address was removed and suppressed.')); return null;
     }
     if (now.getTime() - Date.parse(data.dueAt) > 30 * 60000) {

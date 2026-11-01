@@ -29,9 +29,10 @@ const notifyFunctions = new Set([
   'getNewsletterDraft', 'saveNewsletterDraft', 'sendNewsletterTest',
   'manageEmailSchedule', 'dispatchScheduledEmails', 'syncEventEmailSchedules',
   'getMailingContactHistory',
+  'sendNewsletter', 'unsubscribeNewsletter', 'brevoNewsletterWebhook', 'reconcileNewsletterContacts',
 ]);
 const emailSecretFunctions = new Set(['sendDailyDigest', 'getEmailDeliverySettings', 'sendTestEmail']);
-const newsletterSecretFunctions = new Set(['getNewsletterDraft', 'sendNewsletterTest', 'dispatchScheduledEmails', 'getMailingContactHistory']);
+const newsletterSecretFunctions = new Set(['getNewsletterDraft', 'sendNewsletterTest', 'dispatchScheduledEmails', 'getMailingContactHistory', 'sendNewsletter', 'unsubscribeNewsletter', 'reconcileNewsletterContacts']);
 for (const [name, fn] of Object.entries(functions)) {
   const endpoint = fn.__endpoint;
   assert.ok(endpoint, `${name} is missing its deployment metadata`);
@@ -48,11 +49,11 @@ for (const [name, fn] of Object.entries(functions)) {
   assert.equal(secrets.length, expectedSecret ? 1 : 0, `${name} secret isolation`);
   if (expectedSecret) assert.equal(secrets[0].key, expectedSecret);
 }
-assert.equal(Object.keys(functions).length, 94, 'Review the inventory when adding a function');
+assert.equal(Object.keys(functions).length, 98, 'Review the inventory when adding a function');
 for (const name of ['notifyForumActivity', 'notifyNewEvent', 'sendDailyDigest']) {
   const endpoint = functions[name].__endpoint;
   assert.ok(endpoint.timeoutSeconds > 0 && endpoint.timeoutSeconds * 1000 < NOTIFICATION_LEASE_MS,
     `${name} must time out before another worker can reclaim its notification lease`);
   if (endpoint.eventTrigger) assert.equal(endpoint.eventTrigger.retry, true, `${name} must retry failed dispatches`);
 }
-console.log('Verified explicit runtime identities and secret isolation for all 94 Functions.');
+console.log('Verified explicit runtime identities and secret isolation for all 98 Functions.');
