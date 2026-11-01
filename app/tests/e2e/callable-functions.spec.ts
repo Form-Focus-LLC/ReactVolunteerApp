@@ -1692,7 +1692,6 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
   }, admin.token);
   expect(await getDocData('siteContent/main')).toMatchObject({
     mission: '**Mission** text',
-    updatedBy: admin.uid,
   });
   expect(await getDocData('siteContent/main')).not.toHaveProperty('updatedBy');
 
