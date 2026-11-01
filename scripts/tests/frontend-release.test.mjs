@@ -7,6 +7,13 @@ import path from 'node:path';
 import { isFrontendOnly, changesSince, selectScope } from '../frontend-release-scope.mjs';
 import { hostingConfig } from '../deploy-frontend.mjs';
 
+test('frontend workflow installs the browser required by desktop sign-in tests', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/deploy-frontend.yml', import.meta.url), 'utf8');
+  const install = workflow.indexOf('run: npx playwright install --with-deps chromium');
+  const desktopTests = workflow.indexOf('npm run test --workspace @watershed/desktop');
+  assert.ok(install !== -1 && desktopTests > install, 'Chromium must be installed before desktop browser tests');
+});
+
 test('only explicit frontend paths qualify', () => {
   assert.equal(isFrontendOnly(['app/src/components/shared/Markdown.tsx', 'app/tests/integration/markdownRender.test.tsx']), true);
   assert.equal(isFrontendOnly(['app/public/logo.svg', 'app/index.html']), true);
