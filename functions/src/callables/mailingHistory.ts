@@ -7,6 +7,7 @@ import { db } from '../lib/firebaseAdmin';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { mailingIds } from '../lib/mailingContacts';
 import { sanitizeEmail } from '../shared';
+import { isDeliveryEvent } from '../../../shared/src/mailingPolicy';
 import { BrevoFailure, newsletterSecrets, readRecipientEvents } from '../lib/brevoCampaigns';
 
 export const getMailingContactHistory = onCall({ ...callableOptions, serviceAccount: runtimeIdentity.notify, secrets: newsletterSecrets, timeoutSeconds: 60 }, async request => {
@@ -36,7 +37,7 @@ export const getMailingContactHistory = onCall({ ...callableOptions, serviceAcco
       const previous = (await tx.get(target)).data();
       if (!fresh.exists || fresh.data()?.status === 'deleting' || sanitizeEmail(fresh.data()?.email) !== email) throw new HttpsError('aborted', 'Contact changed. Reload history.');
       const merged = new Map<string, { status: string; at: string }>();
-      for (const item of [...(previous?.events || []), ...report.events]) merged.set(`${item.at}:${item.status}`, item);
+      for (const item of [...(previous?.events || []), ...report.events]) if (isDeliveryEvent(item.status)) merged.set(`${item.at}:${item.status}`, item);
       const all = [...merged.values()].sort((a, b) => b.at.localeCompare(a.at));
       tx.set(target, { source: collection, messageId, events: all.slice(0, 200), limited: report.limited || all.length > 200 || previous?.limited === true, checkedAt: new Date().toISOString() });
     });
@@ -53,8 +54,8 @@ export const getMailingContactHistory = onCall({ ...callableOptions, serviceAcco
     return { id: doc.id, source, subject: data.subject || (data.kind === 'event-reminder' ? 'Event reminder' : 'Newsletter test (legacy subject unavailable)'),
       at: data.at || data.scheduledFor || data.createdAt || '', status: data.status, message: data.message || '',
       campaignId: data.campaignId || null, providerMessageId: data.providerMessageId || null,
-      events: report?.events || [], checkedAt: report?.checkedAt || null, limited: report?.limited || false };
+      events: (report?.events || []).filter((event: { status: unknown }) => isDeliveryEvent(event.status)), checkedAt: report?.checkedAt || null, limited: report?.limited || false };
   })).sort((a, b) => b.at.localeCompare(a.at));
   return { messages, truncated: tests.size > 100 || schedules.size > 100 || cached.size > 200,
-    note: 'This backend’s recorded newsletter tests and scheduled emails only. Provider refresh covers available reports from the last 90 days; missing events do not prove non-delivery. Opens/clicks are provider-reported signals, not proof a person read the email.' };
+    note: 'This backend’s recorded newsletter tests and scheduled emails only. Provider refresh covers available delivery reports from the last 90 days; missing events do not prove non-delivery. Open and click analytics are not collected here.' };
 });

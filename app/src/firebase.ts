@@ -48,7 +48,7 @@ if (import.meta.env.DEV && !useEmulators) {
   globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN =
     import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN || true;
 }
-export const appCheck = useEmulators
+export const appCheck = useEmulators || window.location.pathname === '/newsletter/unsubscribe'
   ? null
   : initializeAppCheck(app, {
       provider: import.meta.env.VITE_RECAPTCHA_PROVIDER === 'enterprise'
@@ -64,5 +64,5 @@ if (import.meta.env.DEV && appCheck) {
 
 
 // The credential handoff page intentionally has no analytics or third-party tracking.
-export const analytics = useEmulators || !firebaseConfig.measurementId || window.location.pathname === '/desktop-sign-in' ? null : getAnalytics(app);
+export const analytics = useEmulators || !firebaseConfig.measurementId || ['/desktop-sign-in', '/newsletter/unsubscribe'].includes(window.location.pathname) ? null : getAnalytics(app);
 export default app;

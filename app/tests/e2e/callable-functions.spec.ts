@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp } from 'firebase-admin/app';
 import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
@@ -341,7 +341,7 @@ test('newsletter drafts and tests enforce MFA, revisions and recipient isolation
   const noMfa = await createSignedInUser({ admin: true, adminMfa: false, userName: 'newsletter-no-mfa' });
   const unverified = await createSignedInUser({ admin: true, unverified: true, userName: 'newsletter-unverified' });
   const member = await createSignedInUser({ userName: 'newsletter-member' });
-  for (const name of ['getNewsletterDraft', 'saveNewsletterDraft', 'sendNewsletterTest']) {
+  for (const name of ['getNewsletterDraft', 'saveNewsletterDraft', 'sendNewsletterTest', 'sendNewsletter']) {
     await expectCallableError(request, name, {}, undefined, /signed in/i);
     await expectCallableError(request, name, {}, noMfa.token, /two-step/i);
     await expectCallableError(request, name, {}, member.token, /admin access/i);
@@ -381,6 +381,48 @@ test('newsletter uncertain send results block further sends even after editing',
   await callFunction(request, 'saveNewsletterDraft', { subject: 'Edited', body: 'Details', revision: 1 }, admin.token);
   await expectCallableError(request, 'sendNewsletterTest', { revision: 2, requestId: randomUUID(), confirmed: true }, admin.token, /unconfirmed result/i);
   expect(await collectionData('newsletterTestAttempts')).toHaveLength(0);
+});
+
+test('newsletter subscriber send is gated, idempotent and preserves topic opt-outs', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  await callFunction(request, 'subscribeMailingList', { email: 'newsletter@example.test' });
+  const contact = (await collectionData('mailingList'))[0];
+  await callFunction(request, 'saveNewsletterDraft', { subject: 'Cleanup', body: 'Details', revision: 0,
+    audience: { topic: 'newsletters', contactIds: [contact.id], groupIds: [] } }, admin.token);
+  const attempt = { revision: 1, requestId: randomUUID(), confirmed: true };
+  await expectCallableError(request, 'sendNewsletter', attempt, admin.token, /setup is not complete/i);
+  await setDoc('systemState/newsletterDelivery', { enabled: true, trackingDisabledVerified: true, folderId: 1, listId: 2, webhookTokenHash: 'a'.repeat(64) });
+  const first = await callFunction<Record<string, unknown>>(request, 'sendNewsletter', attempt, admin.token);
+  expect(first).toMatchObject({ status: 'simulated', count: 1 });
+  expect(await callFunction(request, 'sendNewsletter', attempt, admin.token)).toMatchObject(first);
+  await expectCallableError(request, 'sendNewsletter', { ...attempt, requestId: randomUUID() }, admin.token, /already submitted/i);
+  expect(await collectionData('newsletterSendAttempts')).toHaveLength(1);
+});
+
+test('newsletter unsubscribe and authenticated webhooks are replay-safe and keep reminders', async ({ request, page }) => {
+  const email = 'unsubscribe@example.test', token = 'b'.repeat(64), secret = 'c'.repeat(64);
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  await setDoc('mailingList/unsubscribe', { email, status: 'subscribed', preferences: { newsletters: true, reminders: true } });
+  await setDoc(`mailingAddressIndex/csv-${hash(email)}`, { contactIds: ['unsubscribe'] });
+  await setDoc(`newsletterUnsubscribeTokens/${hash(token)}`, { email });
+  await setDoc('systemState/newsletterDelivery', { webhookTokenHash: hash(secret) });
+  expect((await request.post(`${callableBaseUrl}/brevoNewsletterWebhook`, { data: { email, event: 'hard_bounce' } })).status()).toBe(401);
+  expect((await request.get(`${callableBaseUrl}/unsubscribeNewsletter`)).status()).toBe(405);
+  await page.goto(`/newsletter/unsubscribe#${token}`);
+  await expect(page.getByRole('button', { name: 'Unsubscribe from newsletters' })).toBeVisible();
+  expect(await getDocData('mailingList/unsubscribe')).toMatchObject({ preferences: { newsletters: true, reminders: true } });
+  await page.getByRole('button', { name: 'Unsubscribe from newsletters' }).click();
+  await expect(page.getByRole('status')).toContainText('unsubscribed from newsletters');
+  for (let i = 0; i < 2; i++) expect((await request.post(`${callableBaseUrl}/unsubscribeNewsletter`, { data: { token } })).status()).toBe(200);
+  expect(await getDocData('mailingList/unsubscribe')).toMatchObject({ status: 'subscribed', preferences: { newsletters: false, reminders: true } });
+  expect(await getDocData(`mailingSuppressions/csv-${hash(email)}`)).toMatchObject({ scope: 'newsletters' });
+  for (const event of ['hard_bounce', 'unsubscribed']) {
+    expect((await request.post(`${callableBaseUrl}/brevoNewsletterWebhook`, { headers: { Authorization: `Bearer ${secret}` }, data: { email, event } })).status()).toBe(204);
+  }
+  expect(await getDocData('mailingList/unsubscribe')).toMatchObject({ preferences: { newsletters: false, reminders: false } });
+  expect(await getDocData(`mailingSuppressions/csv-${hash(email)}`)).toMatchObject({ scope: 'all' });
+  const client = testEnv.unauthenticatedContext().firestore();
+  for (const collection of ['newsletterUnsubscribeTokens', 'newsletterPrivateAddresses', 'newsletterSendAttempts']) await expect(client.collection(collection).get()).rejects.toThrow();
 });
 
 test('email scheduling enforces MFA, saved revisions, recipient binding and cancellation', async ({ request }) => {
@@ -492,8 +534,9 @@ test('public signup, mailing list, and client-error callables write server-owned
   await callFunction(request, 'subscribeMailingList', { email: 'news@example.test' });
   expect(await collectionData('mailingList')).toMatchObject([{
     email: 'news@example.test',
-    status: 'pending-confirmation',
-    mailboxConfirmationRequired: true,
+    status: 'subscribed',
+    mailboxConfirmationRequired: false,
+    consentMethod: 'single-opt-in',
   }]);
   expect(await collectionData('mailingAddressIndex')).toHaveLength(1);
 

@@ -7,7 +7,8 @@ import { enforceRateLimit } from '../lib/rateLimiter';
 import { recordAdminAction } from '../lib/adminAudit';
 import { sanitizeEmail } from '../shared';
 import { scheduleTestingAvailable } from '../lib/emailSchedules';
-import { parseMailingAudience, previewMailingAudience } from '../lib/mailingAudience';
+import { parseMailingAudience, previewMailingAudience, resolveMailingAudience } from '../lib/mailingAudience';
+import { createSubscriberCampaign, deliverySettings, newsletterDeliveryReady, reportNewsletterFailure, sendSubscriberCampaign } from '../lib/newsletterDelivery';
 import { mailingRecordId } from '../lib/mailingContacts';
 import {
   newsletterContent, newsletterSender, newsletterConfigured, newsletterSecrets,
@@ -33,7 +34,7 @@ export const getNewsletterDraft = onCall(secretOptions, async request => {
     richDoc: data?.richDoc || null,
     lastTest: data?.lastTest || null, sender: newsletterSender,
     testRecipient: sanitizeEmail(token.email), configured: newsletterConfigured(),
-    subscriberSendingEnabled: false, schedulingEnabled: scheduleTestingAvailable(),
+    subscriberSendingEnabled: await newsletterDeliveryReady(), lastSend: data?.lastSend || null, schedulingEnabled: scheduleTestingAvailable(),
     audience: parseMailingAudience(data?.audience),
   };
 });
@@ -106,6 +107,7 @@ export const sendNewsletterTest = onCall(secretOptions, async request => {
   } catch (error) {
     status = error instanceof BrevoFailure && error.definite ? 'failed' : 'unknown';
     message = error instanceof BrevoFailure ? error.message : 'The result is unconfirmed. Check Brevo before trying again.';
+    reportNewsletterFailure('test-send');
   }
   const result = { requestId: id, revision: expected, to, status, campaignId, message, at: new Date().toISOString() };
   await db.runTransaction(async tx => {
@@ -115,5 +117,59 @@ export const sendNewsletterTest = onCall(secretOptions, async request => {
     if (data?.lastTest?.requestId === id) tx.set(ref, { lastTest: result }, { merge: true });
   });
   await recordAdminAction(request, { action: 'newsletter.test', summary: 'Recorded newsletter test outcome', resourceType: 'newsletter', resourceId: id, details: { status, campaignId, revision: expected } });
+  return result;
+});
+
+export const sendNewsletter = onCall({ ...secretOptions, timeoutSeconds: 540 }, async request => {
+  const { uid } = requireAdmin(request);
+  const expected = revision(request.data?.revision), id = request.data?.requestId;
+  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || request.data?.confirmed !== true) throw new HttpsError('invalid-argument', 'Confirm the newsletter send.');
+  if (!await newsletterDeliveryReady()) throw new HttpsError('failed-precondition', 'Newsletter delivery setup is not complete.');
+  await enforceRateLimit({ key: `newsletterSend:${uid}`, max: 3, windowSeconds: 3600 });
+  const attempt = db.doc(`newsletterSendAttempts/${id}`);
+  const claim = await db.runTransaction(async tx => {
+    const [old, draft] = await Promise.all([tx.get(attempt), tx.get(draftRef())]);
+    if (old.exists) {
+      if (old.data()?.uid !== uid || old.data()?.revision !== expected) throw new HttpsError('permission-denied', 'Request belongs to another operation.');
+      return { previous: old.data()!, draft: null };
+    }
+    const data = draft.data();
+    if (!data || data.revision !== expected) throw new HttpsError('aborted', 'Save or reload this draft first.');
+    if (data.lastSend && (data.lastSend.revision === expected || ['pending', 'unknown'].includes(data.lastSend.status))) throw new HttpsError('failed-precondition', 'This draft was already submitted or its result is unconfirmed. Review Brevo before another send.');
+    const audience = parseMailingAudience(data.audience);
+    if (audience.topic !== 'newsletters') throw new HttpsError('invalid-argument', 'Choose Newsletter as the message type.');
+    const content = newsletterContent(data);
+    const pending = { requestId: id, uid, revision: expected, status: 'pending', campaignId: null, count: 0, at: new Date().toISOString(), message: 'Preparing newsletter delivery.' };
+    tx.create(attempt, pending); tx.set(draftRef(), { lastSend: pending }, { merge: true });
+    return { previous: null, draft: { content, audience } };
+  });
+  if (claim.previous) return claim.previous;
+  let campaignId: number | null = null, count = 0, status = 'unknown', message = '';
+  let dispatchStarted = false;
+  try {
+    const audience = await resolveMailingAudience(claim.draft!.audience);
+    if (!audience.emails.length || audience.emails.length > 200) throw new BrevoFailure(true, 'Choose between 1 and 200 eligible recipients for this rollout.');
+    await checkNewsletterSender();
+    const settings = (await deliverySettings().get()).data()!;
+    const campaign = await createSubscriberCampaign(claim.draft!.content, id, audience.emails, settings.folderId);
+    campaignId = campaign.campaignId; count = campaign.count;
+    await attempt.update({ campaignId, count });
+    if (!await newsletterDeliveryReady()) throw new BrevoFailure(true, 'Newsletter delivery was paused before sending.');
+    dispatchStarted = true;
+    await sendSubscriberCampaign(campaignId);
+    status = newsletterEmulated() ? 'simulated' : 'accepted';
+    message = newsletterEmulated() ? 'Emulated only; no email was sent.' : `Brevo accepted the newsletter for up to ${count} subscribers. Delivery is not yet confirmed.`;
+  } catch (error) {
+    status = !dispatchStarted || (error instanceof BrevoFailure && error.definite) ? 'failed' : 'unknown';
+    message = error instanceof BrevoFailure ? error.message : 'Newsletter outcome needs review in Brevo before another send.';
+    reportNewsletterFailure('subscriber-send');
+  }
+  const result = { requestId: id, revision: expected, campaignId, count, status, message, at: new Date().toISOString() };
+  await db.runTransaction(async tx => {
+    const draft = (await tx.get(draftRef())).data();
+    tx.update(attempt, result);
+    if (draft?.lastSend?.requestId === id) tx.set(draftRef(), { lastSend: result }, { merge: true });
+  });
+  await recordAdminAction(request, { action: 'newsletter.send', summary: 'Recorded newsletter send outcome', resourceType: 'newsletter', resourceId: id, details: { status, count, campaignId } });
   return result;
 });

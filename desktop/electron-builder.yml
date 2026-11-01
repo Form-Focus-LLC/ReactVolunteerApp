@@ -1,11 +1,14 @@
 appId: org.tillerystreet.watershed.desktop
 productName: Tillery Street Admin
+executableName: tillery-street-admin
 directories:
   output: release
 files:
   - dist/**
   - dist-electron/**
 linux:
+  syncDesktopName: true
+  icon: ../app/public/icons/icon-512.png
   target:
     - AppImage
   category: Utility

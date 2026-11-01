@@ -64,8 +64,10 @@ export const subscribeMailingList = onCall(callableOptions, async (request) => {
       email,
       contactId: ref.id,
       source: 'website',
-      status: 'pending-confirmation',
-      mailboxConfirmationRequired: true,
+      status: 'subscribed',
+      mailboxConfirmationRequired: false,
+      consentMethod: 'single-opt-in',
+      consentVersion: 'newsletter-2026-11-01',
       preferences: { newsletters: true, reminders: false },
       consentSource: 'Website newsletter signup',
       consentRecordedAt: FieldValue.serverTimestamp(),
@@ -73,7 +75,7 @@ export const subscribeMailingList = onCall(callableOptions, async (request) => {
     });
     tx.create(indexRef, { contactIds: [ref.id], createdAt: FieldValue.serverTimestamp() });
   });
-  return { ok: true, pendingConfirmation: true };
+  return { ok: true, pendingConfirmation: false };
 });
 
 export const submitProfileMessage = onCall(callableOptions, async (request) => {

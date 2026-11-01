@@ -94,12 +94,13 @@ export default function HomePage() {
             <div className="min-w-0 border-t border-gray-100 pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
               <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2"><Mail className="text-emerald-600" size={20} />Newsletter</h3>
               {mailSubmitted
-                ? <div className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-xl flex items-center gap-2"><Check size={20} />Request received. We will confirm this mailbox before sending newsletters.</div>
+                ? <div role="status" className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-xl flex items-center gap-2"><Check size={20} /><div><p className="font-semibold">Thanks for signing up!</p><p>Your newsletter signup has been received. You can unsubscribe from any newsletter.</p></div></div>
                 : <form onSubmit={handleMailingList} className="space-y-3">
                     <label className="sr-only" htmlFor="newsletter-email">Newsletter email</label>
                     <input id="newsletter-email" type="email" autoComplete="email" placeholder="Email" required value={mailForm} onChange={e => { setMailError(''); setMailForm(e.target.value); }}
                       className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
                     {mailError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{mailError}</p>}
+                    <p className="text-sm text-gray-600">By selecting Subscribe, you agree to receive our newsletters. You can unsubscribe at any time.</p>
                     <button type="submit" className="rounded-lg bg-emerald-500 px-6 py-2 font-medium text-white hover:bg-emerald-600">Subscribe</button>
                   </form>}
             </div>

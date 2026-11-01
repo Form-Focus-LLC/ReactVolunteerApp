@@ -337,7 +337,6 @@ const handleMailingList = async (e) => {
     await runBackendTask('Subscribing to mailing list...', () => subscribeMailingListFn({ email: cleanEmail }));
     setMailForm('');
     setMailSubmitted(true);
-    setTimeout(() => setMailSubmitted(false), 3000);
   } catch (err) {
     setMailError(callableErrorMessage(err, 'Something went wrong. Please try again.'));
     logError(err, 'handleMailingList');

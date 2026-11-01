@@ -83,6 +83,8 @@ describe('Brevo campaign adapter', () => {
   it('filters transactional reports by both recipient and exact backend message ID', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ events: [
       { email: 'admin@example.test', messageId: 'ours', event: 'delivered', date: '2026-10-31T12:00:00Z' },
+      { email: 'admin@example.test', messageId: 'ours', event: 'opened', date: '2026-10-31T12:00:00Z' },
+      { email: 'admin@example.test', messageId: 'ours', event: 'click', date: '2026-10-31T12:00:00Z' },
       { email: 'other@example.test', messageId: 'ours', event: 'opened', date: '2026-10-31T12:00:00Z' },
       { email: 'admin@example.test', messageId: 'other-project', event: 'opened', date: '2026-10-31T12:00:00Z' },
     ] }), { status: 200 }));

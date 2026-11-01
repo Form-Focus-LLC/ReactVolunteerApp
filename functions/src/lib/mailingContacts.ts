@@ -58,18 +58,23 @@ export async function deleteMailingContacts(ids: string[]): Promise<number> {
         tx.update(ref, { status: 'deleting', deletedAt: FieldValue.serverTimestamp() });
         return true;
       }
-      const [tests, schedules, draft] = await Promise.all([
+      const [tests, schedules, draft, privateAddress] = await Promise.all([
         tx.get(db.collection('newsletterTestAttempts').where('to', '==', email).limit(201)),
         tx.get(db.collection('emailSchedules').where('to', '==', email).limit(201)),
         tx.get(db.doc('newsletterDrafts/current')),
+        tx.get(db.doc(`newsletterPrivateAddresses/${mailingRecordId(email)}`)),
       ]);
       if (tests.size > 200 || schedules.size > 200) throw new HttpsError('resource-exhausted', 'This address needs managed history cleanup. Other selected deletions may have completed; refresh the list.');
-      if ([...tests.docs, ...schedules.docs].some(item => ['pending', 'dispatching', 'unknown'].includes(item.data().status))) {
+      if (['pending', 'unknown'].includes(draft.data()?.lastSend?.status)
+        || [...tests.docs, ...schedules.docs].some(item => ['pending', 'dispatching', 'unknown'].includes(item.data().status))) {
         throw new HttpsError('failed-precondition', 'An email for this address is in progress or unconfirmed. Reconcile it before deletion. Other selected deletions may have completed; refresh the list.');
       }
       // All send claims/imports read this marker. It contains no name, raw
       // address, UID, or history, but its digest is still pseudonymous data.
       if (email) tx.set(db.doc(`mailingSuppressions/${mailingRecordId(email)}`), { reason: 'admin-deletion' });
+      const token = privateAddress.data()?.token;
+      if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) tx.delete(db.doc(`newsletterUnsubscribeTokens/${createHash('sha256').update(token).digest('hex')}`));
+      tx.delete(privateAddress.ref);
       tx.update(ref, { status: 'deleting', deletedAt: FieldValue.serverTimestamp() });
       for (const history of [...tests.docs, ...schedules.docs]) tx.delete(history.ref);
       if (sanitizeEmail(draft.data()?.lastTest?.to) === email && email) tx.update(draft.ref, { lastTest: FieldValue.delete() });
