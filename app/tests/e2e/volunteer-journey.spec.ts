@@ -288,7 +288,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
 
 test('anonymous forum participants keep thread handles and admins can inspect the real authors', async ({ page, browser, baseURL }, testInfo) => {
   // Four browser contexts, three sign-ins and screenshots share one test budget.
-  // Keep individual assertion timeouts unchanged while allowing slower CI CPUs.
+  // Allow slower CI CPUs; server-backed authentication has its own readiness wait.
   test.setTimeout(90_000);
   const suffix = Date.now();
   const password = 'local-test-password';
@@ -308,8 +308,8 @@ test('anonymous forum participants keep thread handles and admins can inspect th
     await dialog.getByPlaceholder('Email').fill(member.email);
     await dialog.getByPlaceholder('Password').fill(password);
     await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
     // Auth plus a fresh server-only profile read can exceed five seconds on CI.
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
     await expect(p.getByRole('button', { name: /Account menu/ })).toBeVisible({ timeout: 15_000 });
   };
   const otherContext = await browser.newContext({ baseURL });

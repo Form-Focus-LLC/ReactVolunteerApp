@@ -181,6 +181,10 @@ checks the live HTTP boundaries, webhook, recent synchronization, no-tracking
 attributes, unsubscribe links, and alert policy before enabling the send button.
 It does not send a newsletter.
 
+Owner hold: do not send newsletters or test emails during this rollout. Leave
+`systemState/newsletterDelivery.enabled=false` after deployment and live checks;
+do not run `--enable` until the owner explicitly asks to enable sending.
+
 Local validation before CI: 473 application tests, 14 focused mailing browser/
 emulator tests, and 27 desktop tests passed. The Linux AppImage was rebuilt with
 Electron 44.10.1; its SHA-256 is
