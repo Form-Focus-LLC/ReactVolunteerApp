@@ -44,6 +44,8 @@ export {
   castPollVote,
 } from './callables/polls';
 export { exportMailingListCsv } from './callables/mailingList';
+export { manageMailingContacts } from './callables/mailingContacts';
+export { getMailingContactHistory } from './callables/mailingHistory';
 export { importContactsCsv } from './callables/contactImport';
 export { getNewsletterDraft, saveNewsletterDraft, sendNewsletterTest } from './callables/newsletters';
 export { manageEmailSchedule } from './callables/emailSchedules';

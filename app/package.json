@@ -18,6 +18,10 @@
     "verify:config": "node ../scripts/verify-emulator-config.mjs"
   },
   "dependencies": {
+    "@tiptap/extension-image": "3.32.2",
+    "@tiptap/pm": "3.32.2",
+    "@tiptap/react": "3.32.2",
+    "@tiptap/starter-kit": "3.32.2",
     "firebase": "^12.19.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.7.0",

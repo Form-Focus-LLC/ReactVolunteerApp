@@ -34,6 +34,12 @@ npm run deploy:dev -- --apply --hosting-only
 
 The development deploy command rejects production project IDs, mismatched Auth/Storage/app settings, and emulator or automatic-verification flags. It generates a temporary Hosting configuration with the dev Functions origin in the content security policy. The production Hosting configuration remains separate.
 
+For reviewed partial releases, `--backend-only --only-functions=name1,name2`
+deploys only those exported Functions and skips unchanged rules/indexes.
+`--hosting-only --preview-channel=csv-pdf-review` updates the existing dev preview
+instead of the main Hosting channel. Both support the default dry run; add
+`--apply` only after validation. Preview deployments expire after seven days.
+
 The generated Storage configuration explicitly targets
 `tillerystreettrail-dev.firebasestorage.app` with the shared rules file. This avoids
 Firebase CLI default-bucket discovery, which returned 404 under the restricted CI
@@ -53,6 +59,19 @@ DESKTOP_SIGN_IN_URL=https://tillerystreettrail-dev.web.app/desktop-sign-in npm r
 
 The desktop renderer uses `app/.env.development.local`. `DESKTOP_SIGN_IN_URL` also directs the Electron browser handoff to dev; its default is the production sign-in page. Click **Sign in with browser**, use your dev administrator account and authenticator code, then return to the desktop window. Start sign-in from the desktop button so it includes the temporary callback and state.
 
+Set `VITE_PUBLIC_SITE_URL` in that same ignored environment file to the exact
+Hosting preview URL you are reviewing, then restart desktop. This controls
+**Open public site**, event links and shared public-page links; it is independent
+of the browser sign-in URL. Without an override, hosted builds use their Firebase
+project's main Hosting site, never an unconditional production fallback.
+
+A hosted dev preview is not an emulator: it uses the real dev backend and can
+send real, admin-only scheduled test emails. When using local emulators instead,
+set `VITE_USE_FIREBASE_EMULATORS=true` and `VITE_PUBLIC_SITE_URL` to the separately
+running web preview's loopback URL/port (not the desktop renderer port). Missing
+or live-site emulator destinations are disabled rather than opening a live site.
+Changing the link does not deploy new code to that destination.
+
 If desktop startup reports Firebase `app/duplicate-app`, check for shared code
 importing the website's `app/src/firebase.ts` or `app/src/context/AppContext.tsx`
 directly. Shared components must use `@runtime/firebase` and
@@ -69,6 +88,14 @@ the duplicate-Firebase initialization error.
 The `dev` branch CI job uses the `development` GitHub Environment to deploy the dev backend plus its persistent dev site after the quality gate. The operator applied `configure-dev-ci-permissions.mjs --apply` on 2026-10-16, and the first complete GitHub-authenticated deployment passed in [run 38989290564](https://github.com/mjohnsonatx/ReactVolunteerApp/actions/runs/38989290564) for `b169fa59`. Local deployment uses the authenticated operator instead. Its Firebase variables must all reference `tillerystreettrail-dev`, including `VITE_RECAPTCHA_PROVIDER=enterprise`. Google authentication uses the Environment's `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`; no service-account key belongs in the repository. The provider restricts that identity to this repository, `refs/heads/dev`, and the `development` Environment.
 
 Staging continues to use its existing preview-channel job. Production deployment still requires its separate main-branch workflows.
+
+The production backend workflow runs its complete test gate before obtaining
+Google deployment credentials. Its final policy step uses
+`scripts/deploy-production-policy.mjs --apply`, which requires the exact
+`FIREBASE_PROJECT_ID=tillerystreettrail` and explicitly selects the existing
+`tillerystreettrail.firebasestorage.app` bucket. This avoids the failed default-
+bucket lookup without granting additional Storage data access or changing rules.
+Without `--apply`, the helper only validates and prints the target.
 
 The `development` Environment's public Firebase values were aligned with the tested
 dev configuration on 2026-10-16, including the public VAPID key and Enterprise
@@ -128,6 +155,24 @@ Until a real dev `BREVO_SMTP_KEY` secret and SMTP login are configured, `WATERSH
 To enable Brevo, first authenticate `tillerystreetvolunteers.org` in Brevo, then follow [NOTIFICATIONS.md](NOTIFICATIONS.md) for the SMTP login, project-specific secret, and runtime permissions. Set `WATERSHED_EMAIL_ENABLED=true` only after the dev secret exists, then deploy the backend. Do not copy the production key automatically or paste an SMTP key into chat.
 
 ## Manual real-flow check
+
+### Latest mailing preview (November 1, 2026)
+
+Use [csv-pdf-review](https://tillerystreettrail-dev--csv-pdf-review-x0yr2hlb.web.app/)
+for the new recipient/group/deletion controls and formatted newsletter editor.
+Hosting version `11430c5a289c4d68` was released at `2026-11-01T05:25:04.606Z`;
+preview expiration is `2026-11-08T05:24:55.815Z`. Live HTML and the AdminView bundle
+match local SHA-256 hashes. The main dev URL still serves `0703b60373d2deb9` and
+must not be mistaken for this preview. All 11 affected dev Functions read ACTIVE;
+the scheduler is ENABLED every five minutes. Production was not deployed.
+
+Desktop was rebuilt against dev with the same preview website link. Restart its
+development process; its header now distinguishes **Online/Offline** (connectivity)
+from **Dev backend** (Firebase environment), rather than calling connectivity
+“Live.” An installer was not rebuilt. New real-user mailing deletion and formatted
+inbox delivery still need operator acceptance; tests used demo/emulator contacts.
+
+### Notification acceptance
 
 1. Create two accounts using inboxes you control and complete each verification email. Use separate browser profiles to keep their sessions independent.
 2. On the receiving account, open **Profile → Notifications → Turn on**, accept the browser permission prompt, and enable **Push: Replies to my forum threads**.

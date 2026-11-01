@@ -56,6 +56,7 @@ export const manageEmailSchedule = onCall({ ...callableOptions, serviceAccount: 
           throw new HttpsError('failed-precondition', 'Only your pending newsletter tests can be edited.');
         }
         if (old.revision !== request.data?.revision) throw new HttpsError('aborted', 'This schedule changed. Refresh the list before editing.');
+        if (old.richDoc && request.data?.richDoc === undefined) throw new HttpsError('failed-precondition', 'Refresh or restart the editor before changing a formatted schedule.');
         content = newsletterContent(request.data);
       }
       tx.set(ref, { ...content, kind: 'newsletter-test', ownerUid: uid, to, dueAt, scheduledFor: dueAt,

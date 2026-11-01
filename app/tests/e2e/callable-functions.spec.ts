@@ -354,6 +354,19 @@ test('newsletter drafts and tests enforce MFA, revisions and recipient isolation
   expect(await callFunction(request, 'getNewsletterDraft', {}, admin.token)).toMatchObject({ subject: content.subject, body: content.body, revision: 1, lastTest: { status: 'simulated' } });
 });
 
+test('newsletter formatting is validated and preserved in drafts and schedule snapshots', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const richDoc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Cleanup details', marks: [{ type: 'underline' }] }] }] };
+  await callFunction(request, 'saveNewsletterDraft', { subject: 'Formatted', body: 'Untrusted fallback', richDoc, revision: 0 }, admin.token);
+  expect(await callFunction(request, 'getNewsletterDraft', {}, admin.token)).toMatchObject({ richDoc, body: 'Cleanup details' });
+  await expectCallableError(request, 'saveNewsletterDraft', { subject: 'Old client', body: 'Plain', revision: 1 }, admin.token, /refresh or restart/i);
+  await expectCallableError(request, 'saveNewsletterDraft', { subject: 'Unsafe', body: 'Plain', richDoc: { type: 'doc', content: [{ type: 'iframe' }] }, revision: 1 }, admin.token, /unsupported/i);
+  const id = randomUUID();
+  const centralTime = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) + 'T09:00';
+  await callFunction(request, 'manageEmailSchedule', { action: 'create', id, centralTime, draftRevision: 1, confirmed: true }, admin.token);
+  expect(await getDocData(`emailSchedules/${id}`)).toMatchObject({ richDoc, body: 'Cleanup details' });
+});
+
 test('newsletter uncertain send results block further sends even after editing', async ({ request }) => {
   const admin = await createSignedInUser({ admin: true, userName: 'newsletter-uncertain' });
   await setDoc('newsletterDrafts/current', { subject: 'Cleanup', body: 'Details', revision: 1, lastTest: { status: 'unknown', requestId: randomUUID(), revision: 1 } });
@@ -552,9 +565,11 @@ test('account callables create, update, sync, and remove owned user data', async
   const password = 'secret1234567';
   const clientAuth = createClientAuth();
   const credential = await createUserWithEmailAndPassword(clientAuth, email, password);
+  await setDoc('mailingList/pre-account', { email, status: 'unsubscribed', importedAt: '2026-01-01' });
   const created = await callFunction<{ uid: string }>(request, 'initializeAccountProfile', {
     userName: 'Callable Account',
   }, await credential.user.getIdToken());
+  expect((await getDocData('mailingList/pre-account'))?.userId).toBeUndefined();
   await setEmailVerified(created.uid);
 
   await tokenFor(email, password);
@@ -585,6 +600,7 @@ test('account callables create, update, sync, and remove owned user data', async
     userName: 'updated-account',
   }, token);
   await callFunction(request, 'syncUserEmail', { email }, token);
+  expect(await getDocData('mailingList/pre-account')).toMatchObject({ contactId: created.uid, userId: created.uid, status: 'unsubscribed', importedAt: '2026-01-01' });
   await expectDocExists('userNames/callable-account', false);
   await expectDocExists('userNames/updated-account', true);
   expect(await getDocData(`users/${created.uid}`)).toMatchObject({ name: 'updated-account', userName: 'updated-account' });
@@ -626,6 +642,11 @@ test('account callables create, update, sync, and remove owned user data', async
     customMetadata: { published: 'false', ticketId: orphanTicket.ticketId, role: 'document' },
   });
   await setDoc('mailingList/owned-mail', { email });
+  await setDoc('mailingList/owned-mail/emailHistory/receipt', { events: [{ status: 'delivered' }] });
+  await setDoc('mailingList/linked-old-email', { email: 'old-address@example.test', userId: created.uid, status: 'archived' });
+  await setDoc('mailingList/linked-old-email/emailHistory/receipt', { events: [] });
+  await setDoc('newsletterTestAttempts/owned-email', { to: email, uid: created.uid });
+  await setDoc('emailSchedules/owned-email', { to: email, ownerUid: created.uid });
   await setDoc('volunteers/owned-volunteer', { email, name: 'Updated Account' });
   await setDoc('profileMessages/owned-message', { userId: created.uid, userEmail: email, message: 'Personal support text' });
   await setDoc('pollVotes/owned-vote', { userId: created.uid, voterKey: `u:${created.uid}`, optionId: 'choice' });
@@ -659,6 +680,12 @@ test('account callables create, update, sync, and remove owned user data', async
     expect(exists).toBe(false);
   });
   await expectDocExists('mailingList/owned-mail', false);
+  await expectDocExists('mailingList/owned-mail/emailHistory/receipt', false);
+  await expectDocExists('mailingList/pre-account', false);
+  await expectDocExists('mailingList/linked-old-email', false);
+  await expectDocExists('mailingList/linked-old-email/emailHistory/receipt', false);
+  await expectDocExists('newsletterTestAttempts/owned-email', false);
+  await expectDocExists('emailSchedules/owned-email', false);
   await expectDocExists('volunteers/owned-volunteer', false);
   await expectDocExists('profileMessages/owned-message', false);
   await expectDocExists('pollVotes/owned-vote', false);
@@ -1084,6 +1111,254 @@ test('CSV imports require MFA, preview without writing, preserve unsubscribes, a
   expect(await collectionData('volunteers')).toMatchObject([{ email: 'helper@example.test', name: 'Helper', source: 'admin-csv' }]);
 });
 
+test('contact import cancellation and retry share an atomic completion boundary', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const payload = { target: 'mailingList', csv: 'Email\ncancel@example.test', consentConfirmed: true, consentSource: 'Test opt-in', requestId: randomUUID() };
+  expect(await callFunction(request, 'importContactsCsv', { action: 'cancel', requestId: payload.requestId }, admin.token)).toMatchObject({ cancelled: true });
+  await expectCallableError(request, 'importContactsCsv', payload, admin.token, /cancelled/i);
+  expect(await collectionData('mailingList')).toHaveLength(0);
+  const completed = { ...payload, requestId: randomUUID() };
+  expect(await callFunction(request, 'importContactsCsv', completed, admin.token)).toMatchObject({ added: 1 });
+  expect(await callFunction(request, 'importContactsCsv', completed, admin.token)).toMatchObject({ added: 1 });
+  expect(await callFunction(request, 'importContactsCsv', { action: 'cancel', requestId: completed.requestId }, admin.token)).toMatchObject({ completed: true, cancelled: false });
+  await expectCallableError(request, 'importContactsCsv', { ...completed, csv: 'Email\nchanged@example.test' }, admin.token, /different import/i);
+  const race = { ...payload, requestId: randomUUID(), csv: 'Email\nrace@example.test' };
+  const [commit, cancel] = await Promise.allSettled([
+    callFunction(request, 'importContactsCsv', race, admin.token),
+    callFunction<{ completed: boolean }>(request, 'importContactsCsv', { action: 'cancel', requestId: race.requestId }, admin.token),
+  ]);
+  expect(cancel.status).toBe('fulfilled');
+  const outcome = cancel.status === 'fulfilled' && cancel.value.completed;
+  expect(commit.status).toBe(outcome ? 'fulfilled' : 'rejected');
+  expect((await collectionData('mailingList')).some(row => row.email === 'race@example.test')).toBe(outcome);
+});
+
+test('mailing admin UI selects recipients, manages groups, and confirms deletion accessibly', async ({ page }) => {
+  await page.route('https://upload.wikimedia.org/newsletter-test.png', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64') }));
+  const admin = await createSignedInUser({ admin: true });
+  await setDoc('mailingList/ui-contact', { email: 'ui-contact@example.test', name: 'Test volunteer', status: 'subscribed', preferences: { newsletters: true, reminders: false } });
+  await page.goto('/admin/mailing-list');
+  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+  const signIn = page.getByRole('dialog');
+  await signIn.getByLabel('Email', { exact: true }).fill(admin.email);
+  await signIn.getByLabel('Password', { exact: true }).fill(admin.password);
+  await signIn.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible();
+  await page.goto('/admin/mailing-list');
+  await expect(page.getByRole('heading', { name: 'Newsletter editor' })).toBeVisible();
+  await page.getByLabel('Create a mailing group').fill('Creek team');
+  await page.getByRole('button', { name: 'Create group', exact: true }).click();
+  await expect(page.getByText('Group saved. Select contacts below to add members.')).toBeVisible();
+  await page.getByLabel('Groups / permissions for ui-contact@example.test').click();
+  const settings = page.getByRole('dialog', { name: 'Edit mailing groups and permissions' });
+  await settings.getByLabel('Apply this group change to all selected contacts.').check();
+  await settings.getByRole('button', { name: 'Save contact settings' }).click();
+  await expect(settings).not.toBeVisible();
+  await page.getByText('Add people or groups', { exact: true }).click();
+  await page.getByLabel('Creek team', { exact: true }).check();
+  await page.getByRole('button', { name: 'Review recipient count' }).click();
+  await expect(page.getByText(/1 eligible unique addresses/)).toBeVisible();
+  await page.getByLabel('Newsletter subject').fill('Cleanup plans');
+  await page.getByRole('textbox', { name: 'Newsletter message', exact: true }).fill('Meet us Saturday.');
+  await page.getByRole('textbox', { name: 'Newsletter message', exact: true }).press('ControlOrMeta+a');
+  await page.getByRole('button', { name: 'Underline', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('u')).toHaveText('Meet us Saturday.');
+  await page.getByRole('button', { name: 'Bullet list', exact: true }).click();
+  // Inserting artwork must retain the selected, formatted message text.
+  await page.getByRole('textbox', { name: 'Newsletter message', exact: true }).press('ControlOrMeta+a');
+  await page.getByRole('button', { name: 'Image URL', exact: true }).click();
+  await page.getByLabel('Public HTTPS image URL').fill('https://upload.wikimedia.org/newsletter-test.png');
+  await page.getByLabel('Image description (alt text)').fill('Volunteers caring for the creek');
+  await page.getByRole('button', { name: 'Insert image', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('u')).toHaveText('Meet us Saturday.');
+  await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('ul')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Save newsletter draft' }).click();
+  await expect(page.getByText('Draft saved. No email was sent.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Newsletter subject')).toHaveValue('Cleanup plans');
+  await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('u')).toHaveText('Meet us Saturday.');
+  await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('ul')).toHaveCount(1);
+  await expect(page.getByAltText('Volunteers caring for the creek').first()).toBeVisible();
+  await expect(page.getByText('Unsaved changes. Save before sending a test.')).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove group Creek team' })).toBeVisible();
+  const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(audit.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) }))).toEqual([]);
+  await page.screenshot({ path: 'test-results/mailing-editor.png', fullPage: true });
+  await page.getByLabel('Delete ui-contact@example.test', { exact: true }).click();
+  const deletion = page.getByRole('dialog', { name: 'Confirm permanent mailing deletion' });
+  await expect(deletion.getByRole('button', { name: 'Confirm selected contacts' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(deletion).not.toBeVisible();
+  await expect(page.getByLabel('Delete ui-contact@example.test', { exact: true })).toBeFocused();
+  await page.getByLabel('Delete ui-contact@example.test', { exact: true }).click();
+  await deletion.getByLabel('Permanently delete these mailing contacts and their local email history.').check();
+  await deletion.getByRole('button', { name: 'Confirm selected contacts' }).click();
+  await expect(page.getByText(/Permanently deleted 1 mailing contacts/)).toBeVisible();
+  await expectDocExists('mailingList/ui-contact', false);
+});
+
+test('mailing CSV import binds topic permissions to the reviewed request and preserves old consent', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const payload = { target: 'mailingList', csv: 'Email\nreminder-only@example.test', consentSource: 'Reminder sheet', consentConfirmed: true,
+    preferences: { newsletters: false, reminders: true }, requestId: randomUUID() };
+  await callFunction(request, 'importContactsCsv', payload, admin.token);
+  expect(await collectionData('mailingList')).toMatchObject([{ preferences: payload.preferences }]);
+  await expectCallableError(request, 'importContactsCsv', { ...payload, preferences: { newsletters: true, reminders: false } }, admin.token, /different import/i);
+  expect(await callFunction(request, 'importContactsCsv', { ...payload, requestId: randomUUID(), preferences: { newsletters: true, reminders: false } }, admin.token)).toMatchObject({ added: 0, existing: 1 });
+  expect(await collectionData('mailingList')).toMatchObject([{ preferences: payload.preferences }]);
+  await expectCallableError(request, 'importContactsCsv', { ...payload, preferences: { newsletters: false, reminders: false } }, admin.token, /permitted email/i);
+});
+
+test('mailing contacts link verified profiles and archive without losing history or consent', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const member = await createSignedInUser({ userName: 'linked-member' });
+  const unverified = await createSignedInUser({ unverified: true, userName: 'unverified-contact' });
+  const noMfa = await createSignedInUser({ admin: true, adminMfa: false, userName: 'mailing-no-mfa' });
+  const payload = { target: 'mailingList', csv: `Email\n${member.email}\n${unverified.email}`, consentConfirmed: true, consentSource: 'Opt-in sheet', requestId: randomUUID() };
+  await callFunction(request, 'importContactsCsv', payload, admin.token);
+  const rows = await collectionData('mailingList');
+  const linked = rows.find(row => row.email === member.email)!;
+  const standalone = rows.find(row => row.email === unverified.email)!;
+  expect(linked).toMatchObject({ contactId: member.uid, userId: member.uid, importBatchId: payload.requestId });
+  expect(linked.importedAt).toBeTruthy();
+  expect(standalone.contactId).toBe(standalone.id);
+  expect(standalone.userId).toBeUndefined();
+  await setDoc('mailingList/legacy-link', { email: member.email.toUpperCase(), status: 'unsubscribed', importedAt: '2026-01-01', unsubscribedAt: '2026-02-01' });
+  await setDoc('mailingList/conflict-link', { email: member.email, userId: 'different-user', contactId: 'different-user' });
+  expect(await callFunction(request, 'manageMailingContacts', { action: 'link', ids: ['legacy-link', 'conflict-link'], confirmed: true }, admin.token)).toMatchObject({ linked: 1, conflicts: 1 });
+  expect(await getDocData('mailingList/legacy-link')).toMatchObject({ contactId: member.uid, userId: member.uid, importedAt: '2026-01-01', status: 'unsubscribed' });
+  await setDoc(`mailingList/${linked.id}/emailHistory/kept`, { events: [{ status: 'delivered', at: '2026-10-01' }] });
+  const archive = { action: 'archive', ids: [linked.id, 'legacy-link'], confirmed: true };
+  await expectCallableError(request, 'manageMailingContacts', archive, member.token, /admin access/i);
+  await expectCallableError(request, 'manageMailingContacts', archive, noMfa.token, /two-step/i);
+  await expectCallableError(request, 'manageMailingContacts', { ...archive, confirmed: false }, admin.token, /confirm/i);
+  expect(await callFunction(request, 'manageMailingContacts', archive, admin.token)).toMatchObject({ archived: 2 });
+  expect(await callFunction(request, 'manageMailingContacts', archive, admin.token)).toMatchObject({ archived: 0 });
+  expect(await getDocData(`mailingList/${linked.id}`)).toMatchObject({ status: 'archived', contactId: member.uid, consentSource: 'Opt-in sheet' });
+  expect(await getDocData('mailingList/legacy-link')).toMatchObject({ previousStatus: 'unsubscribed', unsubscribedAt: '2026-02-01' });
+  await expectDocExists(`mailingList/${linked.id}/emailHistory/kept`, true);
+  await callFunction(request, 'subscribeMailingList', { email: member.email.toUpperCase() });
+  expect(await callFunction(request, 'importContactsCsv', { ...payload, requestId: randomUUID() }, admin.token)).toMatchObject({ added: 0, existing: 2 });
+  expect(await getDocData(`mailingList/${linked.id}`)).toMatchObject({ status: 'archived' });
+  const exported = await callFunction<{ csv: string }>(request, 'exportMailingListCsv', {}, admin.token);
+  // The separately seeded identity-conflict record is still non-archived.
+  expect(exported.csv).not.toContain('archived');
+  expect(exported.csv).toContain(unverified.email);
+  await expectDocExists(`users/${member.uid}`, true);
+});
+
+test('mailing groups and audience respect separate permissions, suppression, revisions and duplicate addresses', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const member = await createSignedInUser({ userName: 'group-member' });
+  const noMfa = await createSignedInUser({ admin: true, adminMfa: false, userName: 'group-no-mfa' });
+  const create = { action: 'createGroup', name: 'Creek cleanup', confirmed: true };
+  await expectCallableError(request, 'manageMailingContacts', create, member.token, /admin access/i);
+  await expectCallableError(request, 'manageMailingContacts', { action: 'listGroups' }, noMfa.token, /two-step/i);
+  const { groups } = await callFunction<{ groups: Array<{ id: string; name: string }> }>(request, 'manageMailingContacts', create, admin.token);
+  expect(groups).toHaveLength(1);
+  expect(await callFunction(request, 'manageMailingContacts', { ...create, name: 'CREEK CLEANUP' }, admin.token)).toMatchObject({ groups });
+  const groupId = groups[0].id;
+  await setDoc('mailingList/news', { email: 'news@example.test', status: 'subscribed', preferences: { newsletters: true, reminders: false } });
+  await setDoc('mailingList/duplicate', { email: 'NEWS@example.test', status: 'subscribed', preferences: { newsletters: true, reminders: false } });
+  await setDoc('mailingList/reminder', { email: 'reminder@example.test', status: 'subscribed', preferences: { newsletters: false, reminders: true } });
+  await setDoc('mailingList/unsubscribed', { email: 'unsubscribed@example.test', status: 'unsubscribed', unsubscribedAt: '2026-01-01' });
+  await setDoc('mailingList/legacy', { email: 'legacy@example.test', status: 'subscribed' });
+  const ids = ['news', 'duplicate', 'reminder', 'unsubscribed', 'legacy'];
+  await callFunction(request, 'manageMailingContacts', { action: 'membership', groupId, operation: 'add', ids, confirmed: true }, admin.token);
+  expect((await getDocData('mailingList/legacy'))?.preferences).toBeUndefined();
+  const audience = { topic: 'newsletters', contactIds: ['news'], groupIds: [groupId] };
+  const preview = () => callFunction(request, 'manageMailingContacts', { action: 'previewAudience', audience }, admin.token);
+  expect(await preview()).toMatchObject({ eligible: 1, selected: 5, excluded: 3, duplicates: 1 });
+  expect(await callFunction(request, 'manageMailingContacts', { action: 'previewAudience', audience: { ...audience, topic: 'reminders' } }, admin.token)).toMatchObject({ eligible: 1, excluded: 4 });
+  const preferences = { action: 'preferences', ids: ['legacy', 'unsubscribed'], preferences: { newsletters: true, reminders: true }, confirmed: true };
+  await expectCallableError(request, 'manageMailingContacts', preferences, admin.token, /confirm permission/i);
+  await callFunction(request, 'manageMailingContacts', { ...preferences, consentSource: 'Signed signup', consentConfirmed: true }, admin.token);
+  expect(await getDocData('mailingList/unsubscribed')).toMatchObject({ status: 'unsubscribed', unsubscribedAt: '2026-01-01' });
+  expect(await preview()).toMatchObject({ eligible: 2, excluded: 2, duplicates: 1 });
+  await callFunction(request, 'saveNewsletterDraft', { subject: 'Cleanup', body: 'Hello', revision: 0, audience }, admin.token);
+  expect(await callFunction(request, 'getNewsletterDraft', {}, admin.token)).toMatchObject({ revision: 1, audience, subscriberSendingEnabled: false });
+  await expectCallableError(request, 'saveNewsletterDraft', { subject: 'Stale', body: 'Hello', revision: 0, audience }, admin.token, /another administrator/i);
+  await callFunction(request, 'saveNewsletterDraft', { subject: 'Old client', body: 'Hello', revision: 1 }, admin.token);
+  expect(await callFunction(request, 'getNewsletterDraft', {}, admin.token)).toMatchObject({ audience });
+  await setDoc('mailingList/topic-opt-out', { email: 'NEWS@example.test', status: 'subscribed', preferences: { newsletters: false } });
+  expect(await preview()).toMatchObject({ eligible: 1, excluded: 4 });
+  await setDoc('mailingList/legacy-opt-out', { email: 'NEWS@example.test', status: 'unsubscribed' });
+  expect(await preview()).toMatchObject({ eligible: 1, excluded: 4 });
+  await callFunction(request, 'manageMailingContacts', { action: 'membership', groupId, operation: 'remove', ids: ['legacy'], confirmed: true }, admin.token);
+  expect(await preview()).toMatchObject({ eligible: 0, selected: 4 });
+  await expectCallableError(request, 'manageMailingContacts', { action: 'previewAudience', audience: { ...audience, contactIds: ['../users'] } }, admin.token, /valid mailing/i);
+  await expectCallableError(request, 'manageMailingContacts', { action: 'previewAudience', audience: { ...audience, groupIds: ['missing'] } }, admin.token, /no longer exists/i);
+  const client = testEnv.authenticatedContext(admin.uid, { admin: true }).firestore();
+  await expect(client.doc('mailingSettings/groups').set({ groups: [] })).rejects.toThrow();
+  await expect(client.collection('mailingSuppressions').get()).rejects.toThrow();
+});
+
+test('mailing permanent deletion removes local history, keeps login accounts and blocks accidental re-import', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const member = await createSignedInUser({ userName: 'delete-mail-member' });
+  await setDoc('mailingList/delete-contact', { email: member.email, userId: member.uid, status: 'subscribed' });
+  await setDoc('mailingList/delete-contact/emailHistory/receipt', { events: [{ status: 'delivered' }] });
+  await setDoc('newsletterTestAttempts/contact-test', { to: member.email, status: 'accepted' });
+  await setDoc('newsletterDrafts/current', { revision: 1, subject: 'Hi', body: 'Hello', lastTest: { to: member.email, status: 'accepted' } });
+  await setDoc('emailSchedules/contact-schedule', { to: member.email, status: 'scheduled' });
+  await setDoc('emailSchedules/unrelated-schedule', { to: 'other@example.test', status: 'scheduled' });
+  const payload = { action: 'delete', ids: ['delete-contact'], confirmed: true, deleteHistory: true };
+  await expectCallableError(request, 'manageMailingContacts', payload, member.token, /admin access/i);
+  await expectCallableError(request, 'manageMailingContacts', { ...payload, confirmed: false }, admin.token, /confirm/i);
+  await expectCallableError(request, 'manageMailingContacts', { ...payload, deleteHistory: false }, admin.token, /supported/i);
+  expect(await callFunction(request, 'manageMailingContacts', payload, admin.token)).toMatchObject({ deleted: 1 });
+  expect(await callFunction(request, 'manageMailingContacts', payload, admin.token)).toMatchObject({ deleted: 0 });
+  for (const path of ['mailingList/delete-contact', 'mailingList/delete-contact/emailHistory/receipt', 'newsletterTestAttempts/contact-test', 'emailSchedules/contact-schedule']) await expectDocExists(path, false);
+  await expectDocExists(`users/${member.uid}`, true);
+  await expectDocExists('emailSchedules/unrelated-schedule', true);
+  expect((await getDocData('newsletterDrafts/current'))?.lastTest).toBeUndefined();
+  const app = initializeAdminApp({ projectId }, `delete-mail-auth-${randomUUID()}`);
+  try { expect((await getAdminAuth(app).getUser(member.uid)).email).toBe(member.email); }
+  finally { await deleteAdminApp(app); }
+  const suppressions = await collectionData('mailingSuppressions');
+  expect(suppressions).toHaveLength(1);
+  expect(Object.keys(suppressions[0]).sort()).toEqual(['id', 'reason']);
+  await callFunction(request, 'subscribeMailingList', { email: member.email.toUpperCase() });
+  expect(await callFunction(request, 'importContactsCsv', { target: 'mailingList', csv: `Email\n${member.email}`, consentConfirmed: true, consentSource: 'Opt-in', requestId: randomUUID() }, admin.token)).toMatchObject({ added: 0, existing: 1 });
+  expect(await collectionData('mailingList')).toHaveLength(0);
+});
+
+test('mailing deletion cannot erase in-flight or unknown sends and suppression excludes legacy duplicates', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  await setDoc('mailingList/contact', { email: admin.email, status: 'subscribed', preferences: { newsletters: true } });
+  await setDoc('mailingList/duplicate', { email: admin.email, status: 'subscribed', preferences: { newsletters: true } });
+  const payload = { action: 'delete', ids: ['contact'], deleteHistory: true, confirmed: true };
+  for (const status of ['pending', 'dispatching', 'unknown']) {
+    await setDoc('emailSchedules/in-flight', { to: admin.email, status });
+    await expectCallableError(request, 'manageMailingContacts', payload, admin.token, /in progress or unconfirmed/i);
+    expect((await getDocData('mailingList/contact'))?.status).toBe('subscribed');
+    expect(await collectionData('mailingSuppressions')).toHaveLength(0);
+  }
+  await setDoc('emailSchedules/in-flight', { to: admin.email, status: 'failed' });
+  await callFunction(request, 'manageMailingContacts', payload, admin.token);
+  expect(await callFunction(request, 'manageMailingContacts', { action: 'previewAudience', audience: { topic: 'newsletters', contactIds: ['duplicate'], groupIds: [] } }, admin.token)).toMatchObject({ eligible: 0, excluded: 1 });
+  await callFunction(request, 'saveNewsletterDraft', { subject: 'No override', body: 'Test', revision: 0 }, admin.token);
+  await expectCallableError(request, 'sendNewsletterTest', { revision: 1, requestId: randomUUID(), confirmed: true }, admin.token, /deleted and suppressed/i);
+});
+
+test('contact history is admin-only and refresh accepts only messages belonging to the contact', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const member = await createSignedInUser({ userName: 'history-member' });
+  await setDoc('mailingList/history-contact', { email: member.email, status: 'archived' });
+  await setDoc('emailSchedules/own-message', { to: member.email, subject: 'Cleanup reminder', status: 'accepted', at: '2026-10-31T12:00:00.000Z', providerMessageId: 'emulated-message' });
+  await setDoc('emailSchedules/other-message', { to: 'other@example.test', subject: 'Private', providerMessageId: 'other-message' });
+  await expectCallableError(request, 'getMailingContactHistory', { id: 'history-contact' }, member.token, /admin access/i);
+  await expectCallableError(request, 'getMailingContactHistory', { id: 'history-contact', refresh: { source: 'emailSchedules', id: 'other-message' } }, admin.token, /does not belong/i);
+  const history = await callFunction<{ messages: Array<Record<string, any>> }>(request, 'getMailingContactHistory', { id: 'history-contact', refresh: { source: 'emailSchedules', id: 'own-message' } }, admin.token);
+  expect(history.messages).toHaveLength(1);
+  expect(history.messages[0]).toMatchObject({ subject: 'Cleanup reminder', status: 'accepted', events: [] });
+  expect(history.messages[0].checkedAt).toBeTruthy();
+  expect(await collectionData('mailingList/history-contact/emailHistory')).toHaveLength(1);
+  const client = testEnv.authenticatedContext(admin.uid, { admin: true }).firestore();
+  await expect(client.doc('mailingList/history-contact/emailHistory/private').set({ events: [] })).rejects.toThrow();
+  await expect(client.collection('contactImportRuns').get()).rejects.toThrow();
+});
+
 test('document content is served inline by record authorization, never by an untrusted public path', async ({ request }) => {
   const admin = await createSignedInUser({ admin: true });
   const owner = await createSignedInUser({ userName: 'document-owner' });
@@ -1346,7 +1621,7 @@ test('admin CRUD, content, and user-management callables are admin-only and upda
 
   const mailingId = await addDoc('mailingList', { email: 'subscriber@example.test' });
   await callFunction(request, 'removeMailingListEntry', { id: mailingId }, admin.token);
-  await expectDocExists(`mailingList/${mailingId}`, false);
+  expect(await getDocData(`mailingList/${mailingId}`)).toMatchObject({ status: 'archived', archivedBy: admin.uid });
 
   const savedEvent = await callFunction<{ id: string }>(request, 'saveEvent', {
     title: 'Admin Cleanup',

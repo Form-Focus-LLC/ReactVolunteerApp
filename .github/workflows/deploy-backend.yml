@@ -50,12 +50,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-
       - name: Validate deployment variables
         run: |
           if [[ -z "$FIREBASE_PROJECT_ID" ]]; then
@@ -80,12 +74,15 @@ jobs:
           npm run test:rules
           npm run test:e2e
 
+      # Keep deployment credentials out of the quality gate and emulator runs.
+      - name: Authenticate to Google Cloud for deployment
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
       - name: Deploy Functions in reviewed batches
         run: node scripts/deploy-security-functions.mjs --apply
 
       - name: Deploy Firestore and Storage policy
-        run: >-
-          node node_modules/firebase-tools/lib/bin/firebase.js deploy
-          --only firestore:rules,firestore:indexes,storage
-          --project "$FIREBASE_PROJECT_ID"
-          --non-interactive
+        run: node scripts/deploy-production-policy.mjs --apply

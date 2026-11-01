@@ -201,10 +201,17 @@ export async function deleteAccountData(uid: string, fallbackEmail = ''): Promis
     if (siteSnap.data()?.updatedBy === uid) await siteContent.update({ updatedBy: FieldValue.delete() });
   });
   await attempt('mailing list and volunteer signups', async () => {
+    const linked = await db.collection('mailingList').where('userId', '==', uid).get();
+    for (const doc of linked.docs) await db.recursiveDelete(doc.ref);
     if (email) {
-      await deleteByQuery(db.collection('mailingList').where('email', '==', email));
+      const mailing = await db.collection('mailingList').where('email', '==', email).get();
+      for (const doc of mailing.docs) await db.recursiveDelete(doc.ref);
       await deleteByQuery(db.collection('volunteers').where('email', '==', email));
+      await deleteByQuery(db.collection('newsletterTestAttempts').where('to', '==', email));
+      await deleteByQuery(db.collection('emailSchedules').where('to', '==', email));
     }
+    await deleteByQuery(db.collection('newsletterTestAttempts').where('uid', '==', uid));
+    await deleteByQuery(db.collection('emailSchedules').where('ownerUid', '==', uid));
   });
   await attempt('rate limits', async () => {
     const snap = await db.collection('rateLimits').get();

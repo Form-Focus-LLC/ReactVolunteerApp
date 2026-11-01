@@ -127,7 +127,8 @@ Saving does not contact Brevo. A stale draft revision cannot overwrite another
 administrator's changes or be sent without reloading.
 
 - Credential: `BREVO_API_KEY` in the target project's Secret Manager, bound only
-  to `getNewsletterDraft`, `sendNewsletterTest`, and `dispatchScheduledEmails`. The `tsv-notify` runtime has
+  to `getNewsletterDraft`, `sendNewsletterTest`, `dispatchScheduledEmails`, and
+  `getMailingContactHistory`. The `tsv-notify` runtime has
   secret-specific accessor permission. `saveNewsletterDraft` has no secret access.
 - Enable declaration with `WATERSHED_NEWSLETTERS_ENABLED=true` only after that
   project's key exists. This is separate from `WATERSHED_EMAIL_ENABLED` (SMTP).
@@ -135,7 +136,8 @@ administrator's changes or be sent without reloading.
 - Restricted Brevo key permissions: Account Read, Email campaigns All, Contacts
   All for planned recipient integration, Transactional email All for event
   reminder tests; both SMS permissions None. The current
-  test-only implementation does not read, import or change contacts.
+  sending implementation does not import or change Brevo contacts. The contact
+  history refresh reads a matching contact's campaign statistics.
 - Sender: Friends of Tillery Street <no-reply@tillerystreetvolunteers.org>.
 - Tests create a clearly labeled Brevo draft **without recipients or schedule**,
   then call `sendTest` with exactly one explicit address. No `sendNow` endpoint,
@@ -152,12 +154,173 @@ administrator's changes or be sent without reloading.
 - If a request ends `unknown` or remains `pending`, an operator must reconcile
   its request ID/campaign ID against Brevo before changing the stored outcome.
   Never clear the guard merely to retry. No automatic resend or timeout reclaim.
-- After rotating the API key, redeploy all three secret-bound newsletter Functions.
+- After rotating the API key, redeploy all four secret-bound newsletter Functions.
   Keep the key out of source, browser bundles, logs and Firestore documents.
 
-Before production subscriber sends, implement recipient review/counts, opt-in and
+Before production subscriber sends, finish provider opt-in and
 suppression reconciliation, unsubscribe handling, final confirmation and campaign
 status tracking. Verify a real test in the inbox and Brevo first.
+
+### Formatted newsletter editing
+
+The shared web/desktop editor uses Tiptap for bold, italic, underline,
+strikethrough, headings, quotes, bullet/numbered lists, links and undo/redo.
+The integration uses [Tiptap React](https://tiptap.dev/docs/editor/getting-started/install/react)
+with [StarterKit](https://tiptap.dev/docs/editor/extensions/functionality/starterkit)
+and the [Image extension](https://tiptap.dev/docs/editor/extensions/nodes/image).
+Drafts and scheduled newsletter tests retain the structured `richDoc`; legacy
+plain text is converted literally, never interpreted as HTML. Old clients must
+refresh/restart before changing a formatted draft or schedule.
+
+Images/graphics can be inserted using **Image URL** with a public HTTPS URL and
+required descriptive alt text. Direct uploads and an image library are not yet
+implemented. Do not use private documents or signed/expiring URLs. Image hosts
+receive image requests, and recipients' email clients can block images.
+Limits: eight images, 20,000 text characters, 2,000 nodes and 12 nesting levels.
+The backend validates a bounded document vocabulary and renders whitelisted HTML
+with inline email styles; arbitrary HTML/CSS/scripts are not accepted. The same
+renderer powers the preview. Email-client rendering still needs inbox checks.
+
+The Hosting configuration permits public HTTPS image sources for these previews.
+For the requested production rollout, the same image-only policy is now included
+in production configuration. Script, frame and style policies remain unchanged.
+
+### Mailing recipients and groups (dev preview deployed; user acceptance pending)
+
+- The shared web/desktop composer now has **To — mailing contacts and groups**.
+  Choose a message type, select individuals and/or custom groups, remove selected
+  chips, and **Review recipient count**. Save persists this audience with the
+  draft revision. The reviewed count deduplicates normalized addresses and
+  excludes deleted, archived, unsubscribed, suppressed and non-consenting rows.
+  An explicit topic opt-out on any duplicate record excludes that address for
+  the topic even if another duplicate says opted in.
+  Selected groups are dynamic; a future send must resolve current membership and
+  permissions again, not trust a previously displayed count. Up to 200 explicit
+  contacts, 50 groups, and a bounded 10,000-contact review are supported.
+- **Create group**, filter by group, then select contacts and use **Groups /
+  permissions** to add/remove memberships. Membership is organizational, not
+  consent. Newsletter and event-reminder permissions are independent. Enabling
+  either requires the admin to attest permission and record its source; the
+  change records actor/time. It never clears a global unsubscribe or archive.
+- CSV import offers newsletters only, reminders only, or both. This applies only
+  to new contacts, with explicit confirmation/source. Separate files are needed
+  for different permission sets. Old contacts without explicit preferences are
+  excluded until reviewed; no bulk backfill or inferred opt-in is performed.
+  New public newsletter signups grant newsletter permission only.
+- **Delete** / **Delete selected** is distinct from archive. A confirmation names
+  the targets and requires a second checkbox. It permanently removes selected
+  mailing records, cached reports, and local newsletter-test/schedule history
+  for their normalized addresses, including pending scheduled jobs. It clears
+  a matching last-test summary but never deletes Firebase Auth logins, profiles,
+  RSVPs or Brevo-held records. It is not an all-system privacy-erasure request.
+  Pending/dispatching/unknown provider attempts must be reconciled first.
+- Deletion retains only `mailingSuppressions/{sha256-derived-id}` with reason
+  `admin-deletion`; no raw address, name, user ID or email history is stored there.
+  This hash is still pseudonymous data, not anonymous data. Import, signup,
+  audience review, API test sends and scheduled dispatch consult the marker.
+  Re-import, group membership and permission edits cannot clear it. An address
+  cannot re-subscribe through the normal form after deletion; a future verified
+  re-consent/reinstatement flow is required. Other user notification preferences
+  and external/provider lists are separate systems.
+- Deletion is resumable per record, not atomic across a whole selected batch;
+  errors explicitly warn that earlier selected contacts may already be removed.
+  Refresh and retry remaining records. Each address is limited to 200 test and
+  200 schedule history records per removal; larger histories need managed cleanup.
+- Groups and suppression records remain server-only with default-deny rules.
+  The existing admin/MFA callable handles changes; no new IAM recipients,
+  Function exports or client write permissions were added.
+
+**Sending remains test-only.** The To field stores a real draft audience but does
+not route the test to those people. Provider suppression synchronization,
+unsubscribe handling and a final subscriber-send confirmation are still needed
+before enabling subscriber campaigns. No real contacts were removed or emailed
+while building these controls. The matching dev Functions and preview were
+deployed November 1, 2026. Desktop renderer/Electron outputs were rebuilt against
+the dev backend and preview URL; restart the desktop development process to load
+them. No distributable installer was packaged.
+
+Live readback: all 11 scoped Functions are ACTIVE on dev-owned identities,
+including `managemailingcontacts-00002-yeh`, `manageemailschedule-00002-lom`, and
+`dispatchscheduledemails-00003-kec`. The dispatcher scheduler is ENABLED, every
+five minutes, America/Chicago. The preview is Hosting version `11430c5a289c4d68`,
+released `2026-11-01T05:25:04.606Z`; its index and AdminView asset SHA-256 hashes
+match the local build. Dev HTTPS-image CSP and dev-only Functions origin were
+verified. Main dev Hosting remains `0703b60373d2deb9`; production was not deployed.
+This verifies release/configuration, not a new real inbox delivery or deletion of
+real contacts. Subscriber sending remains disabled.
+
+Local validation (November 1): 459 app unit tests, 24 desktop tests, 19 focused
+emulator/browser cases, lint and app/backend/desktop typechecks, web/desktop
+builds, and the 94-Function identity/isolation checks passed. After the editor's
+selection/save-state fix, all 11 directly affected unit cases and the 19 browser/
+emulator cases passed again. The mailing browser flow covers
+group creation/membership, recipient review, formatted draft/image reload, deletion confirmation,
+Escape cancellation/focus return, and an automated WCAG A/AA scan with no detected
+violations. This is scoped automated evidence, not a certification of the whole
+site's accessibility or live subscriber delivery.
+Known emulator credential-discovery and poll-secret lookup warnings remain on
+the chore list; this run does not close those isolation/override chores.
+
+### Mailing contact lifecycle (dev preview deployed; live acceptance pending)
+
+Web and desktop share these controls in Admin → Mailing:
+
+- **Cancel import** clears local file review/dry-run state without a server call.
+  After a save has been attempted, it resolves cancellation using a server-side
+  request ID. Completion and cancellation contend on the same
+  transaction record. If saving already completed, the UI reports that outcome;
+  cancellation cannot roll back an already committed import. A lost response
+  can be retried with the same request ID. Closing the tab alone is not a
+  confirmed cancellation.
+- Select up to 200 contacts and **Archive selected**, then confirm. Archive
+  retains the record, original consent, upload date and history. Archived entries
+  are excluded from normal list views and exports, and cannot be revived by CSV
+  re-import or public signup. This does not delete user accounts. Explicit
+  account deletion remains a separate privacy workflow and removes linked data.
+- **Link selected profiles** requires exact normalized email ownership verified
+  by Firebase Auth and a matching existing profile. Names alone never match.
+  New CSV entries link automatically when eligible; verified account setup/email
+  sync also links normalized existing entries. Use manual linking for older
+  mixed-case records. Conflicting prior user links remain unchanged.
+- `contactId` equals the linked user's UID; standalone contacts use their mailing
+  record ID. The underlying document ID stays stable to preserve history. The
+  Users tab shows linkage, and Mailing links back to the user profile. Linking
+  never grants access, creates a login, subscribes an account, or resets dates.
+- Added/uploaded dates and import batch IDs are shown per entry. Unknown legacy
+  dates remain unknown rather than being backfilled with an invented timestamp.
+- **Email history** combines this backend's recorded newsletter tests and
+  scheduled emails for the exact normalized address. Refresh reads only the
+  stored message/campaign ID belonging to that address. Reports are cached under
+  the contact and retained when archived; no message bodies or tracking IPs are
+  copied. Views are bounded and visibly flag truncation. Historical SMTP digest
+  sends and messages sent elsewhere are not included.
+- Brevo [transactional events](https://developers.brevo.com/reference/get-email-event-report)
+  and [contact campaign statistics](https://developers.brevo.com/reference/get-contact-info)
+  provide a limited reporting window; refresh requests the available recent
+  history, not an all-time delivery guarantee. Test recipients absent from Brevo
+  Contacts may have no campaign statistics. Accepted is not delivered, and opens
+  or clicks are not proof of readership. Reports refresh manually; no webhook or
+  automatic subscriber sending is introduced here.
+
+`manageMailingContacts` and `importContactsCsv` use the existing identity runtime
+for verified Auth lookups. `getMailingContactHistory` uses the notify runtime and
+API secret. All require a verified MFA admin. Import-run markers and cached
+history stay server-only under existing default-deny rules. Emulators do not
+contact Brevo. These changes are deployed to the dev backend and existing
+`csv-pdf-review` preview; real-user acceptance remains pending.
+
+Dev release verification (October 31 Central / November 1 UTC): all 12 affected
+Functions read back ACTIVE with dev-owned identities. Scheduler revision
+`dispatchscheduledemails-00002-xuv` checks current Auth admin claims rather than
+the profile display role. The notify runtime already had Auth Viewer; no new IAM
+grants were needed. Hosting preview version `47efddb10ea9b6e3` has matching local
+HTML/admin-bundle hashes and dev CSP; the main dev channel remained at
+`0703b60373d2deb9`. Production was not targeted. All three previously cancelled
+tests retain their status and original timestamps; none were replayed.
+
+Validation: 449 app unit tests, 23 desktop tests, 13 focused emulator cases,
+lint/typechecks, web build and isolation checks passed. A **new** scheduled test
+and inbox confirmation are still required; deploy success is not delivery proof.
 
 ### Scheduled newsletters and event reminders (dev-only tests)
 
@@ -178,7 +341,10 @@ production and subscriber sending remain disabled.
 - `manageEmailSchedule` requires verified admin + MFA/App Check, including the
   desktop MFA handoff. `emailSchedules` is server-only under default-deny rules.
 - `dispatchScheduledEmails` checks every five minutes, at most ten jobs per run.
-  It rechecks the admin profile/address and event/RSVP consent. Jobs more than
+  It rechecks the current Firebase Auth admin claim, verified address, enabled
+  account, profile safety and event/RSVP consent. The profile's display `role`
+  is not an authorization source. Auth lookup infrastructure failures leave the
+  job pending; they do not cancel it or claim a send. Jobs more than
   30 minutes late become `missed`, without catch-up sends. Delivery is not
   guaranteed at the exact minute. `syncEventEmailSchedules` re-reads current
   events so retried/out-of-order triggers cannot restore outdated dates.
@@ -190,8 +356,9 @@ production and subscriber sending remain disabled.
   No SMTP setup is needed for these tests. Emulators never contact Brevo.
 - Live acceptance: schedule a dev newsletter test at least five minutes ahead,
   refresh its status, and confirm inbox receipt. Separately test a future RSVP
-  reminder. The user confirmed the earlier immediate newsletter test arrived;
-  that does not yet verify scheduled delivery.
+  reminder. The user confirmed both the earlier immediate newsletter test and
+  the scheduled newsletter test arrived on October 31, 2026. This verifies that
+  dev test path, not subscriber delivery or a future RSVP reminder.
 
 - **"Brevo rejected the SMTP login or key"**: use the SMTP login and SMTP key from Brevo's SMTP & API page, not the sender address or an API key. Check whether Brevo has activated transactional sending.
 - **The admin panel says Brevo SMTP is not configured**: the deployed Functions are missing `BREVO_SMTP_LOGIN` or a nonempty `BREVO_SMTP_KEY`. Correct the missing setting and redeploy the three Functions that bind the secret.

@@ -21,6 +21,7 @@ import EventFormModal from '@app/components/modals/EventFormModal';
 import ImportOverlayModal from '@app/components/modals/ImportOverlayModal';
 import UserProfileModal from '@app/components/modals/UserProfileModal';
 import Overview from './Overview';
+import { publicWebsite, backendEnvironment } from '../website';
 
 type NavItem = { id: string; label: string; icon: any; description: string; component: ComponentType };
 
@@ -49,7 +50,6 @@ const NAV: Array<{ heading: string; items: NavItem[] }> = [
 ];
 
 const ALL_ITEMS = NAV.flatMap(group => group.items.map(item => ({ ...item, heading: group.heading })));
-const PUBLIC_SITE = (import.meta.env.VITE_PUBLIC_SITE_URL || 'https://tillerystreettrail.web.app').replace(/\/$/, '');
 
 function subscribeOnline(callback: () => void) {
   window.addEventListener('online', callback);
@@ -124,14 +124,14 @@ export default function DesktopShell() {
         </nav>
 
         <div className="border-t border-white/10 px-3 py-3">
-          <a
-            href={PUBLIC_SITE}
+          {publicWebsite ? <a
+            href={publicWebsite}
             target="_blank"
             rel="noreferrer noopener"
             className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-300 hover:bg-white/5 hover:text-white"
           >
             <ExternalLink size={16} className="text-gray-400" aria-hidden="true" />Open public site
-          </a>
+          </a> : <p className="px-3 py-2 text-sm text-amber-200">Set VITE_PUBLIC_SITE_URL to the matching website preview, then restart desktop.</p>}
           <div className="mt-2 flex items-center gap-3 rounded-lg px-3 py-2">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-400 text-sm font-bold text-slate-900">
               {initials(currentUser?.userName, currentUser?.email)}
@@ -157,8 +157,9 @@ export default function DesktopShell() {
               <p className="text-sm text-gray-500">{active.description}</p>
             </div>
             <div className="flex items-center gap-3 text-sm">
+              <span className="rounded-full border border-gray-300 bg-white px-3 py-1 text-xs text-gray-800">{backendEnvironment}</span>
               <span className="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1 text-xs text-gray-600" role="status">
-                <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-red-500'}`} aria-hidden="true" />{online ? 'Live' : 'Offline'}
+                <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-red-500'}`} aria-hidden="true" />{online ? 'Online' : 'Offline'}
               </span>
               {attention > 0 && adminTab !== 'dashboard' && (
                 <button type="button" onClick={() => select('dashboard')}

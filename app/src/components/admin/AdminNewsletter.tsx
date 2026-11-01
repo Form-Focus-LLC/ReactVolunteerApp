@@ -3,12 +3,18 @@ import { useApp } from '@runtime/app-context';
 import { callableErrorMessage } from '../../libs/callables';
 import { loadNewsletterDraft, saveNewsletterDraft, sendNewsletterTest, type NewsletterDraft } from '../../services/newsletters';
 import AdminEmailSchedules from './AdminEmailSchedules';
+import MailingAudiencePicker from './MailingAudiencePicker';
+import NewsletterEditor from './NewsletterEditor';
+import { textEmailDocument, emailDocumentHtml, validateEmailDocument, type EmailNode } from '../../../../shared/src/newsletterDocument';
+import { emptyMailingAudience, type MailingAudience, type MailingGroup } from '../../../../shared/src/mailingAudience';
 
-export default function AdminNewsletter() {
-  const { isAdmin } = useApp();
+export default function AdminNewsletter({ groups = [] }: { groups?: MailingGroup[] }) {
+  const { isAdmin, mailingList = [] } = useApp();
   const [saved, setSaved] = useState<NewsletterDraft | null>(null);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
+  const [richDoc, setRichDoc] = useState<EmailNode>(() => textEmailDocument(''));
+  const [audience, setAudience] = useState<MailingAudience>(emptyMailingAudience);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState('');
@@ -21,11 +27,15 @@ export default function AdminNewsletter() {
     loadNewsletterDraft().then(data => {
       if (!active) return;
       setSaved(data); setSubject(data.subject); setBody(data.body);
+      setRichDoc(data.richDoc || textEmailDocument(data.body));
+      setAudience(data.audience || emptyMailingAudience());
     }).catch(err => { if (active) setError(callableErrorMessage(err, 'Could not load newsletter draft.')); });
     return () => { active = false; };
   }, [isAdmin]);
   if (!isAdmin) return null;
-  const dirty = subject !== saved?.subject || body !== saved?.body;
+  const dirty = subject !== saved?.subject || body !== saved?.body || JSON.stringify(richDoc) !== JSON.stringify(saved?.richDoc || textEmailDocument(saved?.body || '')) || JSON.stringify(audience) !== JSON.stringify(saved?.audience || emptyMailingAudience());
+  let previewHtml = '', formatError = '';
+  try { previewHtml = emailDocumentHtml(richDoc); } catch (err) { formatError = (err as Error).message; }
   const unresolved = saved?.lastTest && ['pending', 'unknown'].includes(saved.lastTest.status);
 
   async function save(event: React.FormEvent) {
@@ -33,8 +43,10 @@ export default function AdminNewsletter() {
     if (!saved || busyRef.current) return;
     busyRef.current = true; setBusy(true); setError(''); setMessage(''); setConfirmed(false);
     try {
-      const result = await saveNewsletterDraft({ subject, body, revision: saved.revision });
+      const result = await saveNewsletterDraft({ subject, body, richDoc: validateEmailDocument(richDoc), audience, revision: saved.revision });
       setSaved({ ...saved, ...result }); setSubject(result.subject); setBody(result.body);
+      setRichDoc(result.richDoc || textEmailDocument(result.body));
+      setAudience(result.audience || emptyMailingAudience());
       setMessage('Draft saved. No email was sent.');
     } catch (err) { setError(callableErrorMessage(err, 'Could not save the newsletter draft.')); }
     finally { busyRef.current = false; setBusy(false); }
@@ -64,25 +76,24 @@ export default function AdminNewsletter() {
         <p className="text-sm text-gray-700">From: {saved.sender.name} &lt;{saved.sender.email}&gt;</p>
         {!saved.configured && <p className="text-amber-900">The Brevo API connection is not configured for this backend. Drafts can still be saved.</p>}
         <form onSubmit={save} className="space-y-4">
+          <MailingAudiencePicker value={audience} contacts={mailingList} groups={groups} disabled={busy}
+            onChange={value => { setAudience(value); setConfirmed(false); }} />
           <label className="block font-medium text-gray-800">Newsletter subject
             <input value={subject} maxLength={150} required disabled={busy}
               onChange={e => { setSubject(e.target.value); setConfirmed(false); }}
               className="mt-1 w-full rounded-lg border border-gray-400 p-3" />
           </label>
-          <label className="block font-medium text-gray-800">Newsletter message
-            <textarea value={body} maxLength={20000} required rows={9} disabled={busy}
-              onChange={e => { setBody(e.target.value); setConfirmed(false); }}
-              aria-describedby="newsletter-format" className="mt-1 w-full rounded-lg border border-gray-400 p-3" />
-          </label>
-          <p id="newsletter-format" className="text-sm text-gray-600">Plain text only; line breaks are preserved. HTML and template code are displayed as text.</p>
-          <button type="submit" disabled={busy || !dirty || !subject.trim() || !body.trim()}
+          <NewsletterEditor value={richDoc} disabled={busy} onChange={(doc, text) => { setRichDoc(doc); setBody(text); setConfirmed(false); }} />
+          {formatError && <p role="alert" className="text-red-800">{formatError}</p>}
+          <button type="submit" disabled={busy || !dirty || !subject.trim() || !body.trim() || !!formatError}
             className="rounded-lg bg-emerald-800 px-4 py-3 font-medium text-white disabled:opacity-50">{busy ? 'Working…' : 'Save newsletter draft'}</button>
           {dirty && <p className="text-sm text-amber-900">Unsaved changes. Save before sending a test.</p>}
         </form>
         <section aria-label="Newsletter preview" className="space-y-3 rounded-xl border border-gray-300 bg-stone-50 p-5 break-words">
           <p className="text-sm font-medium">TEST PREVIEW — not sent to subscribers</p>
           <h3 className="text-lg font-bold">{subject || 'Your subject'}</h3>
-          <p className="whitespace-pre-wrap">{body || 'Your message will appear here.'}</p>
+          {/* HTML is produced only by the shared strict email-document renderer. */}
+          <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
           <hr /><p>{saved.sender.name}</p><p className="text-sm">This preview was requested by the administrator receiving it.</p>
         </section>
         <label className="flex items-start gap-3 text-sm text-gray-800">

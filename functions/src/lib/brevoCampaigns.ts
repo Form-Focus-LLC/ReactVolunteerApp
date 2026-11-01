@@ -1,6 +1,7 @@
 import { defineSecret } from 'firebase-functions/params';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { projectId } from './environment';
+import { validateEmailDocument, emailDocumentHtml, emailDocumentText, type EmailNode } from '../../../shared/src/newsletterDocument';
 
 // Separate from the SMTP digest credential. Never bind a production key to dev.
 export const brevoApiKey = process.env.WATERSHED_NEWSLETTERS_ENABLED === 'true'
@@ -12,19 +13,22 @@ export const newsletterSender = {
 export const newsletterEmulated = () => process.env.FUNCTIONS_EMULATOR === 'true';
 export const newsletterConfigured = () => newsletterEmulated() || !!brevoApiKey?.value().trim();
 
-export type NewsletterContent = { subject: string; body: string };
+export type NewsletterContent = { subject: string; body: string; richDoc?: EmailNode | null };
 export function newsletterContent(data: unknown): NewsletterContent {
   const input = data as Partial<NewsletterContent> | null;
   if (typeof input?.subject !== 'string' || typeof input?.body !== 'string') {
     throw new HttpsError('invalid-argument', 'Enter a subject and message.');
   }
   const subject = input.subject.trim();
-  const body = input.body.replace(/\r\n?/g, '\n').trim();
+  let richDoc: EmailNode | null = null;
+  try { if (input.richDoc != null) richDoc = validateEmailDocument(input.richDoc); }
+  catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
+  const body = (richDoc ? emailDocumentText(richDoc) : input.body).replace(/\r\n?/g, '\n').trim();
   if (!subject || subject.length > 150 || /[\x00-\x1f\x7f]/.test(subject)
     || !body || body.length > 20000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(body)) {
     throw new HttpsError('invalid-argument', 'Use a subject of 1–150 characters and a message of 1–20,000 characters without control characters.');
   }
-  return { subject, body };
+  return { subject, body, richDoc };
 }
 
 function escapeHtml(value: string): string {
@@ -32,14 +36,15 @@ function escapeHtml(value: string): string {
 }
 
 export function newsletterHtml(content: NewsletterContent): string {
-  // Treat all editor input as text, including Brevo template syntax. No remote
-  // images, arbitrary HTML, template variables or recipient data are accepted.
+  // Only a bounded validated document is rendered. Legacy plain text remains
+  // escaped; arbitrary HTML, CSS and template variables are never accepted.
   const escape = (value: string) => escapeHtml(value).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
-  return `<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#243b2b;line-height:1.6;max-width:640px;margin:24px auto;padding:16px"><p>TEST PREVIEW — not sent to subscribers</p><h1>${escape(content.subject)}</h1><div>${escape(content.body).replaceAll('\n', '<br>')}</div><hr><p>${newsletterSender.name}</p><p>This preview was requested by the administrator receiving it.</p></body></html>`;
+  const body = content.richDoc ? emailDocumentHtml(content.richDoc) : escape(content.body).replaceAll('\n', '<br>');
+  return `<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#243b2b;line-height:1.6;max-width:640px;margin:24px auto;padding:16px"><p>TEST PREVIEW — not sent to subscribers</p><h1>${escape(content.subject)}</h1><div>${body}</div><hr><p>${newsletterSender.name}</p><p>This preview was requested by the administrator receiving it.</p></body></html>`;
 }
 
 export class BrevoFailure extends Error {
-  constructor(public readonly definite: boolean, message: string) { super(message); }
+  constructor(public readonly definite: boolean, message: string, public readonly statusCode?: number) { super(message); }
 }
 
 /** Fixed origin, no redirects, no retries and no provider response/secret logging. */
@@ -64,7 +69,7 @@ async function brevo<T>(path: string, body?: unknown): Promise<T> {
       : response.status === 429 ? 'Brevo has reached a rate limit. Try again later.'
         : response.status === 400 ? 'Brevo rejected the test. Check the sender, campaign and your test-list address in Brevo.'
           : 'Brevo could not confirm this request. Check its campaign activity before retrying.';
-    throw new BrevoFailure(definite, message);
+    throw new BrevoFailure(definite, message, response.status);
   }
   if (response.status === 204) return undefined as T;
   try { return await response.json() as T; }
@@ -108,4 +113,37 @@ export async function sendEventReminderTest(to: string, subject: string, text: s
   });
   if (!result.messageId) throw new BrevoFailure(false, 'Brevo did not confirm the reminder. Do not automatically retry.');
   return result.messageId;
+}
+
+export type RecipientEvent = { status: string; at: string };
+/** Read-only reports; never return another recipient's events or tracking IPs. */
+export async function readRecipientEvents(to: string, messageId?: string, campaignId?: number): Promise<{ events: RecipientEvent[]; limited: boolean }> {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new BrevoFailure(true, 'Invalid recipient.');
+  if (newsletterEmulated()) return { events: [], limited: false };
+  const events: RecipientEvent[] = [];
+  const add = (status: unknown, at: unknown) => {
+    if (typeof status === 'string' && status.length < 60 && typeof at === 'string' && Number.isFinite(Date.parse(at))) events.push({ status, at: new Date(at).toISOString() });
+  };
+  if (messageId) {
+    const query = new URLSearchParams({ email: to, messageId, days: '90', limit: '100', sort: 'desc' });
+    const report = await brevo<{ events?: { email?: string; messageId?: string; event?: string; date?: string }[] }>(`smtp/statistics/events?${query}`);
+    for (const event of report.events || []) if (event.email?.toLowerCase() === to && event.messageId === messageId) add(event.event, event.date);
+    return { events, limited: (report.events?.length || 0) >= 100 };
+  }
+  if (!Number.isSafeInteger(campaignId) || !campaignId || campaignId < 1) return { events, limited: false };
+  try {
+    const report = await brevo<{ email?: string; statistics?: Record<string, { campaignId?: number; eventTime?: string; links?: { eventTime?: string }[] }[]> }>(`contacts/${encodeURIComponent(to)}?identifierType=email_id`);
+    if (report.email?.toLowerCase() !== to) return { events, limited: false };
+    for (const status of ['messagesSent', 'delivered', 'opened', 'clicked', 'hardBounces', 'softBounces', 'unsubscriptions', 'complaints']) {
+      for (const event of report.statistics?.[status] || []) {
+        if (event.campaignId !== campaignId) continue;
+        if (status === 'clicked') for (const link of event.links || []) add(status, link.eventTime);
+        else add(status, event.eventTime);
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof BrevoFailure) || error.statusCode !== 404) throw error;
+    // A campaign test recipient is not necessarily a Brevo contact.
+  }
+  return { events: events.slice(0, 100), limited: events.length > 100 };
 }

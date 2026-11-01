@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
-import { db } from './firebaseAdmin';
+import { adminAuth, db } from './firebaseAdmin';
 import { projectId, siteUrl } from './environment';
+import { mailingRecordId } from './mailingContacts';
 import { dayBeforeEventReminder } from '../shared';
 import { BrevoFailure, checkNewsletterSender, createNewsletterTest, newsletterEmulated, sendEventReminderTest, sendNewsletterTestCampaign } from './brevoCampaigns';
 
@@ -39,15 +40,30 @@ export async function processEmailSchedule(ref: FirebaseFirestore.DocumentRefere
   const claimed = await db.runTransaction<FirebaseFirestore.DocumentData | null>(async tx => {
     const data = (await tx.get(ref)).data();
     if (!data || data.status !== 'scheduled' || data.dueAt > now.toISOString()) return null;
+    if ((await tx.get(db.doc(`mailingSuppressions/${mailingRecordId(data.to)}`))).exists) {
+      tx.update(ref, terminal('cancelled', 'This mailing address was removed and suppressed.')); return null;
+    }
     if (now.getTime() - Date.parse(data.dueAt) > 30 * 60000) {
       tx.update(ref, terminal('missed', 'Dispatch was more than 30 minutes late; no catch-up email was sent.')); return null;
     }
     const owner = (await tx.get(db.collection('users').doc(data.ownerUid))).data();
-    // The recipient was taken from a verified MFA token at scheduling time.
-    // Recheck the profile: removed admins or changed emails must not receive a
-    // previously queued test. Never substitute a new address automatically.
-    if (!owner || owner.role !== 'admin' || owner.email?.toLowerCase() !== data.to || owner.moderated === true) {
+    // The profile role is display metadata, not the authority used by requireAdmin.
+    // Keep profile safety checks, then re-read current Auth claims before claiming
+    // a send. Never substitute a new recipient or revive terminal jobs.
+    if (!owner || owner.email?.toLowerCase() !== data.to || owner.moderated === true || owner.accountStatus === 'deleting') {
       tx.update(ref, terminal('cancelled', 'The original dev administrator profile or address changed.')); return null;
+    }
+    let account;
+    try { account = await adminAuth.getUser(data.ownerUid); }
+    catch (error) {
+      if ((error as { code?: string }).code !== 'auth/user-not-found') throw error;
+      tx.update(ref, terminal('cancelled', 'The original administrator account no longer exists.')); return null;
+    }
+    // Infrastructure/permission errors above leave the job unclaimed for a later
+    // scheduler tick; they must not masquerade as a revoked account or a send.
+    if (account.disabled || !account.emailVerified || account.customClaims?.admin !== true
+      || account.email?.toLowerCase() !== data.to) {
+      tx.update(ref, terminal('cancelled', 'The administrator authorization or verified email changed.')); return null;
     }
     let event: FirebaseFirestore.DocumentData | undefined;
     if (data.kind === 'event-reminder') {
@@ -71,7 +87,7 @@ export async function processEmailSchedule(ref: FirebaseFirestore.DocumentRefere
   try {
     await checkNewsletterSender();
     if (claimed.kind === 'newsletter-test') {
-      campaignId = await createNewsletterTest({ subject: claimed.subject, body: claimed.body }, ref.id);
+      campaignId = await createNewsletterTest({ subject: claimed.subject, body: claimed.body, richDoc: claimed.richDoc || null }, ref.id);
       await ref.update({ campaignId });
       await sendNewsletterTestCampaign(campaignId, claimed.to);
     } else if (claimed.kind === 'event-reminder') {

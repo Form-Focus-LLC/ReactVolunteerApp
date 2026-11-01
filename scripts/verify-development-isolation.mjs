@@ -30,6 +30,12 @@ assert.deepEqual(config.storage, [{ bucket: `${developmentProject}.firebasestora
 assert.ok(!Array.isArray(base.storage), 'Production Storage config was mutated');
 assert.ok(!JSON.stringify(config).includes('https://us-central1-tillerystreettrail.cloudfunctions.net'));
 assert.ok(JSON.stringify(base).includes('https://us-central1-tillerystreettrail.cloudfunctions.net'), 'Production config was mutated');
+const csp = value => value.hosting.headers.flatMap(rule => rule.headers).find(header => header.key === 'Content-Security-Policy').value;
+const directive = (value, name) => value.split(';').map(part => part.trim()).find(part => part.startsWith(`${name} `));
+assert.ok(directive(csp(config), 'img-src').split(' ').includes('https:'), 'Dev email image previews need HTTPS images');
+assert.ok(directive(csp(base), 'img-src').split(' ').includes('https:'), 'Production email previews need HTTPS images too');
+assert.equal(directive(csp(config), 'img-src'), directive(csp(base), 'img-src'));
+for (const name of ['script-src', 'frame-src', 'style-src']) assert.equal(directive(csp(config), name), directive(csp(base), name));
 const script = `
 const assert = require('node:assert/strict');
 const { runtimeIdentity } = require('./functions/lib/functions/src/lib/runtimeIdentity.js');
@@ -56,10 +62,13 @@ for (const name of ['sendDailyDigest', 'getEmailDeliverySettings', 'sendTestEmai
 `;
 const env = { ...process.env, GCLOUD_PROJECT: developmentProject, FUNCTIONS_EMULATOR: 'false', WATERSHED_SITE_URL: '', WATERSHED_EMAIL_ENABLED: 'false' };
 let result = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8' });
+assert.ifError(result.error);
 assert.equal(result.status, 0, result.stderr);
 result = spawnSync(process.execPath, ['-e', script], { env: { ...env, WATERSHED_SITE_URL: 'https://tillerystreettrail.web.app' }, encoding: 'utf8' });
+assert.ifError(result.error);
 assert.notEqual(result.status, 0, 'Cross-project notification links must fail closed');
 result = spawnSync(process.execPath, ['-e', script], { env: { ...env, WATERSHED_SITE_URL: 'https://tillerystreetvolunteers.org' }, encoding: 'utf8' });
+assert.ifError(result.error);
 assert.notEqual(result.status, 0, 'Production custom-domain notification links must fail closed on dev');
 
 const productionScript = `
@@ -78,5 +87,17 @@ result = spawnSync(process.execPath, ['-e', productionScript], {
   env: { ...process.env, GCLOUD_PROJECT: 'tillerystreettrail', FUNCTIONS_EMULATOR: 'false', WATERSHED_SITE_URL: '' },
   encoding: 'utf8',
 });
+assert.ifError(result.error);
 assert.equal(result.status, 0, result.stderr);
+for (const target of ['tillerystreettrail', 'tillerystreettrail-dev', '']) {
+  const policy = spawnSync(process.execPath, ['scripts/deploy-production-policy.mjs'], {
+    env: { ...process.env, FIREBASE_PROJECT_ID: target }, encoding: 'utf8',
+  });
+  assert.ifError(policy.error);
+  if (target === 'tillerystreettrail') {
+    assert.equal(policy.status, 0, policy.stderr);
+    assert.ok(policy.stdout.includes('tillerystreettrail.firebasestorage.app'));
+    assert.ok(policy.stdout.includes('Dry run'));
+  } else assert.notEqual(policy.status, 0, 'Policy deployment must reject absent/dev targets');
+}
 console.log('Verified development deployment, client configuration, runtime identities, CORS, App Check, and notification-link isolation.');
