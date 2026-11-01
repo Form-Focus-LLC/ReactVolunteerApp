@@ -1,7 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { LIMITS } from '../../utils/sanitize';
-import AccessibleDialog from '../shared/AccessibleDialog';
 
 const reasons = [
   { value: 'spam', label: 'Spam or scam' },
@@ -22,6 +21,9 @@ export default function ReportCommentDialog({ onClose, onSubmit }: ReportComment
   const [details, setDetails] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => { closeRef.current?.focus(); }, []);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -37,7 +39,13 @@ export default function ReportCommentDialog({ onClose, onSubmit }: ReportComment
   };
 
   return (
-    <AccessibleDialog label="Report comment" onClose={onClose}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="report-comment-title"
+      className="fixed inset-0 z-[2200] flex items-center justify-center bg-black/50 p-4"
+      onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}
+    >
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -49,7 +57,7 @@ export default function ReportCommentDialog({ onClose, onSubmit }: ReportComment
               <p className="text-sm text-gray-500">This goes to the site administrator.</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close report dialog" className="text-gray-400 hover:text-gray-600">
+          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close report dialog" className="text-gray-400 hover:text-gray-600">
             <X size={22} aria-hidden="true" />
           </button>
         </div>
@@ -91,6 +99,6 @@ export default function ReportCommentDialog({ onClose, onSubmit }: ReportComment
           </div>
         </form>
       </div>
-    </AccessibleDialog>
+    </div>
   );
 }

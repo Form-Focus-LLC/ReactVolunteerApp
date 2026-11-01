@@ -1,5 +1,5 @@
 // components/user/UserView.jsx
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, BarChart3 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
@@ -38,20 +38,11 @@ const navItems = [
 ];
 
 export default function UserView() {
-  const mainRef = useRef<HTMLElement>(null);
-  const previousPath = useRef<string | null>(null);
   const {
     page, route,
     viewingDoc, closeDocument, showAuthModal, showRsvpModal, selectedEventMap, showNewPostModal,
     reportTarget,
   } = useApp();
-
-  useEffect(() => {
-    if (previousPath.current !== null && previousPath.current !== route.path && !viewingDoc) {
-      mainRef.current?.focus();
-    }
-    previousPath.current = route.path;
-  }, [route.path, viewingDoc]);
 
   useEffect(() => {
     const titles = {
@@ -77,12 +68,11 @@ export default function UserView() {
 
   return (
     <div className="public-site-theme min-h-screen bg-gradient-to-br from-gray-100 via-amber-50 to-teal-50 text-gray-800">
-      <a href="#main-content" className="skip-link">Skip to main content</a>
       <header className="sticky top-0 z-[1800] bg-white/95 backdrop-blur border-b border-gray-200 shadow-sm">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6 lg:px-8">
           <div className="col-start-1 row-start-1 flex items-center gap-2">
             <Droplets className="text-teal-600" size={28} />
-            <span className="font-bold text-gray-800">Friends of Tillery Fields</span>
+            <span className="font-bold text-gray-800 whitespace-nowrap">Friends of Tillery Fields</span>
           </div>
           <nav aria-label="Primary navigation" className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1 sm:col-span-3 sm:justify-center sm:gap-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
           {navItems.map(n => {
@@ -106,7 +96,7 @@ export default function UserView() {
       {DEVELOPMENT_PREVIEW && <p role="status" className="bg-amber-100 px-6 py-3 text-sm text-amber-950">Development preview: test data only. Use an email address you control to verify your account.</p>}
       <VerifyEmailBanner />
 
-      <main id="main-content" ref={mainRef} tabIndex={-1} className="p-4 sm:p-8 overflow-auto">
+      <main className="p-4 sm:p-8 overflow-auto">
         <div>
           {page === 'home' && <HomePage />}
           {page === 'about' && <AboutMe />}
@@ -125,7 +115,7 @@ export default function UserView() {
       </main>
 
       <footer className="mx-4 mb-4 mt-2 border-t border-gray-200 pt-6 text-center text-sm text-gray-400 sm:mx-8 sm:mb-8">
-        <div className="flex flex-wrap items-center justify-center gap-4">
+        <div className="flex items-center justify-center gap-4">
           <AppLink to={pathForPage('about')} className="hover:text-teal-600">About Me</AppLink>
           <span aria-hidden="true">|</span>
           <AppLink to={pathForPage('privacy')} className="hover:text-teal-600">Privacy Policy</AppLink>
@@ -133,7 +123,7 @@ export default function UserView() {
           <AppLink to={pathForPage('cookies')} className="hover:text-teal-600">Cookie Policy</AppLink>
         </div>
         <p className="mt-2">
-          Contact: <a className="break-all hover:text-teal-600" href="mailto:tilleryvolunteeradmin@gmail.com">tilleryvolunteeradmin@gmail.com</a>
+          Contact: <a className="hover:text-teal-600" href="mailto:tilleryvolunteeradmin@gmail.com">tilleryvolunteeradmin@gmail.com</a>
         </p>
         <p className="mt-2">© {new Date().getFullYear()} Friends of Tillery Fields</p>
       </footer>

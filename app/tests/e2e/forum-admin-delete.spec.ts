@@ -74,7 +74,7 @@ async function signInThroughUi(page: Page, member: Member) {
   await dialog.getByPlaceholder('Password').fill(password);
   await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
 }
 
 // withSecurityRulesDisabled resolves to void, so hand results out explicitly.

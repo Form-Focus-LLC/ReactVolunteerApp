@@ -77,7 +77,7 @@ test.beforeEach(async () => {
   });
 });
 
-test('visitor can use public navigation and forms with the inline document feature', async ({ page }) => {
+test('visitor can use public navigation and forms without the gated document feature', async ({ page }) => {
   const suffix = Date.now();
 
   await page.goto('/');
@@ -109,7 +109,8 @@ test('visitor can use public navigation and forms with the inline document featu
   await page.getByRole('button', { name: /subscribe/i }).click();
   await expect(page.getByText(/subscribed/i)).toBeVisible();
 
-  await expect(primaryNavigation.getByRole('link', { name: /documents/i })).toBeVisible();
+  await expect(page.getByRole('link', { name: /documents/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /documents/i })).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await expect(page.getByText('Trail Cleanup')).toBeVisible();
@@ -117,28 +118,27 @@ test('visitor can use public navigation and forms with the inline document featu
   await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible();
 });
 
-test('document bookmarks open the app viewer without direct Storage downloads', async ({ page }) => {
+test('production document gate removes desktop/mobile entrypoints and redirects bookmarks without fetching PDFs', async ({ page }) => {
   const documentRequests: string[] = [];
   page.on('request', request => {
-    if (/firebasestorage.googleapis.com|\/v0\/b\/.*missing-cleanup-packet/.test(request.url())) {
+    if (/listPublicDocuments|missing-cleanup-packet|PdfPreview-|pdf\.worker/.test(request.url())) {
       documentRequests.push(request.url());
     }
   });
 
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
-    for (const path of ['/documents', '/documents/doc-1?from=bookmark']) {
+    for (const path of ['/documents', '/documents/doc-1?from=bookmark', '/documentDetail']) {
       await page.goto(path);
-      if (path.includes('doc-1')) {
-        await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toBeVisible();
-        await expect(page.getByRole('alert')).toContainText('Could not load this document');
-        await page.getByRole('button', { name: 'Close', exact: true }).click();
-      }
-      await expect(page.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible();
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeVisible();
+      await expect(page.getByRole('link', { name: /documents/i })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /documents/i })).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toHaveCount(0);
       await page.getByRole('link', { name: 'Events', exact: true }).click();
       await expect(page.getByText('Trail Cleanup')).toBeVisible();
       await page.goBack();
-      await expect(page).toHaveURL(/\/documents$/);
+      await expect(page).toHaveURL(/\/$/);
     }
   }
   expect(documentRequests).toEqual([]);
@@ -267,7 +267,7 @@ test('an Auth-only account verifies email, completes its profile, and previews b
   await page.reload();
   await page.getByRole('heading', { name: 'A reviewed first post' }).click();
   await expect(page.getByText('I can bring cleanup supplies.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Account menu/ }).click();
+  await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('button', { name: 'My Profile', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel('Display name')).toHaveCount(0);
@@ -302,7 +302,7 @@ test('anonymous forum participants keep thread handles and admins can inspect th
     await dialog.getByPlaceholder('Password').fill(password);
     await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(p.getByRole('button', { name: /Account menu/ })).toBeVisible();
+    await expect(p.getByRole('button', { name: 'Account menu' })).toBeVisible();
   };
   const otherContext = await browser.newContext({ baseURL });
   const guestContext = await browser.newContext({ baseURL });
@@ -471,9 +471,9 @@ test('account auth enforces password limits and supports reset, change, and fres
   await page.getByRole('button', { name: /account menu/i }).click();
   await page.getByRole('button', { name: /my profile/i }).click();
   await expect(page.getByRole('heading', { name: /account settings/i })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /upload a document/i })).toBeVisible();
-  await expect(page.locator('input[type="file"]')).toHaveCount(1);
-  await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: /documents/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /upload a document|my documents/i })).toHaveCount(0);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /documents/i })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.getByText(/reset email sent\. check your inbox/i)).toBeVisible();

@@ -12,8 +12,8 @@ const CONTROL_TRIGGERS = ['\t', '\r', '\n'];
 
 export function isCsvInjectionRisk(value: unknown): boolean {
   if (typeof value !== 'string' || !value) return false;
-  const first = value.trimStart()[0];
-  return FORMULA_TRIGGERS.includes(first) || CONTROL_TRIGGERS.includes(value[0]);
+  const first = value[0];
+  return FORMULA_TRIGGERS.includes(first) || CONTROL_TRIGGERS.includes(first);
 }
 
 // Neutralizes formula triggers and strips characters that break CSV parsers.

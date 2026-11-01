@@ -1,4 +1,3 @@
-import AccessibleDialog from '../shared/AccessibleDialog';
 import { useState } from 'react';
 import { X, KeyRound } from 'lucide-react';
 import { changePassword } from '../../services/accountService';
@@ -51,11 +50,11 @@ export default function ChangePasswordModal({ open, onClose }) {
   };
 
   return (
-    <AccessibleDialog label="Change Password" onClose={handleClose}>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[2000] p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-xl font-bold text-gray-800">Change Password</h2>
-          <button aria-label="Close dialog" onClick={handleClose} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+          <button onClick={handleClose} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
 
         {status === 'success' ? (
@@ -70,23 +69,23 @@ export default function ChangePasswordModal({ open, onClose }) {
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="text-xs text-gray-500 mb-1 block" htmlFor="ChangePasswordModal-currentPassword">Current password</label>
-              <input type="password" id="ChangePasswordModal-currentPassword" name="currentPassword" autoComplete="current-password" required minLength={6} value={currentPassword} onChange={e => setCurrentPassword(e.target.value)}
+              <label className="text-xs text-gray-500 mb-1 block">Current password</label>
+              <input type="password" name="currentPassword" autoComplete="current-password" required minLength={6} value={currentPassword} onChange={e => setCurrentPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block" htmlFor="ChangePasswordModal-newPassword">New password</label>
-              <input type="password" id="ChangePasswordModal-newPassword" name="newPassword" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={newPassword} onChange={e => setNewPassword(e.target.value)}
+              <label className="text-xs text-gray-500 mb-1 block">New password</label>
+              <input type="password" name="newPassword" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={newPassword} onChange={e => setNewPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
               <p className="mt-1 text-xs text-gray-500">Use {PASSWORD_MIN_LENGTH}–{PASSWORD_MAX_LENGTH} characters.</p>
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block" htmlFor="ChangePasswordModal-confirmPassword">Confirm new password</label>
-              <input type="password" id="ChangePasswordModal-confirmPassword" name="confirmPassword" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
+              <label className="text-xs text-gray-500 mb-1 block">Confirm new password</label>
+              <input type="password" name="confirmPassword" autoComplete="new-password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
             </div>
 
-            {errorMsg && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{errorMsg}</p>}
+            {errorMsg && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{errorMsg}</p>}
 
             <div className="flex gap-3 pt-2">
               <button type="button" onClick={handleClose} className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
@@ -98,6 +97,6 @@ export default function ChangePasswordModal({ open, onClose }) {
           </form>
         )}
       </div>
-    </AccessibleDialog>
+    </div>
   );
 }

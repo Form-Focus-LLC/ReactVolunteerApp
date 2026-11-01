@@ -17,8 +17,6 @@ export const logClientErrorFn = httpsCallable(functions, 'logClientError');
 export const listPublicDocumentsFn = httpsCallable(functions, 'listPublicDocuments');
 export const listAdminStorageObjectsFn = httpsCallable(functions, 'listAdminStorageObjects');
 export const createDocumentUploadTicketFn = httpsCallable(functions, 'createDocumentUploadTicket');
-export const importContactsCsvFn = httpsCallable(functions, 'importContactsCsv');
-export const getDocumentContentFn = httpsCallable(functions, 'getDocumentContent');
 export const createDocumentRecordFn = httpsCallable(functions, 'createDocumentRecord');
 export const createAdminDocumentRecordFn = httpsCallable(functions, 'createAdminDocumentRecord');
 export const setDocumentStatusFn = httpsCallable(functions, 'setDocumentStatus');
@@ -88,10 +86,6 @@ export const unregisterPushTokenFn = httpsCallable(functions, 'unregisterPushTok
 export const getEmailDeliverySettingsFn = httpsCallable(functions, 'getEmailDeliverySettings');
 export const saveEmailDeliverySettingsFn = httpsCallable(functions, 'saveEmailDeliverySettings');
 export const sendTestEmailFn = httpsCallable(functions, 'sendTestEmail');
-export const getNewsletterDraftFn = httpsCallable(functions, 'getNewsletterDraft');
-export const manageEmailScheduleFn = httpsCallable(functions, 'manageEmailSchedule');
-export const saveNewsletterDraftFn = httpsCallable(functions, 'saveNewsletterDraft');
-export const sendNewsletterTestFn = httpsCallable(functions, 'sendNewsletterTest', { timeout: 130_000 });
 
 // FunctionsError.message carries the server-side HttpsError message.
 export function callableErrorMessage(err: unknown, fallback: string): string {

@@ -33,7 +33,7 @@ const NAV: Array<{ heading: string; items: NavItem[] }> = [
     { id: 'users', label: 'Users', icon: UserCog, description: 'Registered accounts and moderation', component: AdminUsers },
     { id: 'volunteers', label: 'Volunteers', icon: Users, description: 'Everyone who has signed up to help', component: AdminVolunteers },
     { id: 'forum', label: 'Forum', icon: MessageSquare, description: 'Threads, replies, and reports', component: AdminForum },
-    { id: 'mailing', label: 'Mailing list', icon: Mail, description: 'Newsletter drafts, scheduled emails, subscribers, and CSV import/export', component: AdminMailing },
+    { id: 'mailing', label: 'Mailing list', icon: Mail, description: 'Newsletter subscribers, CSV export, and digest email', component: AdminMailing },
   ] },
   { heading: 'Programs', items: [
     { id: 'events', label: 'Events', icon: Calendar, description: 'Workdays, walks, and RSVPs', component: AdminEvents },

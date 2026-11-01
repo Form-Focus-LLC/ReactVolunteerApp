@@ -2,7 +2,6 @@ import react from '@vitejs/plugin-react';
 import electron from 'vite-plugin-electron/simple';
 import path from 'node:path';
 import { pdfjsAssets } from '../scripts/pdfjs-assets';
-import { desktopRuntimeBoundary } from './runtime-boundary';
 
 export default {
   envDir: '../app',
@@ -21,7 +20,6 @@ export default {
     },
   },
   plugins: [
-    desktopRuntimeBoundary(__dirname),
     react(),
     pdfjsAssets(),
     electron({

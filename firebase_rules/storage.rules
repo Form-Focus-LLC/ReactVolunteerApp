@@ -27,9 +27,7 @@ service firebase.storage {
       return isOwner(userId) && request.auth.token.email_verified == true;
     }
     function isAllowedDocumentType() {
-      return request.resource.contentType.matches('application/pdf|image/jpeg|image/png')
-        || (isAdmin() && request.resource.contentType == 'text/csv'
-          && request.resource.size <= 1024 * 1024);
+      return request.resource.contentType.matches('application/pdf|image/jpeg|image/png');
     }
     function isAllowedDocumentSize() {
       return request.resource.size <= 10 * 1024 * 1024;

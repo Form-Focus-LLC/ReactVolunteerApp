@@ -4,8 +4,6 @@ import { Download, Loader2, Mail, X } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
 import { exportMailingListCsv } from '../../services/mailingListExport';
 import AdminEmailSettings from './AdminEmailSettings';
-import ContactCsvImport from './ContactCsvImport';
-import AdminNewsletter from './AdminNewsletter';
 
 function formatDate(value: any): string {
   const date = value?.toDate ? value.toDate() : value ? new Date(value) : null;
@@ -36,9 +34,7 @@ export default function AdminMailing() {
 
   return (
     <div className="space-y-6">
-      <AdminNewsletter />
       <AdminEmailSettings />
-      <ContactCsvImport target="mailingList" />
       <div className="overflow-hidden rounded-2xl bg-white shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
           <div className="flex items-center gap-3">
@@ -67,7 +63,7 @@ export default function AdminMailing() {
             No subscribers yet. Once neighbors sign up from the home page they will show up here and in the CSV export.
           </p>
         ) : (
-          <div className="p-6 overflow-x-auto" role="region" aria-label="Mailing list subscribers" tabIndex={0}>
+          <div className="p-6">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Mailing list subscribers</caption>
               <thead>

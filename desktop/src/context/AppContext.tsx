@@ -3,7 +3,6 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { deleteObject, ref, uploadBytes } from 'firebase/storage';
-import { prepareAdminDocument } from '@app/services/documentContent';
 import { auth, db, storage } from '../firebase';
 import {
   LIMITS,
@@ -116,7 +115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [eventError, setEventError] = useState('');
   const [eventNotice, setEventNotice] = useState('');
   const [adminUploadForm, setAdminUploadForm] = useState<any>({
-    title: '', notes: '', publish: false, file: null,
+    title: '', notes: '', publish: true, file: null,
   });
   const [adminUploadError, setAdminUploadError] = useState('');
   const [adminUploadLoading, setAdminUploadLoading] = useState(false);
@@ -357,10 +356,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const handleAdminUpload = async (event: FormEvent) => {
     event.preventDefault();
-    let file = adminUploadForm.file as File | null;
+    const file = adminUploadForm.file as File | null;
     if (!file) { setAdminUploadError('Please choose a file.'); return; }
-    if (!['application/pdf', 'image/jpeg', 'image/png', 'text/csv'].includes(file.type) && !/\.csv$/i.test(file.name)) {
-      setAdminUploadError('Only PDF, JPG, PNG, and CSV files are allowed.'); return;
+    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)) {
+      setAdminUploadError('Only PDF, JPG, and PNG files are allowed.'); return;
     }
     if (file.size > 10 * 1024 * 1024) { setAdminUploadError('File must be under 10 MB.'); return; }
     const title = enforceLimit(sanitizeText(adminUploadForm.title), LIMITS.name) || file.name;
@@ -373,7 +372,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let finalizeStarted = false;
     try {
       await runBackendTask('Uploading admin document...', async () => {
-        file = await prepareAdminDocument(file!);
         const thumbnail = await generateThumbnail(file);
         const response = await createDocumentUploadTicketFn({
           name: file.name, contentType: file.type, sizeBytes: file.size, wantsThumbnail: !!thumbnail,
@@ -381,7 +379,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const ticket = response.data as { ticketId: string; storagePath: string; thumbnailPath: string };
         await uploadBytes(ref(storage, ticket.storagePath), file, {
           contentType: file.type,
-          contentDisposition: 'inline',
           customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'document' },
         });
         uploadedPaths.push(ticket.storagePath);
@@ -395,7 +392,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         finalizeStarted = true;
         await createAdminDocumentRecordFn({ ticketId: ticket.ticketId, title, notes, publish: !!adminUploadForm.publish });
       });
-      setAdminUploadForm({ title: '', notes: '', publish: false, file: null });
+      setAdminUploadForm({ title: '', notes: '', publish: true, file: null });
     } catch (error) {
       if (!finalizeStarted) await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));
       setAdminUploadError(callableErrorMessage(error, 'Upload failed. Please try again.'));
@@ -519,12 +516,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await runBackendTask('Sending reply...', () => replyToProfileMessageFn({ id, reply: clean }));
   };
 
-  const resolveAppHref = (to: string) => {
-    const site = (import.meta.env.VITE_PUBLIC_SITE_URL || 'https://tillerystreettrail.web.app').replace(/\/$/, '');
-    return new URL(to, `${site}/`).href;
-  };
   const goToEvent = (eventId: string) => {
-    window.open(resolveAppHref(`/events/${encodeURIComponent(eventId)}`), '_blank', 'noopener,noreferrer');
+    const site = (import.meta.env.VITE_PUBLIC_SITE_URL || 'https://tillerystreettrail.web.app').replace(/\/$/, '');
+    window.open(`${site}/events/${encodeURIComponent(eventId)}`, '_blank', 'noopener,noreferrer');
   };
 
   const activeTask = backendTasks.at(-1);
@@ -545,7 +539,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     hiddenGroupIds, setHiddenGroupIds, effectiveVisibleIds,
     pendingDocsCount, flaggedPostsCount, flaggedRepliesCount, adminBadges,
     getAllUserComments, runBackendTask, handleSignOut, deleteVolunteer, startEdit, saveEdit,
-    removeMail, openNewEvent, openEditEvent, saveEvent, deleteEvent, goToEvent, resolveAppHref,
+    removeMail, openNewEvent, openEditEvent, saveEvent, deleteEvent, goToEvent,
     approveDoc, rejectDoc, togglePublishDoc, deleteDocRecord, handleAdminUpload,
     approvePost, deletePost, deleteReply, approvePendingReply, deletePendingReply, unflagReply,
     handleImportOverlay, handleImportFile, deleteOverlayGroup, approveOverlayUpload,

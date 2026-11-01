@@ -10,7 +10,7 @@ const identityFunctions = new Set([
   'syncUserEmail', 'deleteOwnAccountData', 'adminDeleteUserData',
 ]);
 const mediaFunctions = new Set([
-  'listPublicDocuments', 'getDocumentContent', 'listAdminStorageObjects', 'createDocumentUploadTicket', 'createDocumentRecord',
+  'listPublicDocuments', 'listAdminStorageObjects', 'createDocumentUploadTicket', 'createDocumentRecord',
   'createAdminDocumentRecord', 'setDocumentStatus', 'toggleDocumentPublished',
   'setAdminStorageObjectPublished', 'deleteDocumentRecord', 'deleteOwnDocument', 'createEventImageUploadTicket',
   'attachEventImage', 'updateEventImage', 'deleteEventImage',
@@ -25,11 +25,8 @@ const secretFunctions = new Set([
 const notifyFunctions = new Set([
   'notifyForumActivity', 'notifyNewEvent', 'sendDailyDigest',
   'getEmailDeliverySettings', 'saveEmailDeliverySettings', 'sendTestEmail',
-  'getNewsletterDraft', 'saveNewsletterDraft', 'sendNewsletterTest',
-  'manageEmailSchedule', 'dispatchScheduledEmails', 'syncEventEmailSchedules',
 ]);
 const emailSecretFunctions = new Set(['sendDailyDigest', 'getEmailDeliverySettings', 'sendTestEmail']);
-const newsletterSecretFunctions = new Set(['getNewsletterDraft', 'sendNewsletterTest', 'dispatchScheduledEmails']);
 for (const [name, fn] of Object.entries(functions)) {
   const endpoint = fn.__endpoint;
   assert.ok(endpoint, `${name} is missing its deployment metadata`);
@@ -41,16 +38,15 @@ for (const [name, fn] of Object.entries(functions)) {
   assert.equal(endpoint.serviceAccountEmail, expected, `${name} runtime identity`);
   const secrets = endpoint.secretEnvironmentVariables || [];
   const expectedSecret = secretFunctions.has(name) ? 'POLL_VOTE_SALT'
-    : emailSecretFunctions.has(name) && process.env.WATERSHED_EMAIL_ENABLED === 'true' ? 'BREVO_SMTP_KEY'
-      : newsletterSecretFunctions.has(name) && process.env.WATERSHED_NEWSLETTERS_ENABLED === 'true' ? 'BREVO_API_KEY' : null;
+    : emailSecretFunctions.has(name) && process.env.WATERSHED_EMAIL_ENABLED === 'true' ? 'BREVO_SMTP_KEY' : null;
   assert.equal(secrets.length, expectedSecret ? 1 : 0, `${name} secret isolation`);
   if (expectedSecret) assert.equal(secrets[0].key, expectedSecret);
 }
-assert.equal(Object.keys(functions).length, 92, 'Review the inventory when adding a function');
+assert.equal(Object.keys(functions).length, 84, 'Review the inventory when adding a function');
 for (const name of ['notifyForumActivity', 'notifyNewEvent', 'sendDailyDigest']) {
   const endpoint = functions[name].__endpoint;
   assert.ok(endpoint.timeoutSeconds > 0 && endpoint.timeoutSeconds * 1000 < NOTIFICATION_LEASE_MS,
     `${name} must time out before another worker can reclaim its notification lease`);
   if (endpoint.eventTrigger) assert.equal(endpoint.eventTrigger.retry, true, `${name} must retry failed dispatches`);
 }
-console.log('Verified explicit runtime identities and secret isolation for all 92 Functions.');
+console.log('Verified explicit runtime identities and secret isolation for all 84 Functions.');

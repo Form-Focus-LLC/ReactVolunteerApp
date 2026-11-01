@@ -4,7 +4,6 @@ import { useState, type FormEvent } from 'react';
 import { useApp } from '../../context/AppContext';
 import { detectMalicious, sanitizePostForm, LIMITS } from '../../utils/sanitize';
 import ForumPostContent from '../shared/ForumPostContent';
-import AccessibleDialog from '../shared/AccessibleDialog';
 
 export default function NewPostModal() {
   const {
@@ -35,7 +34,7 @@ export default function NewPostModal() {
   };
 
   return (
-    <AccessibleDialog label="New Post" onClose={() => { if (!submitting) { setShowNewPostModal(false); setPostError(''); } }}>
+    <div role="dialog" aria-modal="true" aria-labelledby="new-post-modal-title" className="fixed inset-0 bg-black/50 flex items-center justify-center z-[2000] p-4">
       <div className="bg-white rounded-2xl p-6 sm:p-8 max-w-lg w-full max-h-[90dvh] overflow-y-auto shadow-2xl">
         <div className="flex justify-between items-center mb-4">
           <h2 id="new-post-modal-title" className="text-2xl font-bold text-gray-800">New Post</h2>
@@ -72,6 +71,6 @@ export default function NewPostModal() {
           </div>
         </form>
       </div>
-    </AccessibleDialog>
+    </div>
   );
 }

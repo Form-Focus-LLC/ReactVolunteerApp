@@ -3,7 +3,6 @@ import { X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../auth/passwordPolicy';
 import { userNameFromEmail } from '@watershed/shared';
-import AccessibleDialog from '../shared/AccessibleDialog';
 
 export default function AuthModal() {
   const {
@@ -20,13 +19,13 @@ export default function AuthModal() {
   };
 
   return (
-    <AccessibleDialog label={mfaChallenge ? 'Two-step verification' : authMode === 'signin' ? 'Sign In' : 'Create Account'} onClose={close}>
+    <div role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" className="fixed inset-0 bg-black/50 flex items-center justify-center z-[3000] p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
         <div className="flex justify-between items-center mb-6">
           <h2 id="auth-modal-title" className="text-2xl font-bold text-gray-800">
             {mfaChallenge ? 'Two-step verification' : authMode === 'signin' ? 'Sign In' : 'Create Account'}
           </h2>
-          <button aria-label="Close sign in" onClick={close} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+          <button onClick={close} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         {mfaChallenge ? (
           <form onSubmit={handleMfaSignIn} className="space-y-4">
@@ -51,9 +50,9 @@ export default function AuthModal() {
             <button type="button" onClick={cancelMfaSignIn} className="w-full text-sm text-gray-600 hover:text-gray-900">Use a different account</button>
           </form>
         ) : <form onSubmit={authMode === 'signin' ? handleSignIn : handleCreateAccount} className="space-y-4">
-          <label className="block">Email<input type="email" name="email" autoComplete="username" placeholder="Email" required value={authForm.email}
+          <input type="email" name="email" autoComplete="username" placeholder="Email" required value={authForm.email}
             onChange={e => setAuthForm({ ...authForm, email: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" /></label>
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           {authMode === 'signup' && (
             <p className="text-xs text-gray-600" aria-live="polite">
               Your public username is created from the part of your email before @
@@ -61,19 +60,19 @@ export default function AuthModal() {
               {' '}A suffix is added if needed. You can change it in account settings; your full email is not shown on posts.
             </p>
           )}
-          <label className="block">Password<input type="password" name="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Password" required minLength={authMode === 'signup' ? PASSWORD_MIN_LENGTH : undefined} maxLength={authMode === 'signup' ? PASSWORD_MAX_LENGTH : undefined} value={authForm.password}
+          <input type="password" name="password" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} placeholder="Password" required minLength={authMode === 'signup' ? PASSWORD_MIN_LENGTH : undefined} maxLength={authMode === 'signup' ? PASSWORD_MAX_LENGTH : undefined} value={authForm.password}
             onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
-            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" /></label>
+            className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" />
           {authMode === 'signup' && (
             <p className="text-xs text-gray-500 px-1">Use {PASSWORD_MIN_LENGTH}–{PASSWORD_MAX_LENGTH} characters.</p>
           )}
           {authMode === 'signup' && (
-            <label className="block">Confirm Password<input type="password" name="confirmPassword" autoComplete="new-password" placeholder="Confirm Password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={authForm.confirmPassword}
+            <input type="password" name="confirmPassword" autoComplete="new-password" placeholder="Confirm Password" required minLength={PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} value={authForm.confirmPassword}
               onChange={e => setAuthForm({ ...authForm, confirmPassword: e.target.value })}
               className={`w-full px-4 py-3 rounded-xl border-2 outline-none transition-colors ${
                 authForm.confirmPassword && authForm.password !== authForm.confirmPassword
                   ? 'border-red-300 focus:border-red-500'
-                  : 'border-gray-200 focus:border-teal-500'}`} /></label>
+                  : 'border-gray-200 focus:border-teal-500'}`} />
           )}
           {authMode === 'signup' && authForm.confirmPassword && authForm.password !== authForm.confirmPassword && (
             <p className="text-amber-600 text-xs px-1">Passwords do not match.</p>
@@ -83,6 +82,6 @@ export default function AuthModal() {
         </form>}
         {!mfaChallenge && <button onClick={() => { setAuthMode(m => m === 'signin' ? 'signup' : 'signin'); setAuthError(''); }} className="mt-4 text-sm text-teal-600 hover:text-teal-700 w-full text-center">{authMode === 'signin' ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}</button>}
       </div>
-    </AccessibleDialog>
+    </div>
   );
 }

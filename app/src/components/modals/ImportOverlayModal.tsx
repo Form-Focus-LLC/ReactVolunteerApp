@@ -1,4 +1,3 @@
-import AccessibleDialog from '../shared/AccessibleDialog';
 // components/modals/ImportOverlayModal.jsx
 import { X, Upload } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
@@ -27,41 +26,41 @@ export default function ImportOverlayModal() {
   } catch { preview = null; }
 
   return (
-    <AccessibleDialog label="Import map overlay" onClose={() => { setShowImportModal(false); setImportError(''); }}>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[2000] p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl p-8 max-w-2xl w-full shadow-2xl my-8">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-gray-800">Import GeoJSON Overlay</h2>
-          <button aria-label="Close dialog" onClick={() => { setShowImportModal(false); setImportError(''); }} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+          <button onClick={() => { setShowImportModal(false); setImportError(''); }} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
         <form onSubmit={handleImportOverlay} className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="overlay-name" className="text-xs text-gray-500 mb-1 block">Group Name *</label>
-              <input id="overlay-name" type="text" required maxLength={60} value={importName} onChange={e => setImportName(e.target.value)}
+          <div className="grid grid-cols-4 gap-4">
+            <div className="col-span-3">
+              <label className="text-xs text-gray-500 mb-1 block">Group Name *</label>
+              <input type="text" required maxLength={60} value={importName} onChange={e => setImportName(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" placeholder="e.g. Trail System" />
             </div>
             <div>
-              <label htmlFor="overlay-color" className="text-xs text-gray-500 mb-1 block">Color</label>
+              <label className="text-xs text-gray-500 mb-1 block">Color</label>
               <div className="flex items-center gap-2">
-                <input id="overlay-color" type="color" value={importColor} onChange={e => setImportColor(e.target.value)} className="w-10 h-10 rounded-lg border border-gray-200 cursor-pointer" />
-                <input aria-label="Color hexadecimal value" type="text" value={importColor} onChange={e => setImportColor(e.target.value)} className="w-full px-2 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none text-xs font-mono" />
+                <input type="color" value={importColor} onChange={e => setImportColor(e.target.value)} className="w-10 h-10 rounded-lg border border-gray-200 cursor-pointer" />
+                <input type="text" value={importColor} onChange={e => setImportColor(e.target.value)} className="w-full px-2 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none text-xs font-mono" />
               </div>
             </div>
           </div>
           <div>
-            <label htmlFor="overlay-description" className="text-xs text-gray-500 mb-1 block">Description</label>
-            <input id="overlay-description" type="text" maxLength={200} value={importDesc} onChange={e => setImportDesc(e.target.value)}
+            <label className="text-xs text-gray-500 mb-1 block">Description</label>
+            <input type="text" maxLength={200} value={importDesc} onChange={e => setImportDesc(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none" placeholder="Optional description" />
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label htmlFor="overlay-json" className="text-xs text-gray-500">GeoJSON Data *</label>
-              <label className="text-xs text-teal-600 hover:text-teal-700 cursor-pointer font-medium flex items-center gap-1 focus-within:outline-2">
+              <label className="text-xs text-gray-500">GeoJSON Data *</label>
+              <label className="text-xs text-teal-600 hover:text-teal-700 cursor-pointer font-medium flex items-center gap-1">
                 <Upload size={12} /> Upload .geojson
-                <input type="file" accept=".json,.geojson" onChange={handleImportFile} className="sr-only" />
+                <input type="file" accept=".json,.geojson" onChange={handleImportFile} className="hidden" />
               </label>
             </div>
-            <textarea id="overlay-json" value={importJson} onChange={e => setImportJson(e.target.value)} rows={8}
+            <textarea value={importJson} onChange={e => setImportJson(e.target.value)} rows={8}
               className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none font-mono text-xs"
               placeholder='Paste exported GeoJSON here or upload a file...' />
           </div>
@@ -80,13 +79,13 @@ export default function ImportOverlayModal() {
               </div>
             </div>
           )}
-          {importError && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{importError}</p>}
+          {importError && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{importError}</p>}
           <div className="flex gap-3">
             <button type="button" onClick={() => { setShowImportModal(false); setImportError(''); }} className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
             <button type="submit" className="flex-1 bg-teal-500 text-white py-3 rounded-xl font-semibold hover:bg-teal-600">Import Overlay</button>
           </div>
         </form>
       </div>
-    </AccessibleDialog>
+    </div>
   );
 }

@@ -6,8 +6,7 @@ import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { forumAuthorKey, sanitizeCsvDocument } from '@watershed/shared';
-import AxeBuilder from '@axe-core/playwright';
+import { forumAuthorKey } from '@watershed/shared';
 import { fileURLToPath } from 'node:url';
 import {
   deleteApp,
@@ -327,79 +326,6 @@ function sampleGeojson(): string {
 }
 
 test.describe.configure({ mode: 'serial' });
-
-test('newsletter drafts and tests enforce MFA, revisions and recipient isolation', async ({ request }) => {
-  const admin = await createSignedInUser({ admin: true, userName: 'newsletter-admin' });
-  const noMfa = await createSignedInUser({ admin: true, adminMfa: false, userName: 'newsletter-no-mfa' });
-  const unverified = await createSignedInUser({ admin: true, unverified: true, userName: 'newsletter-unverified' });
-  const member = await createSignedInUser({ userName: 'newsletter-member' });
-  for (const name of ['getNewsletterDraft', 'saveNewsletterDraft', 'sendNewsletterTest']) {
-    await expectCallableError(request, name, {}, undefined, /signed in/i);
-    await expectCallableError(request, name, {}, noMfa.token, /two-step/i);
-    await expectCallableError(request, name, {}, member.token, /admin access/i);
-    await expectCallableError(request, name, {}, unverified.token, /admin access/i);
-  }
-  const content = { subject: 'Creek cleanup', body: 'Saturday at 9.', revision: 0 };
-  expect(await callFunction(request, 'getNewsletterDraft', {}, admin.token)).toMatchObject({ revision: 0, subscriberSendingEnabled: false, testRecipient: admin.email });
-  expect(await callFunction(request, 'saveNewsletterDraft', content, admin.token)).toMatchObject({ revision: 1 });
-  await expectCallableError(request, 'saveNewsletterDraft', content, admin.token, /another administrator/i);
-  await expectCallableError(request, 'saveNewsletterDraft', { ...content, revision: 1, subject: 'bad\nheader' }, admin.token, /control characters/i);
-  const attempt = { revision: 1, requestId: randomUUID(), confirmed: true, to: 'someone-else@example.test', recipients: ['someone-else@example.test'] };
-  await expectCallableError(request, 'sendNewsletterTest', { ...attempt, confirmed: false }, admin.token, /confirm/i);
-  await expectCallableError(request, 'sendNewsletterTest', { ...attempt, revision: 0 }, admin.token, /save or reload/i);
-  const first = await callFunction<Record<string, unknown>>(request, 'sendNewsletterTest', attempt, admin.token);
-  expect(first).toMatchObject({ status: 'simulated', to: admin.email, revision: 1 });
-  expect(await callFunction(request, 'sendNewsletterTest', attempt, admin.token)).toMatchObject(first);
-  expect(await collectionData('newsletterTestAttempts')).toHaveLength(1);
-  expect(await callFunction(request, 'getNewsletterDraft', {}, admin.token)).toMatchObject({ subject: content.subject, body: content.body, revision: 1, lastTest: { status: 'simulated' } });
-});
-
-test('newsletter uncertain send results block further sends even after editing', async ({ request }) => {
-  const admin = await createSignedInUser({ admin: true, userName: 'newsletter-uncertain' });
-  await setDoc('newsletterDrafts/current', { subject: 'Cleanup', body: 'Details', revision: 1, lastTest: { status: 'unknown', requestId: randomUUID(), revision: 1 } });
-  await callFunction(request, 'saveNewsletterDraft', { subject: 'Edited', body: 'Details', revision: 1 }, admin.token);
-  await expectCallableError(request, 'sendNewsletterTest', { revision: 2, requestId: randomUUID(), confirmed: true }, admin.token, /unconfirmed result/i);
-  expect(await collectionData('newsletterTestAttempts')).toHaveLength(0);
-});
-
-test('email scheduling enforces MFA, saved revisions, recipient binding and cancellation', async ({ request }) => {
-  const admin = await createSignedInUser({ admin: true, userName: 'schedule-admin' });
-  const noMfa = await createSignedInUser({ admin: true, adminMfa: false, userName: 'schedule-no-mfa' });
-  const member = await createSignedInUser({ userName: 'schedule-member' });
-  await expectCallableError(request, 'manageEmailSchedule', { action: 'list' }, undefined, /signed in/i);
-  await expectCallableError(request, 'manageEmailSchedule', { action: 'list' }, noMfa.token, /two-step/i);
-  await expectCallableError(request, 'manageEmailSchedule', { action: 'list' }, member.token, /admin access/i);
-  await callFunction(request, 'saveNewsletterDraft', { subject: 'Saved', body: 'Snapshot', revision: 0 }, admin.token);
-  const future = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) + 'T09:00';
-  const job = { action: 'create', id: randomUUID(), centralTime: future, draftRevision: 1, confirmed: true, to: 'untrusted@example.test' };
-  await expectCallableError(request, 'manageEmailSchedule', { ...job, confirmed: false }, admin.token, /confirm/i);
-  await expectCallableError(request, 'manageEmailSchedule', { ...job, draftRevision: 0 }, admin.token, /save or reload/i);
-  await callFunction(request, 'manageEmailSchedule', job, admin.token);
-  await callFunction(request, 'manageEmailSchedule', job, admin.token);
-  expect(await collectionData('emailSchedules')).toHaveLength(1);
-  expect(await getDocData(`emailSchedules/${job.id}`)).toMatchObject({ to: admin.email, subject: 'Saved', body: 'Snapshot', status: 'scheduled', revision: 1 });
-  await expectCallableError(request, 'manageEmailSchedule', { ...job, action: 'update', revision: 0, subject: 'Edit', body: 'New' }, admin.token, /refresh/i);
-  await callFunction(request, 'manageEmailSchedule', { ...job, action: 'update', revision: 1, subject: 'Edit', body: 'New' }, admin.token);
-  expect(await getDocData(`emailSchedules/${job.id}`)).toMatchObject({ subject: 'Edit', revision: 2 });
-  await callFunction(request, 'manageEmailSchedule', { action: 'cancel', id: job.id }, admin.token);
-  expect(await getDocData(`emailSchedules/${job.id}`)).toMatchObject({ status: 'cancelled' });
-  expect((await getDocData(`emailSchedules/${job.id}`))?.dueAt).toBeUndefined();
-});
-
-test('email reminder RSVP consent uses verified admin address and cancels atomically', async ({ request }) => {
-  const admin = await createSignedInUser({ admin: true, userName: 'reminder-admin' });
-  const member = await createSignedInUser({ userName: 'reminder-member' });
-  const eventId = 'reminder-event';
-  await setDoc(`events/${eventId}`, { title: 'Cleanup', date: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) });
-  const form = { eventId, name: 'Volunteer', email: 'other@example.test', comments: '', emailReminder: true };
-  await expectCallableError(request, 'submitRsvp', form, member.token, /admin access/i);
-  const rsvp = await callFunction<{ id: string }>(request, 'submitRsvp', form, admin.token);
-  const schedules = await collectionData('emailSchedules');
-  expect(schedules).toHaveLength(1);
-  expect(schedules[0]).toMatchObject({ to: admin.email, rsvpId: rsvp.id, kind: 'event-reminder', status: 'scheduled' });
-  await callFunction(request, 'cancelRsvp', { rsvpId: rsvp.id }, admin.token);
-  expect((await collectionData('emailSchedules'))[0]).toMatchObject({ status: 'cancelled' });
-});
 
 test.beforeAll(async () => {
   testEnv = await initializeTestEnvironment({
@@ -1019,114 +945,6 @@ test('profile and forum client errors are stored with searchable categories', as
   const logs = await collectionData('errorLogs');
   expect(logs.find(log => log.context === 'handleNewPost')).toMatchObject({ actorEmail: user.email, tags: ['error', 'handlenewpost', 'forum-post', 'web'] });
   expect(logs.find(log => log.context === 'AccountSettings-saveProfile')).toMatchObject({ actorEmail: user.email, tags: ['error', 'accountsettings-saveprofile', 'account-profile', 'web'] });
-});
-
-test('admin can preview and confirm a volunteer CSV in the accessible admin form', async ({ page }) => {
-  const admin = await createSignedInUser({ admin: true });
-  await page.goto('/admin/volunteers');
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Email', { exact: true }).fill(admin.email);
-  await dialog.getByLabel('Password', { exact: true }).fill(admin.password);
-  await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible();
-  await page.goto('/admin/volunteers');
-  await expect(page.getByRole('heading', { name: /import volunteers from CSV/i })).toBeVisible();
-  await page.getByLabel('Contact CSV file').setInputFiles({ name: 'volunteers.csv', mimeType: 'text/csv', buffer: Buffer.from('Email,Name\nvolunteer-import@example.test,New Volunteer') });
-  await expect(page.getByText('1 eligible contacts;', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Check import', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Confirm import of 1 contacts' })).toBeVisible();
-  expect(await collectionData('volunteers')).toHaveLength(0);
-  await page.getByRole('button', { name: 'Confirm import of 1 contacts' }).click();
-  await expect(page.getByText(/Imported 1 contacts/i)).toBeVisible();
-  expect(await collectionData('volunteers')).toHaveLength(1);
-  const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']).analyze();
-  expect(audit.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) }))).toEqual([]);
-  await page.getByRole('navigation', { name: 'Administration' }).getByRole('button', { name: /^Documents/ }).click();
-  await page.getByLabel('Document title').fill('Community resources');
-  await page.getByLabel('Document file').setInputFiles({ name: 'resources.csv', mimeType: 'text/csv', buffer: Buffer.from('Resource,Notes\nCreek,  =1+1') });
-  await page.getByLabel('Publish to public Documents tab immediately').uncheck();
-  await page.getByRole('button', { name: 'Upload', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Preview resources.csv', exact: true })).toBeVisible();
-  const storageRequests: string[] = [];
-  page.on('request', req => { if (/\/v0\/b\//.test(req.url())) storageRequests.push(req.url()); });
-  await page.getByRole('button', { name: 'Preview resources.csv', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Community resources' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: "'  =1+1", exact: true })).toBeVisible();
-  expect(storageRequests).toEqual([]);
-  const previewAudit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']).analyze();
-  expect(previewAudit.violations).toEqual([]);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-});
-
-test('CSV imports require MFA, preview without writing, preserve unsubscribes, and retry safely', async ({ request }) => {
-  const admin = await createSignedInUser({ admin: true });
-  const noMfa = await createSignedInUser({ admin: true, adminMfa: false, userName: 'no-mfa-import' });
-  const member = await createSignedInUser({ userName: 'csv-member' });
-  const csv = 'Email,Name,Status\nNEW@example.test,New Person,subscribed\nold@example.test,Old,subscribed\nx@example.test,X,unsubscribed\nNEW@example.test,New Person,active';
-  const payload = { target: 'mailingList', csv, consentConfirmed: true, consentSource: 'Test opt-in sheet' };
-  await setDoc('mailingList/legacy', { email: 'OLD@example.test', status: 'unsubscribed', unsubscribedAt: '2026-01-01' });
-  await expectCallableError(request, 'importContactsCsv', payload, undefined, /signed in/i);
-  await expectCallableError(request, 'importContactsCsv', payload, member.token, /admin access/i);
-  await expectCallableError(request, 'importContactsCsv', payload, noMfa.token, /two-step/i);
-  await expectCallableError(request, 'importContactsCsv', { ...payload, consentConfirmed: false }, admin.token, /permission/i);
-  await expectCallableError(request, 'importContactsCsv', { ...payload, csv: 'Email\ninvalid' }, admin.token, /valid email/i);
-  const preview = await callFunction(request, 'importContactsCsv', { ...payload, dryRun: true }, admin.token);
-  expect(preview).toMatchObject({ added: 1, existing: 1, duplicates: 1, excluded: 1, dryRun: true });
-  expect(await collectionData('mailingList')).toHaveLength(1);
-  const imported = await callFunction(request, 'importContactsCsv', payload, admin.token);
-  expect(imported).toMatchObject({ added: 1, existing: 1 });
-  expect(await getDocData('mailingList/legacy')).toMatchObject({ email: 'OLD@example.test', status: 'unsubscribed' });
-  expect(await callFunction(request, 'importContactsCsv', payload, admin.token)).toMatchObject({ added: 0, existing: 2 });
-  expect(await collectionData('mailingList')).toHaveLength(2);
-  await callFunction(request, 'importContactsCsv', { target: 'volunteers', csv: 'Email,Name,Phone\nhelper@example.test,Helper,5125550100' }, admin.token);
-  expect(await collectionData('volunteers')).toMatchObject([{ email: 'helper@example.test', name: 'Helper', source: 'admin-csv' }]);
-});
-
-test('document content is served inline by record authorization, never by an untrusted public path', async ({ request }) => {
-  const admin = await createSignedInUser({ admin: true });
-  const owner = await createSignedInUser({ userName: 'document-owner' });
-  const stranger = await createSignedInUser({ userName: 'document-stranger' });
-  const privateDoc = await uploadDocumentForUser(request, owner, { title: 'Private' });
-  await expectCallableError(request, 'getDocumentContent', { id: privateDoc.id }, undefined, /not available/i);
-  await expectCallableError(request, 'getDocumentContent', { id: privateDoc.id }, stranger.token, /not available/i);
-  const result = await callFunction(request, 'getDocumentContent', { id: privateDoc.id }, owner.token);
-  expect(result).toMatchObject({ contentType: 'application/pdf', base64: 'JVBERg==', sizeBytes: 4 });
-  await expectCallableError(request, 'getDocumentContent', { storagePath: `documents/${owner.uid}/${privateDoc.id}.pdf` }, stranger.token, /admin/i);
-  await expectCallableError(request, 'getDocumentContent', { storagePath: '../private.pdf' }, admin.token, /invalid.*path/i);
-  await withAdminStorage(bucket => bucket.file('backgrounds/test.png').save(Buffer.from('image fixture'), { resumable: false, metadata: { contentType: 'image/png' } }));
-  await expectCallableError(request, 'getDocumentContent', { storagePath: 'backgrounds/test.png' }, stranger.token, /admin/i);
-  expect(await callFunction(request, 'getDocumentContent', { storagePath: 'backgrounds/test.png' }, admin.token)).toMatchObject({ contentType: 'image/png', sizeBytes: 13 });
-  const publicDoc = await uploadDocumentForUser(request, admin, { title: 'Public', admin: true, publish: true });
-  expect(await callFunction(request, 'getDocumentContent', { id: publicDoc.id })).toMatchObject({ base64: 'JVBERg==' });
-  await callFunction(request, 'toggleDocumentPublished', { id: publicDoc.id, published: false }, admin.token);
-  await expectCallableError(request, 'getDocumentContent', { id: publicDoc.id }, undefined, /not available/i);
-});
-
-test('CSV documents are admin-only and formula-safe before publication', async ({ request }) => {
-  const admin = await createSignedInUser({ admin: true });
-  const member = await createSignedInUser({ userName: 'csv-doc-member' });
-  const csv = sanitizeCsvDocument('Name,Value\nExample,  =1+1');
-  const bytes = new TextEncoder().encode(csv);
-  const data = { name: 'resources.csv', contentType: 'text/csv', sizeBytes: bytes.length };
-  await expectCallableError(request, 'createDocumentUploadTicket', data, member.token, /admin/i);
-  const ticket = await callFunction<{ ticketId: string; storagePath: string }>(request, 'createDocumentUploadTicket', data, admin.token);
-  await uploadStorageBytes(storageRef(admin.storage, ticket.storagePath), bytes, {
-    contentType: 'text/csv', customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'document' },
-  });
-  await expectCallableError(request, 'createDocumentRecord', { ticketId: ticket.ticketId }, admin.token, /administrator upload/i);
-  const record = await callFunction<{ id: string }>(request, 'createAdminDocumentRecord', { ticketId: ticket.ticketId, title: 'Resources', publish: true }, admin.token);
-  const response = await callFunction<{ base64: string }>(request, 'getDocumentContent', { id: record.id });
-  expect(Buffer.from(response.base64, 'base64').toString('utf8')).toBe(csv);
-  const raw = 'Name,Formula\nExample,=1+1';
-  const rawBytes = new TextEncoder().encode(raw);
-  const unsafe = await callFunction<{ ticketId: string; storagePath: string }>(request, 'createDocumentUploadTicket', { ...data, sizeBytes: rawBytes.length }, admin.token);
-  await uploadStorageBytes(storageRef(admin.storage, unsafe.storagePath), rawBytes, {
-    contentType: 'text/csv', customMetadata: { published: 'false', ticketId: unsafe.ticketId, role: 'document' },
-  });
-  await expectCallableError(request, 'createAdminDocumentRecord', { ticketId: unsafe.ticketId, publish: true }, admin.token, /sanitized CSV/i);
-  await expectDocExists(`documents/${unsafe.ticketId}`, false);
 });
 
 test('document tickets verify stored metadata, derive records, and enforce admin lifecycle actions', async ({ request }) => {

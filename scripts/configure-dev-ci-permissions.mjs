@@ -50,8 +50,6 @@ const grants = [
 ];
 const brevoViewerGrant = ['secrets', 'add-iam-policy-binding', 'BREVO_SMTP_KEY', `--project=${project}`,
   `--member=${member}`, '--role=roles/secretmanager.viewer', '--condition=None', '--quiet'];
-const brevoApiViewerGrant = ['secrets', 'add-iam-policy-binding', 'BREVO_API_KEY', `--project=${project}`,
-  `--member=${member}`, '--role=roles/secretmanager.viewer', '--condition=None', '--quiet'];
 const quote = value => `'${value.replaceAll("'", "'\\''")}'`;
 const display = args => console.log(['gcloud', ...args.map(quote)].join(' '));
 
@@ -112,12 +110,11 @@ async function inspect() {
     collection(`https://runtimeconfig.googleapis.com/v1beta1/projects/${project}/configs`, 'configs'),
     read(`https://secretmanager.googleapis.com/v1/projects/${project}/secrets/POLL_VOTE_SALT`),
     read(`https://secretmanager.googleapis.com/v1/projects/${project}/secrets/BREVO_SMTP_KEY`),
-    read(`https://secretmanager.googleapis.com/v1/projects/${project}/secrets/BREVO_API_KEY`),
   ];
   const results = await Promise.allSettled(queries);
   const failures = results.filter(result => result.status === 'rejected');
   if (failures.length) throw new Error(failures.map(result => result.reason.message).join('\n'));
-  const [projectInfo, trust, policy, identities, functions, services, jobs, app, existingRole, configs, salt, brevo, brevoApi] = results.map(result => result.value);
+  const [projectInfo, trust, policy, identities, functions, services, jobs, app, existingRole, configs, salt, brevo] = results.map(result => result.value);
   assert.equal(String(projectInfo?.projectNumber), number, 'Unexpected dev project number.');
   assert.equal(trust?.state, 'ACTIVE', 'Provider is not active.');
   assert.ok(!trust.disabled, 'Provider is disabled.');
@@ -143,7 +140,7 @@ async function inspect() {
     assert.deepEqual([...existingRole.includedPermissions].sort(), metadataPermissions, 'Existing metadata role differs; refusing to overwrite it.');
   }
   console.log(`Preflight passed: restricted provider, ${functions.length} Functions, ${services.length} services, ${jobs.length} jobs; legacy account unused by these resources.`);
-  return { create: !existingRole, retire: legacyBindings.length > 0, brevoExists: !!brevo, brevoApiExists: !!brevoApi };
+  return { create: !existingRole, retire: legacyBindings.length > 0, brevoExists: !!brevo };
 }
 
 async function main() {
@@ -158,8 +155,6 @@ async function main() {
     for (const command of grants) display(command);
     console.log('Only after BREVO_SMTP_KEY exists:');
     display(brevoViewerGrant);
-    console.log('Only after BREVO_API_KEY exists:');
-    display(brevoApiViewerGrant);
     return;
   }
   const state = await inspect();
@@ -169,8 +164,6 @@ async function main() {
   for (const command of grants) gcloud(command);
   if (state.brevoExists) gcloud(brevoViewerGrant);
   else console.log('BREVO_SMTP_KEY is absent; the optional dev CI metadata grant was not applied.');
-  if (state.brevoApiExists) gcloud(brevoApiViewerGrant);
-  else console.log('BREVO_API_KEY is absent; the optional dev CI metadata grant was not applied.');
   console.log('Dev CI grants applied. The first GitHub-authenticated deployment still needs validation.');
 }
 

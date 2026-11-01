@@ -69,9 +69,7 @@ const vite = spawn(
 let testResult = { code: 1, signal: null };
 try {
   await waitForServer(baseURL);
-  const playwright = spawn(process.execPath, [playwrightCli, 'test',
-    ...(process.env.E2E_GREP ? ['--grep', process.env.E2E_GREP] : []),
-  ], {
+  const playwright = spawn(process.execPath, [playwrightCli, 'test'], {
     cwd: appDir,
     env: { ...process.env, E2E_APP_PORT: String(appPort) },
     stdio: 'inherit',

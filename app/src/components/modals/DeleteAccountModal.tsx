@@ -1,4 +1,3 @@
-import AccessibleDialog from '../shared/AccessibleDialog';
 import { useState } from 'react';
 import { X, AlertTriangle, Trash2 } from 'lucide-react';
 import { deleteOwnAccount } from '../../services/accountService';
@@ -52,13 +51,13 @@ export default function DeleteAccountModal({ open, onClose }) {
   };
 
   return (
-    <AccessibleDialog label="Delete Account" onClose={handleClose}>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[2000] p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-xl font-bold text-red-700 flex items-center gap-2">
             <Trash2 size={22} /> Delete Account
           </h2>
-          <button aria-label="Close dialog" onClick={handleClose} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+          <button onClick={handleClose} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
 
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-5">
@@ -78,22 +77,22 @@ export default function DeleteAccountModal({ open, onClose }) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="text-xs text-gray-500 mb-1 block" htmlFor="DeleteAccountModal-currentPassword">Current password</label>
-            <input type="password" id="DeleteAccountModal-currentPassword" name="currentPassword" autoComplete="current-password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)}
+            <label className="text-xs text-gray-500 mb-1 block">Current password</label>
+            <input type="password" name="currentPassword" autoComplete="current-password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-red-400 outline-none"
               placeholder="••••••••" />
           </div>
           <div>
-            <label htmlFor="delete-confirmation" className="text-xs text-gray-500 mb-1 block">
+            <label className="text-xs text-gray-500 mb-1 block">
               Type <span className="font-mono font-bold text-red-600">DELETE</span> to confirm
             </label>
-            <input id="delete-confirmation" type="text" required value={confirmation} onChange={e => setConfirmation(e.target.value)}
+            <input type="text" required value={confirmation} onChange={e => setConfirmation(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-red-400 outline-none font-mono"
               placeholder="DELETE" autoComplete="off" />
           </div>
 
           {warning && <p className="text-amber-600 text-sm bg-amber-50 px-4 py-2 rounded-lg">{warning}</p>}
-          {errorMsg && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{errorMsg}</p>}
+          {errorMsg && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{errorMsg}</p>}
 
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={handleClose} className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">
@@ -106,6 +105,6 @@ export default function DeleteAccountModal({ open, onClose }) {
           </div>
         </form>
       </div>
-    </AccessibleDialog>
+    </div>
   );
 }

@@ -57,13 +57,6 @@ describe('PdfPreview rendering', () => {
     clientWidthSpy.mockRestore();
   });
 
-  it('keeps local upload preview failures out of remote telemetry', async () => {
-    const blob = { arrayBuffer: vi.fn().mockRejectedValue(new Error('Invalid local PDF')) } as unknown as Blob;
-    render(<PdfPreview blob={blob} docId="local-upload-preview" title="private.pdf" reportErrors={false} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not render this PDF.');
-    expect(mocks.logError).not.toHaveBeenCalled();
-  });
-
   it('locks navigation while rendering and atomically swaps fresh page canvases', async () => {
     const tasks = [deferredRender(), deferredRender(), deferredRender()];
     const renderedCanvases: HTMLCanvasElement[] = [];

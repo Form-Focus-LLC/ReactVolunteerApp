@@ -31,6 +31,3 @@ app/.local-preview-dist/
 # Local generated documents and accidental cloud CLI artifacts.
 /output/
 /.aws
-
-# Local emulator overrides must never be committed or cached.
-**/.secret.local

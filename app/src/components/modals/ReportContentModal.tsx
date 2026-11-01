@@ -1,7 +1,6 @@
 import { AlertTriangle, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { LIMITS } from '../../utils/sanitize';
-import AccessibleDialog from '../shared/AccessibleDialog';
 
 const reasons = [
   { value: 'spam', label: 'Spam or scam' },
@@ -26,7 +25,7 @@ export default function ReportContentModal() {
   const label = reportTarget.type === 'reply' ? 'reply' : 'post';
 
   return (
-    <AccessibleDialog label={`Report ${label}`} onClose={closeReportDialog}>
+    <div role="dialog" aria-modal="true" aria-labelledby="report-content-title" className="fixed inset-0 bg-black/50 z-[2200] flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl">
         <div className="flex items-start justify-between gap-4 mb-4">
           <div className="flex items-center gap-3">
@@ -38,7 +37,7 @@ export default function ReportContentModal() {
               <p className="text-sm text-gray-500">This goes to the site administrator.</p>
             </div>
           </div>
-          <button aria-label="Close report" onClick={closeReportDialog} className="text-gray-400 hover:text-gray-600">
+          <button onClick={closeReportDialog} className="text-gray-400 hover:text-gray-600">
             <X size={22} />
           </button>
         </div>
@@ -68,7 +67,7 @@ export default function ReportContentModal() {
             />
           </label>
 
-          {reportError && <p role="alert" className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{reportError}</p>}
+          {reportError && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{reportError}</p>}
 
           <div className="flex gap-3">
             <button type="button" onClick={closeReportDialog} className="flex-1 py-2 border border-gray-200 rounded-lg hover:bg-gray-50">
@@ -80,6 +79,6 @@ export default function ReportContentModal() {
           </div>
         </form>
       </div>
-    </AccessibleDialog>
+    </div>
   );
 }

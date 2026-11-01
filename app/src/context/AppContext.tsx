@@ -31,7 +31,6 @@ import { useRoute } from '../hooks/useRoute';
 import { pathForAdminTab, pathForPage } from '../router/routes';
 import { requestPasswordReset } from '../services/accountService';
 import { disablePushOnThisDevice } from '../services/notifications';
-import { prepareAdminDocument } from '../services/documentContent';
 import BackendProgressOverlay from '../components/shared/BackendProgressOverlay';
 import {
   resolveTotpChallenge,
@@ -145,7 +144,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
   const [mailForm, setMailForm] = useState('');
   const [authForm, setAuthForm] = useState({ email: '', password: '', confirmPassword: '' });
-  const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '', emailReminder: false });
+  const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '' });
   const [eventForm, setEventForm] = useState({
     title: '',
     date: '',
@@ -180,7 +179,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [reportForm, setReportForm] = useState({ reason: 'spam', details: '' });
   const [uploadForm, setUploadForm] = useState<{ title: string; notes: string; visibility: string; file: File | null }>({ title: '', notes: '', visibility: 'private', file: null });
   const [profileMessageForm, setProfileMessageForm] = useState({ topic: 'general', message: '' });
-  const [adminUploadForm, setAdminUploadForm] = useState<{ title: string; notes: string; publish: boolean; file: File | null }>({ title: '', notes: '', publish: false, file: null });
+  const [adminUploadForm, setAdminUploadForm] = useState<{ title: string; notes: string; publish: boolean; file: File | null }>({ title: '', notes: '', publish: true, file: null });
   const [importJson, setImportJson] = useState('');
   const [importName, setImportName] = useState('');
   const [importDesc, setImportDesc] = useState('');
@@ -391,7 +390,7 @@ const toggleRsvp = async (eventId) => {
     }
     return;
   }
-  setRsvpForm({ eventId, name: currentUser.name || '', email: currentUser.email || '', comments: '', emailReminder: false });
+  setRsvpForm({ eventId, name: currentUser.name || '', email: currentUser.email || '', comments: '' });
   setShowRsvpModal(true);
 };
 
@@ -405,9 +404,9 @@ const handleRsvpSubmit = async (e) => {
   const commentCheck = detectMalicious(clean.comments);
   if (commentCheck.blocked) { setRsvpError(`Invalid content: ${commentCheck.reason}`); return; }
   try {
-    await runBackendTask('Submitting RSVP...', () => submitRsvpFn({ eventId: rsvpForm.eventId, name: clean.name, email: clean.email, comments: clean.comments, emailReminder: rsvpForm.emailReminder }));
+    await runBackendTask('Submitting RSVP...', () => submitRsvpFn({ eventId: rsvpForm.eventId, name: clean.name, email: clean.email, comments: clean.comments }));
     setShowRsvpModal(false);
-    setRsvpForm({ eventId: null, name: '', email: '', comments: '', emailReminder: false });
+    setRsvpForm({ eventId: null, name: '', email: '', comments: '' });
   } catch (err) {
     setRsvpError(callableErrorMessage(err, 'Could not submit RSVP. Please try again.'));
     logError(err, 'handleRsvpSubmit', { eventId: rsvpForm.eventId });
@@ -665,7 +664,6 @@ const submitReport = async (e) => {
         const fileRef = ref(storage, ticket.storagePath);
         await uploadBytes(fileRef, file, {
           contentType: file.type,
-          contentDisposition: 'inline',
           customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'document' },
         });
         uploadedPaths.push(ticket.storagePath);
@@ -703,11 +701,11 @@ const submitReport = async (e) => {
     e.preventDefault();
     if (!isAdmin || !currentUser) return;
 
-    let file = adminUploadForm.file;
+    const file = adminUploadForm.file;
     if (!file) { setAdminUploadError('Please choose a file.'); return; }
 
-    const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'text/csv'];
-    if (!allowed.includes(file.type) && !/\.csv$/i.test(file.name)) { setAdminUploadError('Only PDF, JPG, PNG, and CSV files are allowed.'); return; }
+    const allowed = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!allowed.includes(file.type)) { setAdminUploadError('Only PDF, JPG, and PNG files are allowed.'); return; }
     if (file.size > 10 * 1024 * 1024) { setAdminUploadError('File must be under 10 MB.'); return; }
 
     const cleanTitle = enforceLimit(sanitizeText(adminUploadForm.title), LIMITS.name) || file.name;
@@ -724,7 +722,6 @@ const submitReport = async (e) => {
     let finalizeStarted = false;
     try {
       await runBackendTask('Uploading admin document...', async () => {
-        file = await prepareAdminDocument(file);
         const thumbBlob = await generateThumbnail(file);
         const ticketResponse = await createDocumentUploadTicketFn({
           name: file.name,
@@ -736,7 +733,6 @@ const submitReport = async (e) => {
         const fileRef = ref(storage, ticket.storagePath);
         await uploadBytes(fileRef, file, {
           contentType: file.type,
-          contentDisposition: 'inline',
           customMetadata: { published: 'false', ticketId: ticket.ticketId, role: 'document' },
         });
         uploadedPaths.push(ticket.storagePath);
@@ -758,7 +754,7 @@ const submitReport = async (e) => {
           publish: !!adminUploadForm.publish,
         });
       });
-      setAdminUploadForm({ title: '', notes: '', publish: false, file: null });
+      setAdminUploadForm({ title: '', notes: '', publish: true, file: null });
     } catch (err) {
       if (!finalizeStarted) {
         await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));

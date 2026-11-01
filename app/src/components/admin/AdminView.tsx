@@ -17,7 +17,6 @@ import EventFormModal from '../modals/EventFormModal';
 import ImportOverlayModal from '../modals/ImportOverlayModal';
 import UserProfileModal from '../modals/UserProfileModal';
 import AccountMenu from '../shared/AccountMenu';
-import DocumentViewer from '../DocumentViewer';
 
 const adminTabs = [
   { id: 'dashboard', icon: Home, label: 'Dashboard' },
@@ -38,16 +37,14 @@ export default function AdminView({ standalone = false }: { standalone?: boolean
     adminTab, setAdminTab, setAdminViewThread, setAdminViewUser, adminBadges,
     volunteers, allUserDocs, forumPosts, overlayGroups,
     showEventModal, showImportModal, adminProfileUser,
-    viewingDoc, setViewingDoc,
   } = useApp();
 
   return (
-    <div className="admin-site-theme min-h-screen bg-gray-100">
-      <a href="#admin-main" className="skip-link">Skip to admin content</a>
+    <div className="min-h-screen bg-gray-100">
       <div className="bg-gradient-to-r from-slate-800 to-slate-700 text-white px-6 py-4">
-        <div className="max-w-7xl mx-auto flex flex-wrap gap-4 items-center justify-between">
+        <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3"><Droplets size={28} className="text-teal-400" /><h1 className="text-xl font-bold">Admin Panel</h1><Shield size={16} className="text-teal-400" /></div>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
+          <div className="flex items-center gap-3 text-sm">
             <span className="bg-teal-500/20 text-teal-300 px-3 py-1 rounded-full">{volunteers.length} Volunteers</span>
             <span className="bg-orange-500/20 text-orange-300 px-3 py-1 rounded-full">{allUserDocs.filter(d => d.status === 'pending').length} Pending</span>
             <span className="bg-red-500/20 text-red-300 px-3 py-1 rounded-full">{forumPosts.filter(p => p.flagged || p.status === 'pending').length} Flagged</span>
@@ -56,16 +53,16 @@ export default function AdminView({ standalone = false }: { standalone?: boolean
           </div>
         </div>
       </div>
-      <main id="admin-main" tabIndex={-1} className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        <nav aria-label="Administration" className="flex flex-wrap gap-2 mb-6 bg-white rounded-xl p-1.5 shadow-sm">
+      <div className="max-w-7xl mx-auto px-6 py-6">
+        <div className="flex gap-2 mb-6 bg-white rounded-xl p-1.5 shadow-sm overflow-x-auto">
           {adminTabs.map(t => (
-            <button key={t.id} aria-current={adminTab === t.id ? 'page' : undefined} onClick={() => { setAdminTab(t.id); setAdminViewThread(null); setAdminViewUser(null); }}
+            <button key={t.id} onClick={() => { setAdminTab(t.id); setAdminViewThread(null); setAdminViewUser(null); }}
               className={`relative flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap ${adminTab === t.id ? 'bg-teal-500 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
               <t.icon size={18} />{t.label}
               <TabBadge count={adminBadges[t.id] || 0} />
             </button>
           ))}
-        </nav>
+        </div>
         {adminTab === 'dashboard' && <AdminDashboard />}
         {adminTab === 'content' && <AdminContent />}
         {adminTab === 'users' && <AdminUsers />}
@@ -77,11 +74,10 @@ export default function AdminView({ standalone = false }: { standalone?: boolean
         {adminTab === 'forum' && <AdminForum />}
         {adminTab === 'mailing' && <AdminMailing />}
         {adminTab === 'logs' && <AdminLogs />}
-      </main>
+      </div>
       {showEventModal && <EventFormModal />}
       {showImportModal && <ImportOverlayModal />}
       {adminProfileUser && <UserProfileModal />}
-      {!standalone && viewingDoc && <DocumentViewer doc={viewingDoc} onClose={() => setViewingDoc(null)} />}
     </div>
   );
 }

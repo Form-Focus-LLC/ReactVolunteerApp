@@ -32,6 +32,3 @@ if (!global.Path2D) global.Path2D = class Path2D {} as any;
 if (!global.ImageData) global.ImageData = class ImageData {} as any;
 if (!URL.createObjectURL) URL.createObjectURL = vi.fn(() => 'blob:http://localhost/test-doc');
 if (!URL.revokeObjectURL) URL.revokeObjectURL = vi.fn();
-// jsdom does not implement the browser's native modal-dialog lifecycle.
-HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
-HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };

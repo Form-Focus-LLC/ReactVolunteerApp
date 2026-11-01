@@ -1,4 +1,3 @@
-import AccessibleDialog from '../shared/AccessibleDialog';
 import { useState } from 'react';
 import { X, Mail, AlertTriangle } from 'lucide-react';
 import { requestEmailChange } from '../../services/accountService';
@@ -38,11 +37,11 @@ export default function ChangeEmailModal({ open, currentEmail, onClose }) {
   };
 
   return (
-    <AccessibleDialog label="Change Email" onClose={handleClose}>
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[2000] p-4">
       <div className="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-xl font-bold text-gray-800">Change Email</h2>
-          <button aria-label="Close dialog" onClick={handleClose} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
+          <button onClick={handleClose} className="text-gray-400 hover:text-gray-600"><X size={24} /></button>
         </div>
 
         {status === 'success' ? (
@@ -66,14 +65,14 @@ export default function ChangeEmailModal({ open, currentEmail, onClose }) {
               <p className="text-sm font-medium text-gray-700 bg-gray-50 px-4 py-3 rounded-xl">{currentEmail}</p>
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block" htmlFor="ChangeEmailModal-newEmail">New email address</label>
-              <input type="email" id="ChangeEmailModal-newEmail" name="newEmail" autoComplete="email" required value={newEmail} onChange={e => setNewEmail(e.target.value)}
+              <label className="text-xs text-gray-500 mb-1 block">New email address</label>
+              <input type="email" name="newEmail" autoComplete="email" required value={newEmail} onChange={e => setNewEmail(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none"
                 placeholder="new@example.com" />
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block" htmlFor="ChangeEmailModal-currentPassword">Current password (to confirm identity)</label>
-              <input type="password" id="ChangeEmailModal-currentPassword" name="currentPassword" autoComplete="current-password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)}
+              <label className="text-xs text-gray-500 mb-1 block">Current password (to confirm identity)</label>
+              <input type="password" name="currentPassword" autoComplete="current-password" required minLength={6} value={password} onChange={e => setPassword(e.target.value)}
                 className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-teal-500 outline-none"
                 placeholder="••••••••" />
             </div>
@@ -83,7 +82,7 @@ export default function ChangeEmailModal({ open, currentEmail, onClose }) {
               <p>You'll receive a verification link at the new address. Your email won't change until you click it.</p>
             </div>
 
-            {errorMsg && <p role="alert" className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{errorMsg}</p>}
+            {errorMsg && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{errorMsg}</p>}
 
             <div className="flex gap-3 pt-2">
               <button type="button" onClick={handleClose} className="flex-1 py-3 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel</button>
@@ -95,6 +94,6 @@ export default function ChangeEmailModal({ open, currentEmail, onClose }) {
           </form>
         )}
       </div>
-    </AccessibleDialog>
+    </div>
   );
 }

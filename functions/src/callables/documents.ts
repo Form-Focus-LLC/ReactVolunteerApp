@@ -2,13 +2,13 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 import { mediaCallableOptions as callableOptions } from '../lib/options';
-import { clientIp, isMfaAdmin, requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
+import { requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminStorage } from '../lib/firebaseAdmin';
 import { randomId } from '../lib/ids';
 import { requireActiveUserProfile } from '../lib/userProfile';
 import { recordAdminAction } from '../lib/adminAudit';
-import { CSV_MAX_BYTES, detectMalicious, enforceLimit, LIMITS, sanitizeCsvDocument, sanitizeMultiline, sanitizeText } from '../shared';
+import { detectMalicious, enforceLimit, LIMITS, sanitizeMultiline, sanitizeText } from '../shared';
 
 const PUBLIC_DOCUMENT_LIMIT = 100;
 const ADMIN_STORAGE_PAGE_SIZE = 200;
@@ -25,7 +25,6 @@ const ALLOWED_TYPES = new Map([
   ['application/pdf', { extension: 'pdf', label: 'PDF' as const }],
   ['image/png', { extension: 'png', label: 'PNG' as const }],
   ['image/jpeg', { extension: 'jpg', label: 'JPG' as const }],
-  ['text/csv', { extension: 'csv', label: 'CSV' as const }],
 ]);
 
 type UploadTicket = {
@@ -154,7 +153,7 @@ function publicDocumentProjection(
     return null;
   }
 
-  const type = ['PDF', 'PNG', 'JPG', 'CSV'].includes(data.type) ? data.type : 'PDF';
+  const type = ['PDF', 'PNG', 'JPG'].includes(data.type) ? data.type : 'PDF';
   return {
     id,
     title: enforceLimit(sanitizeText(data.title), LIMITS.name),
@@ -474,11 +473,9 @@ export const createDocumentUploadTicket = onCall(callableOptions, async (request
   await enforceRateLimit({ key: `documentTicketDay:${uid}`, max: 30, windowSeconds: 24 * 3600 });
 
   const contentType = normalizedContentType(request.data?.contentType);
-  if (contentType === 'text/csv') requireAdmin(request);
   const type = ALLOWED_TYPES.get(contentType);
   const sizeBytes = Number(request.data?.sizeBytes);
-  if (!type) throw new HttpsError('invalid-argument', 'Documents must be PDF, JPEG, PNG, or administrator CSV.');
-  if (contentType === 'text/csv' && sizeBytes > CSV_MAX_BYTES) throw new HttpsError('invalid-argument', 'CSV files must be 1 MB or smaller.');
+  if (!type) throw new HttpsError('invalid-argument', 'Documents must be PDF, JPEG, or PNG.');
   if (!Number.isInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > DOCUMENT_MAX_BYTES) {
     throw new HttpsError('invalid-argument', 'Documents must be 10 MB or smaller.');
   }
@@ -560,7 +557,6 @@ async function finalizeDocument(request: any, adminUpload: boolean): Promise<{ i
   if (!initialTicketSnap.exists) throw new HttpsError('failed-precondition', 'Upload ticket was not found or has expired.');
   const ticket = initialTicketSnap.data() as UploadTicket;
   if (ticket.userId !== uid) throw new HttpsError('permission-denied', 'Upload ticket is not owned by this account.');
-  if (ticket.contentType === 'text/csv' && !adminUpload) throw new HttpsError('permission-denied', 'CSV documents require administrator upload.');
 
   if (ticket.status !== 'completed') {
     if (ticket.status !== 'issued' || !(ticket.expiresAt instanceof Timestamp) || ticket.expiresAt.toMillis() <= Date.now()) {
@@ -568,14 +564,6 @@ async function finalizeDocument(request: any, adminUpload: boolean): Promise<{ i
     }
     const primaryMetadata = await getVerifiedMetadata(ticket.storagePath);
     assertPrimaryMetadata(primaryMetadata, ticketId, ticket);
-    if (ticket.contentType === 'text/csv') {
-      if (ticket.sizeBytes > CSV_MAX_BYTES) throw new HttpsError('invalid-argument', 'CSV files must be 1 MB or smaller.');
-      const [bytes] = await adminStorage.bucket().file(ticket.storagePath, { generation: primaryMetadata.generation }).download();
-      try {
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-        if (sanitizeCsvDocument(text) !== text) throw new Error('Upload a sanitized CSV using the admin document form.');
-      } catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
-    }
     if (ticket.wantsThumbnail) {
       const thumbnailMetadata = await getVerifiedMetadata(ticket.thumbnailPath);
       assertThumbnailMetadata(thumbnailMetadata, ticketId, ticket);
@@ -661,47 +649,6 @@ async function finalizeDocument(request: any, adminUpload: boolean): Promise<{ i
 
 export const createDocumentRecord = onCall(callableOptions, request => finalizeDocument(request, false));
 export const createAdminDocumentRecord = onCall(callableOptions, request => finalizeDocument(request, true));
-
-// The browser receives bytes through the callable, not a signed/tokenized
-// Storage URL. Authorization is rechecked on every request, including unpublish.
-// A 10 MB binary expands in JSON/base64. Bound in-instance concurrency so
-// simultaneous previews cannot multiply those buffers beyond runtime memory.
-export const getDocumentContent = onCall({ ...callableOptions, memory: '256MiB', concurrency: 1 }, async request => {
-  await enforceRateLimit({ key: `documentContent:${request.auth?.uid || clientIp(request)}`, max: 120, windowSeconds: 3600 });
-  let storagePath: string;
-  if (request.data?.storagePath) {
-    // Inventory previews may refer to preserved originals with no current record.
-    requireAdmin(request);
-    // Admin inventory already lists the whole bucket, including event photos
-    // and site artwork. Preview only bounded safe content types below; never
-    // accept a bucket name or external URL from the caller.
-    storagePath = cleanStoragePath(request.data.storagePath);
-    if (!storagePath || /[\u0000-\u001f\u007f\\]/.test(storagePath)) {
-      throw new HttpsError('invalid-argument', 'Invalid Storage object path.');
-    }
-  } else {
-    const id = requireId(request.data?.id, 'document id');
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new HttpsError('invalid-argument', 'Invalid document id.');
-    const snap = await db.collection('documents').doc(id).get();
-    const data = snap.data();
-    if (!data) throw new HttpsError('not-found', 'Document not available.');
-    const publicDoc = publicDocumentProjection(id, data);
-    const ownsDocument = !!request.auth && typeof data.userId === 'string' && request.auth.uid === data.userId;
-    if (!publicDoc && !isMfaAdmin(request) && !ownsDocument) {
-      throw new HttpsError('permission-denied', 'This document is not available to this account.');
-    }
-    storagePath = requireDocumentStorageObjectPath(data.storagePath);
-    if (!storagePath.startsWith(`documents/${data.userId}/`)) throw new HttpsError('failed-precondition', 'Invalid document reference.');
-  }
-  const metadata = await getVerifiedMetadata(storagePath);
-  const contentType = normalizedContentType(metadata.contentType);
-  const size = Number(metadata.size);
-  if (!ALLOWED_TYPES.has(contentType) || !Number.isFinite(size) || size <= 0 || size > DOCUMENT_MAX_BYTES) {
-    throw new HttpsError('failed-precondition', 'This document cannot be previewed safely.');
-  }
-  const [bytes] = await adminStorage.bucket().file(storagePath, { generation: metadata.generation }).download();
-  return { contentType, base64: bytes.toString('base64'), sizeBytes: bytes.length };
-});
 
 export const setDocumentStatus = onCall(callableOptions, async (request) => {
   requireAdmin(request);
