@@ -40,6 +40,7 @@ export const exportMailingListCsv = onCall(callableOptions, async (request) => {
 
   const snap = await db.collection('mailingList').limit(EXPORT_LIMIT).get();
   const rows: MailingListExportRow[] = snap.docs
+    .filter(doc => !doc.data().archivedAt && !doc.data().deletedAt && !['archived', 'deleting'].includes(doc.data().status))
     .map((doc) => {
       const data = doc.data();
       // Keep the raw stored value when it is not a valid address so the admin

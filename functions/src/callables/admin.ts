@@ -5,6 +5,7 @@ import { callableOptions, identityCallableOptions, mediaCallableOptions } from '
 import { requireAdmin } from '../lib/guards';
 import { db, adminStorage } from '../lib/firebaseAdmin';
 import { recordAdminAction } from '../lib/adminAudit';
+import { archiveMailingContacts } from '../lib/mailingContacts';
 import {
   anonymizeForumPosts,
   anonymizeForumReportsForTarget,
@@ -170,11 +171,11 @@ export const updateVolunteer = onCall(callableOptions, async (request) => {
 });
 
 export const removeMailingListEntry = onCall(callableOptions, async (request) => {
-  requireAdmin(request);
+  const { uid } = requireAdmin(request);
   const id = requireId(request.data?.id, 'mailing list id');
-  await db.collection('mailingList').doc(id).delete();
+  await archiveMailingContacts([id], uid);
   await recordAdminAction(request, {
-    action: 'mailing-list.remove', summary: 'Removed mailing-list subscriber', resourceType: 'mailing-list', resourceId: id,
+    action: 'mailing-list.archive', summary: 'Archived mailing-list subscriber; history preserved', resourceType: 'mailing-list', resourceId: id,
   });
   return { ok: true };
 });

@@ -7,6 +7,8 @@ import { enforceRateLimit } from '../lib/rateLimiter';
 import { recordAdminAction } from '../lib/adminAudit';
 import { sanitizeEmail } from '../shared';
 import { scheduleTestingAvailable } from '../lib/emailSchedules';
+import { parseMailingAudience, previewMailingAudience } from '../lib/mailingAudience';
+import { mailingRecordId } from '../lib/mailingContacts';
 import {
   newsletterContent, newsletterSender, newsletterConfigured, newsletterSecrets,
   newsletterEmulated, checkNewsletterSender, createNewsletterTest, sendNewsletterTestCampaign, BrevoFailure,
@@ -28,9 +30,11 @@ export const getNewsletterDraft = onCall(secretOptions, async request => {
   const data = (await draftRef().get()).data();
   return {
     subject: data?.subject || '', body: data?.body || '', revision: data?.revision || 0,
+    richDoc: data?.richDoc || null,
     lastTest: data?.lastTest || null, sender: newsletterSender,
     testRecipient: sanitizeEmail(token.email), configured: newsletterConfigured(),
     subscriberSendingEnabled: false, schedulingEnabled: scheduleTestingAvailable(),
+    audience: parseMailingAudience(data?.audience),
   };
 });
 
@@ -38,16 +42,20 @@ export const saveNewsletterDraft = onCall(options, async request => {
   const { uid } = requireAdmin(request);
   const content = newsletterContent(request.data);
   const expected = revision(request.data?.revision);
+  const audience = request.data?.audience === undefined ? undefined : parseMailingAudience(request.data.audience);
   await enforceRateLimit({ key: `newsletterSave:${uid}`, max: 60, windowSeconds: 3600 });
+  if (audience) await previewMailingAudience(audience);
   const next = await db.runTransaction(async tx => {
     const ref = draftRef();
     const data = (await tx.get(ref)).data();
     if ((data?.revision || 0) !== expected) throw new HttpsError('aborted', 'Another administrator changed this draft. Reload before saving.');
-    tx.set(ref, { ...content, revision: expected + 1, updatedBy: uid, updatedAt: new Date().toISOString() }, { merge: true });
-    return expected + 1;
+    if (data?.richDoc && request.data?.richDoc === undefined) throw new HttpsError('failed-precondition', 'Refresh or restart the editor before changing a formatted draft.');
+    const selected = audience || parseMailingAudience(data?.audience);
+    tx.set(ref, { ...content, audience: selected, revision: expected + 1, updatedBy: uid, updatedAt: new Date().toISOString() }, { merge: true });
+    return { revision: expected + 1, audience: selected };
   });
-  await recordAdminAction(request, { action: 'newsletter.save', summary: 'Saved newsletter draft', resourceType: 'newsletter', details: { revision: next } });
-  return { ...content, revision: next };
+  await recordAdminAction(request, { action: 'newsletter.save', summary: 'Saved newsletter draft', resourceType: 'newsletter', details: { revision: next.revision } });
+  return { ...content, ...next };
 });
 
 export const sendNewsletterTest = onCall(secretOptions, async request => {
@@ -71,13 +79,14 @@ export const sendNewsletterTest = onCall(secretOptions, async request => {
       if (old.uid !== uid || old.revision !== expected) throw new HttpsError('permission-denied', 'This test request belongs to a different operation.');
       return { previous: old, content: null };
     }
+    if ((await tx.get(db.doc(`mailingSuppressions/${mailingRecordId(to)}`))).exists) throw new HttpsError('failed-precondition', 'This mailing address was deleted and suppressed. A test cannot override that removal.');
     const data = draft.data();
     if (!data || data.revision !== expected) throw new HttpsError('aborted', 'Save or reload the current draft before sending a test.');
     if (['pending', 'unknown'].includes(data.lastTest?.status)) {
       throw new HttpsError('failed-precondition', 'The previous test has an unconfirmed result. Check Brevo before another send.');
     }
     const content = newsletterContent(data);
-    const attempt = { requestId: id, revision: expected, uid, to, status: 'pending', at: new Date().toISOString(), campaignId: null, message: '' };
+    const attempt = { requestId: id, revision: expected, uid, to, subject: content.subject, status: 'pending', at: new Date().toISOString(), campaignId: null, message: '' };
     tx.create(attemptRef(id), attempt);
     tx.set(ref, { lastTest: attempt }, { merge: true });
     return { previous: null, content };

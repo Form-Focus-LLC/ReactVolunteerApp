@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@runtime/app-context';
 import { callableErrorMessage } from '../../libs/callables';
 import { changeEmailSchedule, loadEmailSchedules, type EmailSchedule } from '../../services/emailSchedules';
+import NewsletterEditor from './NewsletterEditor';
+import { textEmailDocument } from '../../../../shared/src/newsletterDocument';
 
 const timeFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' });
 function inputTime(iso: string) {
@@ -50,7 +52,7 @@ export default function AdminEmailSchedules({ draftRevision, disabled, recipient
     if (!confirmed || !loaded || busy || (!editing && disabled)) return;
     requestId.current ||= crypto.randomUUID();
     void run(editing
-      ? { action: 'update', id: editing.id, revision: editing.revision, subject: editing.subject, body: editing.body, centralTime: time, confirmed: true }
+      ? { action: 'update', id: editing.id, revision: editing.revision, subject: editing.subject, body: editing.body, richDoc: editing.richDoc || null, centralTime: time, confirmed: true }
       : { action: 'create', id: requestId.current, draftRevision, centralTime: time, confirmed: true });
   }
   return <section aria-labelledby="email-schedules-heading" className="space-y-4 border-t border-gray-300 pt-6">
@@ -61,7 +63,8 @@ export default function AdminEmailSchedules({ draftRevision, disabled, recipient
     <form onSubmit={submit} className="space-y-3">
       {editing && <>
         <label className="block">Scheduled subject<input className={input} required maxLength={150} disabled={busy} value={editing.subject} onChange={e => { setEditing({ ...editing, subject: e.target.value }); setConfirmed(false); }} /></label>
-        <label className="block">Scheduled message<textarea className={input} required maxLength={20000} rows={6} disabled={busy} value={editing.body} onChange={e => { setEditing({ ...editing, body: e.target.value }); setConfirmed(false); }} /></label>
+        <NewsletterEditor label="Scheduled message" value={editing.richDoc || textEmailDocument(editing.body || '')} disabled={busy}
+          onChange={(richDoc, body) => { setEditing({ ...editing, body, richDoc }); setConfirmed(false); }} />
       </>}
       <label className="block">Send date and time (Central)<input type="datetime-local" className={input} required disabled={busy} value={time} onChange={e => { setTime(e.target.value); setConfirmed(false); }} /></label>
       <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={confirmed} disabled={busy || !loaded || (!editing && disabled)} onChange={e => setConfirmed(e.target.checked)} className="mt-1" />

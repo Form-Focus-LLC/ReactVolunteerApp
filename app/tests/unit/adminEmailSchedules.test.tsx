@@ -24,7 +24,7 @@ it('loads queued content for editing and requires separate cancel confirmation',
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Edit scheduled email' }));
   expect(screen.getByLabelText('Scheduled subject')).toHaveValue('Cleanup');
-  expect(screen.getByLabelText('Scheduled message')).toHaveValue('Details');
+  expect(screen.getByLabelText('Scheduled message')).toHaveTextContent('Details');
   expect(screen.getByLabelText('Send date and time (Central)')).toHaveValue('2027-01-01T09:00');
   await user.click(screen.getByRole('checkbox'));
   await user.type(screen.getByLabelText('Scheduled subject'), '!');

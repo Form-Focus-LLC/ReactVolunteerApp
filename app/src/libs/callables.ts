@@ -79,6 +79,8 @@ export const castPollVoteFn = httpsCallable(functions, 'castPollVote');
 
 // Mailing list CSV export (admin only).
 export const exportMailingListCsvFn = httpsCallable(functions, 'exportMailingListCsv');
+export const manageMailingContactsFn = httpsCallable(functions, 'manageMailingContacts', { timeout: 130_000 });
+export const getMailingContactHistoryFn = httpsCallable(functions, 'getMailingContactHistory', { timeout: 70_000 });
 
 // Opt-in push notifications and the daily email digest.
 export const getNotificationSettingsFn = httpsCallable(functions, 'getNotificationSettings');

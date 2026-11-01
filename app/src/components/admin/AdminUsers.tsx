@@ -9,7 +9,7 @@ function joinedLabel(joinDate: any) {
 }
 
 export default function AdminUsers() {
-  const { allUsers, openProfileForUser } = useApp();
+  const { allUsers, openProfileForUser, mailingList = [], setAdminTab } = useApp();
   const [search, setSearch] = useState('');
 
   const query = search.trim().toLowerCase();
@@ -50,6 +50,7 @@ export default function AdminUsers() {
               <th className="px-6 py-3 text-left">Email</th>
               <th className="px-6 py-3 text-left">Status</th>
               <th className="px-6 py-3 text-left">Joined</th>
+              <th className="px-6 py-3 text-left">Mailing list</th>
               <th className="px-6 py-3 text-right">Manage</th>
             </tr>
           </thead>
@@ -80,6 +81,12 @@ export default function AdminUsers() {
                   )}
                 </td>
                 <td className="px-6 py-3 text-gray-500 text-sm">{joinedLabel(u.joinDate)}</td>
+                <td className="px-6 py-3 text-sm">
+                  {mailingList.some(item => item.userId === u.id) ? <button type="button" className="underline text-emerald-800"
+                    onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setAdminTab('mailing'); }}>
+                    {mailingList.some(item => item.userId === u.id && !item.archivedAt && item.status !== 'archived') ? 'View linked mailing contact' : 'View archived mailing contact'}
+                  </button> : 'Not linked'}
+                </td>
                 <td className="px-6 py-3 text-right">
                   <span className="inline-flex items-center gap-1 text-teal-600 text-sm">
                     Profile <ChevronRight size={14} />

@@ -5,6 +5,7 @@ import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/fir
 import { deleteObject, ref, uploadBytes } from 'firebase/storage';
 import { prepareAdminDocument } from '@app/services/documentContent';
 import { auth, db, storage } from '../firebase';
+import { publicWebsite } from '../website';
 import {
   LIMITS,
   detectMalicious,
@@ -519,11 +520,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await runBackendTask('Sending reply...', () => replyToProfileMessageFn({ id, reply: clean }));
   };
 
-  const resolveAppHref = (to: string) => {
-    const site = (import.meta.env.VITE_PUBLIC_SITE_URL || 'https://tillerystreettrail.web.app').replace(/\/$/, '');
-    return new URL(to, `${site}/`).href;
-  };
+  const resolveAppHref = (to: string) => publicWebsite ? new URL(to, `${publicWebsite}/`).href : '#';
   const goToEvent = (eventId: string) => {
+    if (!publicWebsite) return;
     window.open(resolveAppHref(`/events/${encodeURIComponent(eventId)}`), '_blank', 'noopener,noreferrer');
   };
 

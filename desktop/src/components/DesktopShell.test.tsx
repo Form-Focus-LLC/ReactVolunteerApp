@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 const h = vi.hoisted(() => ({ ctx: {} as any }));
 
 vi.mock('@runtime/app-context', () => ({ useApp: () => h.ctx }));
+vi.mock('../website', () => ({ publicWebsite: 'https://tillerystreettrail-dev--csv-pdf-review-x0yr2hlb.web.app', backendEnvironment: 'Dev backend' }));
 vi.mock('./Overview', () => ({ default: () => <div>Overview page</div> }));
 vi.mock('@app/components/admin/AdminUsers', () => ({ default: () => <div>Users page</div> }));
 vi.mock('@app/components/admin/AdminVolunteers', () => ({ default: () => <div>Volunteers page</div> }));
@@ -43,6 +44,10 @@ describe('DesktopShell navigation', () => {
     expect(screen.getByText('admin-one')).not.toBeNull();
     expect(screen.queryByText('Admin One')).toBeNull();
     expect(screen.getByText('Overview page')).not.toBeNull();
+    expect(screen.getByText('Dev backend')).not.toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Online');
+    expect(screen.queryByText('Live')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open public site' }).getAttribute('href')).toBe('https://tillerystreettrail-dev--csv-pdf-review-x0yr2hlb.web.app');
 
     fireEvent.click(screen.getByRole('button', { name: 'Logs' }));
     expect(h.ctx.setAdminTab).toHaveBeenCalledWith('logs');

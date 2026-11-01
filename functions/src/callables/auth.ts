@@ -7,6 +7,7 @@ import { db, adminAuth } from '../lib/firebaseAdmin';
 import { requireActiveUserProfile } from '../lib/userProfile';
 import { deleteAccountData } from '../lib/userData';
 import { randomId } from '../lib/ids';
+import { linkVerifiedAccountMailing } from '../lib/mailingContacts';
 import {
   sanitizeUserName, sanitizeEmail, userNameFromEmail, LIMITS,
 } from '../shared';
@@ -119,6 +120,7 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
   }
 
   await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(() => {});
+  await linkVerifiedAccountMailing(uid, cleanEmail);
   return { uid, name: cleanUserName, userName: cleanUserName };
 });
 
@@ -174,6 +176,7 @@ export const syncUserEmail = onCall(callableOptions, async (request) => {
   }
 
   await db.collection('users').doc(uid).set({ email }, { merge: true });
+  await linkVerifiedAccountMailing(uid, email);
   return { email };
 });
 
