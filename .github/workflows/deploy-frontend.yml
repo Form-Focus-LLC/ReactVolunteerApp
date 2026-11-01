@@ -65,6 +65,8 @@ jobs:
       - run: npm run typecheck --workspace app
       - run: npm run test:run --workspace app
       - run: npm run build --workspace app
+      - name: Install Chromium for desktop sign-in tests
+        run: npx playwright install --with-deps chromium
       - name: Check shared desktop UI
         run: |
           npm run test --workspace @watershed/desktop
