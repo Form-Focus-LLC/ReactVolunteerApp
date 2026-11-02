@@ -48,7 +48,7 @@ async function reauthenticate(password: string): Promise<void> {
   try {
     await reauthenticateWithCredential(user, credential);
   } catch (err: any) {
-    throw mapAuthCode(err?.code || '');
+    throw Object.assign(mapAuthCode(err?.code || ''), { cause: err });
   }
 }
 
@@ -59,7 +59,7 @@ export async function requestPasswordReset(email: string): Promise<void> {
   try {
     await sendPasswordResetEmail(auth, clean);
   } catch (err: any) {
-    throw mapAuthCode(err?.code || '');
+    throw Object.assign(mapAuthCode(err?.code || ''), { cause: err });
   }
 }
 
@@ -80,7 +80,7 @@ export async function requestEmailChange(newEmail: string, currentPassword: stri
   try {
     await verifyBeforeUpdateEmail(user, clean);
   } catch (err: any) {
-    throw mapAuthCode(err?.code || '');
+    throw Object.assign(mapAuthCode(err?.code || ''), { cause: err });
   }
 }
 
@@ -138,7 +138,7 @@ export async function changePassword(currentPassword: string, newPassword: strin
   try {
     await updatePassword(user, newPassword);
   } catch (err: any) {
-    throw mapAuthCode(err?.code || '');
+    throw Object.assign(mapAuthCode(err?.code || ''), { cause: err });
   }
 }
 

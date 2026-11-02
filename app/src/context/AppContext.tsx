@@ -689,7 +689,7 @@ const submitReport = async (e) => {
       setUploadForm({ title: '', notes: '', visibility: 'private', file: null });
     } catch (err) {
       if (!finalizeStarted) {
-        await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));
+        await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(cleanupError => { logError(cleanupError, 'upload-cleanup', { source: 'app/src/context/AppContext.tsx', stage: 'remove-failed-upload' }); })));
       }
       setUploadError(callableErrorMessage(err, 'Upload failed. Please try again.'));
       logError(err, 'handleDocumentUpload', { source: 'app/src/context/AppContext.tsx',  fileName: file.name, size: file.size });
@@ -760,7 +760,7 @@ const submitReport = async (e) => {
       setAdminUploadForm({ title: '', notes: '', publish: false, file: null });
     } catch (err) {
       if (!finalizeStarted) {
-        await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));
+        await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(cleanupError => { logError(cleanupError, 'upload-cleanup', { source: 'app/src/context/AppContext.tsx', stage: 'remove-failed-upload' }); })));
       }
       setAdminUploadError(callableErrorMessage(err, 'Upload failed. Please try again.'));
       logError(err, 'handleAdminUpload', { source: 'app/src/context/AppContext.tsx',  fileName: file.name });

@@ -20,6 +20,12 @@ describe('trustedClientIp', () => {
 });
 
 describe('telemetry sanitization', () => {
+  it('retains a bounded sample of original batch failures', () => {
+    const failures = Array.from({ length: 10 }, (_, index) => new Error(`Storage failure ${index}`));
+    const diagnostic = errorDiagnostics(new AggregateError(failures, 'Cleanup incomplete'));
+    expect(diagnostic.causes).toHaveLength(3);
+    expect(diagnostic.causes[0].message).toBe('Storage failure 0');
+  });
   it('keeps bounded investigation context without request bodies or credentials', () => {
     const cause = new Error('https://name:pass@example.test/api?key=secret Bearer private-token user@example.test');
     const error = Object.assign(new Error('Request failed', { cause }), { code: 'ETIMEDOUT' });

@@ -30,7 +30,7 @@ export const cleanupDocumentUploadOrphans = onSchedule(
         attempted: results.length,
         failed: failures.length,
       });
-      throw new Error(`Could not clean ${failures.length} expired document upload tickets.`);
+      throw new AggregateError(failures.map(result => result.reason), `Could not clean ${failures.length} expired document upload tickets.`);
     }
     logger.info('Cleaned expired document upload tickets', { count: results.length });
   }),

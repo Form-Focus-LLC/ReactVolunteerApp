@@ -398,7 +398,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
       setAdminUploadForm({ title: '', notes: '', publish: false, file: null });
     } catch (error) {
-      if (!finalizeStarted) await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));
+      if (!finalizeStarted) await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(cleanupError => { logError(cleanupError, 'upload-cleanup', { source: 'desktop/src/context/AppContext.tsx', stage: 'remove-failed-upload' }); })));
       setAdminUploadError(callableErrorMessage(error, 'Upload failed. Please try again.'));
       reportFailure(error, 'desktop-admin-upload', { fileName: file.name });
     } finally { setAdminUploadLoading(false); }

@@ -124,7 +124,7 @@ export async function sendPush(uids: string[], message: NotificationMessage, lea
     // FCM can resolve with partial failures. Preserve acknowledgements and let
     // the trigger retry only the unacknowledged tokens.
     if (response.responses.some(result => !result.success && !UNREGISTERED_TOKEN_ERRORS.has(result.error?.code || ''))) {
-      throw new Error('Some push notifications failed. Retry the event.');
+      throw new AggregateError(response.responses.filter(result => !result.success && !UNREGISTERED_TOKEN_ERRORS.has(result.error?.code || '')).map(result => result.error), 'Some push notifications failed. Retry the event.');
     }
   }
   return delivered;

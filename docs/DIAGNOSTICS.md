@@ -8,6 +8,10 @@ records show only what was actually captured; breadcrumbs cannot be recovered
 retroactively. Client reports are diagnostic claims; administrator audit identity
 continues to come from verified server authentication.
 
+For a server failure, copy its operation correlation value into Cloud Logging:
+`jsonPayload.diagnostics.correlationId="THE_VALUE_FROM_THE_ROW"`.
+The service/revision and source module identify the deployed code to inspect.
+
 ## Reporting contract
 
 - `app/src/utils/logError.ts` is the never-throwing client transport. It retains

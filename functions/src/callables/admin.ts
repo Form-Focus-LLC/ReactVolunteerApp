@@ -1,4 +1,4 @@
-import { observedOnCall } from '../lib/operationalError';
+import { observedOnCall, reportOperationalError } from '../lib/operationalError';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { forumAuthorKey } from '../shared';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -130,7 +130,9 @@ async function pruneForumMarkers(postId: string, replyId?: string): Promise<numb
 async function deleteStorageFile(path: unknown): Promise<void> {
   const cleanPath = cleanStoragePath(path);
   if (!cleanPath) return;
-  await adminStorage.bucket().file(cleanPath).delete().catch(() => {});
+  await adminStorage.bucket().file(cleanPath).delete().catch(async error => {
+    if (error?.code !== 404) await reportOperationalError(error, 'storage.cleanup', { source: 'functions/src/callables/admin.ts', stage: 'delete-orphaned-upload' });
+  });
 }
 
 async function unlinkEventPolls(eventId: string): Promise<number> {

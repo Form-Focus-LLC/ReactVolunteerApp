@@ -154,7 +154,7 @@ export async function uploadEventImage(options: {
     // the callable owns cleanup and is idempotent: a lost success response
     // must never make the browser delete an already-referenced image.
     if (!attachStarted) {
-      await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => {})));
+      await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(cleanupError => { recordCrash(cleanupError, 'upload-cleanup', { source: 'app/src/services/eventImages.ts', stage: 'remove-failed-upload' }); })));
     }
     report(onProgress, { phase: 'error', percent: 0, message });
     throw new Error(message, { cause: err });

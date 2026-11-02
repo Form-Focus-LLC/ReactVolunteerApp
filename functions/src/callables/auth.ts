@@ -1,4 +1,4 @@
-import { observedOnCall } from '../lib/operationalError';
+import { observedOnCall, reportOperationalError } from '../lib/operationalError';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { identityCallableOptions as callableOptions } from '../lib/options';
@@ -120,7 +120,7 @@ export const initializeAccountProfile = observedOnCall('initializeAccountProfile
     throw Object.assign(new HttpsError('internal', 'Could not complete account setup. Please try again.'), { cause: err });
   }
 
-  await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(() => {});
+  await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(error => reportOperationalError(error, 'account.sync-display-name', { source: 'functions/src/callables/auth.ts', stage: 'sync-auth-display-name' }));
   await linkVerifiedAccountMailing(uid, cleanEmail);
   return { uid, name: cleanUserName, userName: cleanUserName };
 });
@@ -158,7 +158,7 @@ export const updateAccountProfile = observedOnCall('updateAccountProfile', 'func
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
   });
-  await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(() => {});
+  await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(error => reportOperationalError(error, 'account.sync-display-name', { source: 'functions/src/callables/auth.ts', stage: 'sync-auth-display-name' }));
   return { name: cleanUserName, userName: cleanUserName };
 });
 

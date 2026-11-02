@@ -87,5 +87,11 @@ export function errorDiagnostics(error: unknown, context: Partial<ErrorDiagnosti
   while (cause && !seen.has(cause) && causes.length < 3) {
     seen.add(cause); causes.push(cause); cause = (cause as any)?.cause;
   }
+  // Batch cleanup APIs often return rejected results rather than one thrown
+  // cause. Keep a bounded sample instead of reducing them to a failure count.
+  if (Array.isArray((error as any)?.errors)) for (const item of (error as any).errors) {
+    if (causes.length >= 3) break;
+    if (!seen.has(item)) { seen.add(item); causes.push(item); }
+  }
   return sanitizeErrorDiagnostics({ ...context, error, causes });
 }

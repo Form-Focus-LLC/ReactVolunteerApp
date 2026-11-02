@@ -1,4 +1,4 @@
-import { observedOnCall } from '../lib/operationalError';
+import { observedOnCall, reportOperationalError } from '../lib/operationalError';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { mediaCallableOptions as callableOptions } from '../lib/options';
@@ -129,8 +129,8 @@ export const attachEventImage = observedOnCall('attachEventImage', 'functions/sr
   const thumbnailPathForAttempt = buildEventThumbnailPath(eventId, imageId);
   const cleanAttempt = async () => {
     await Promise.all([
-      file.delete().catch(() => {}),
-      bucket.file(thumbnailPathForAttempt).delete().catch(() => {}),
+      file.delete().catch(async cleanupError => { if ((cleanupError as any)?.code !== 404) await reportOperationalError(cleanupError, 'upload.cleanup', { source: 'functions/src/callables/eventImages.ts', stage: 'remove-failed-upload' }); }),
+      bucket.file(thumbnailPathForAttempt).delete().catch(async cleanupError => { if ((cleanupError as any)?.code !== 404) await reportOperationalError(cleanupError, 'upload.cleanup', { source: 'functions/src/callables/eventImages.ts', stage: 'remove-failed-upload' }); }),
     ]);
   };
   const [exists] = await file.exists();
@@ -220,12 +220,13 @@ export const attachEventImage = observedOnCall('attachEventImage', 'functions/sr
       const afterImages = after.exists ? readImages(after.data()) : [];
       const existing = afterImages.find(image => image.id === imageId);
       if (!existing || existing.storagePath !== storagePath) {
-        await file.delete().catch(() => {});
+        await file.delete().catch(async cleanupError => { if ((cleanupError as any)?.code !== 404) await reportOperationalError(cleanupError, 'upload.cleanup', { source: 'functions/src/callables/eventImages.ts', stage: 'remove-failed-upload' }); });
         // A same-id record may own the shared thumbnail path, even when its
         // original extension differs from this failed attempt.
-        if (!existing) await bucket.file(thumbnailPathForAttempt).delete().catch(() => {});
+        if (!existing) await bucket.file(thumbnailPathForAttempt).delete().catch(async cleanupError => { if ((cleanupError as any)?.code !== 404) await reportOperationalError(cleanupError, 'upload.cleanup', { source: 'functions/src/callables/eventImages.ts', stage: 'remove-failed-upload' }); });
       }
-    } catch {
+    } catch (cleanupError) {
+      await reportOperationalError(cleanupError, 'eventImage.cleanup', { source: 'functions/src/callables/eventImages.ts', stage: 'verify-unattached-image-cleanup' });
       // Intentionally leave the object for an operator/scheduled orphan sweep.
     }
     throw err;
