@@ -79,7 +79,7 @@ describe('Graceful recovery when Firestore throws', () => {
     await userEvent.click(screen.getByText('subscribe'));
 
     // It tried, it failed, it logged — and the component is still mounted.
-    await vi.waitFor(() => expect(logError).toHaveBeenCalledWith(expect.any(Error), 'handleMailingList'));
+    await vi.waitFor(() => expect(logError).toHaveBeenCalledWith(expect.any(Error), 'handleMailingList', { source: 'app/src/context/AppContext.tsx' }));
     expect(screen.getByText('subscribe')).toBeInTheDocument();
   });
 });

@@ -10,7 +10,7 @@ export function useSiteContent() {
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'siteContent', 'main'),
       snap => setSiteContent(resolveSiteContent(snap.exists() ? snap.data() : undefined)),
-      err => logError(err, 'siteContent-listener'));
+      err => logError(err, 'siteContent-listener', { source: 'app/src/hooks/useSiteContent.ts' }));
     return unsub;
   }, []);
   return siteContent;

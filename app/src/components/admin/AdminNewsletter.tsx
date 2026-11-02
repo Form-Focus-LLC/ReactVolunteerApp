@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useRef, useState } from 'react';
 import { Eye, FileText, Mail, Save, LayoutTemplate, ArrowRight } from 'lucide-react';
 import FieldNotesEditor from './FieldNotesEditor';
@@ -50,7 +51,7 @@ export default function AdminNewsletter({ groups = [], template, onTemplateHandl
       setSaved(data); setSubject(data.subject); setPreviewText(data.previewText || ''); setFieldNotes(data.fieldNotes || null); setBody(data.body);
       setRichDoc(data.richDoc || textEmailDocument(data.body));
       setAudience(data.audience || emptyMailingAudience());
-    }).catch(err => { if (active) setError(callableErrorMessage(err, 'Could not load newsletter draft.')); });
+    }).catch(err => { void logError(err, 'AdminNewsletter-action', { operation: 'AdminNewsletter.action', source: 'app/src/components/admin/AdminNewsletter.tsx' }); if (active) setError(callableErrorMessage(err, 'Could not load newsletter draft.')); });
     return () => { active = false; };
   }, [isAdmin]);
   if (!isAdmin) return null;
@@ -72,7 +73,7 @@ export default function AdminNewsletter({ groups = [], template, onTemplateHandl
       setRichDoc(result.richDoc || textEmailDocument(result.body));
       setAudience(result.audience || emptyMailingAudience());
       setMessage('Draft saved. No email was sent.');
-    } catch (err) { setError(callableErrorMessage(err, 'Could not save the newsletter draft.')); }
+    } catch (err) { void logError(err, 'AdminNewsletter-save', { operation: 'AdminNewsletter.save', source: 'app/src/components/admin/AdminNewsletter.tsx' }); setError(callableErrorMessage(err, 'Could not save the newsletter draft.')); }
     finally { busyRef.current = false; setBusy(false); }
   }
   async function test() {
@@ -82,12 +83,12 @@ export default function AdminNewsletter({ groups = [], template, onTemplateHandl
       const lastTest = await sendNewsletterTest(saved.revision);
       setSaved(current => current ? { ...current, lastTest } : current);
       setMessage(lastTest.message || 'Test request recorded.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminNewsletter-test', { operation: 'AdminNewsletter.test', source: 'app/src/components/admin/AdminNewsletter.tsx' });
       setError(callableErrorMessage(err, 'Could not confirm the test result. Reload before trying again.'));
       // A dropped client response may hide a successful send. Do not offer
       // another send until persisted server state has been read back.
       try { setSaved(await loadNewsletterDraft()); }
-      catch { setSaved(current => current ? { ...current, configured: false } : current); }
+      catch (failure) { void logError(failure, 'AdminNewsletter-test', { operation: 'AdminNewsletter.test', source: 'app/src/components/admin/AdminNewsletter.tsx' }); setSaved(current => current ? { ...current, configured: false } : current); }
     } finally { busyRef.current = false; setBusy(false); }
   }
   async function sendToSubscribers() {
@@ -97,10 +98,10 @@ export default function AdminNewsletter({ groups = [], template, onTemplateHandl
       const lastSend = await sendNewsletter(saved.revision);
       setSaved(current => current ? { ...current, lastSend } : current);
       setMessage(lastSend.message);
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminNewsletter-sendToSubscribers', { operation: 'AdminNewsletter.sendToSubscribers', source: 'app/src/components/admin/AdminNewsletter.tsx' });
       setError(callableErrorMessage(err, 'Could not confirm the newsletter result. Reload and check Brevo before trying again.'));
       try { setSaved(await loadNewsletterDraft()); }
-      catch { setSaved(current => current ? { ...current, subscriberSendingEnabled: false } : current); }
+      catch (failure) { void logError(failure, 'AdminNewsletter-sendToSubscribers', { operation: 'AdminNewsletter.sendToSubscribers', source: 'app/src/components/admin/AdminNewsletter.tsx' }); setSaved(current => current ? { ...current, subscriberSendingEnabled: false } : current); }
     } finally { busyRef.current = false; setBusy(false); }
   }
   let completionError = '';
@@ -131,7 +132,7 @@ export default function AdminNewsletter({ groups = [], template, onTemplateHandl
     try {
       await saveNewsletterTemplate(validateNewsletterTemplate({ version: 1, name: templateName, subject, previewText, richDoc, fieldNotes }));
       setSavingTemplate(false); setMessage('Template saved in Templates. No email was sent.'); onTemplateSaved?.();
-    } catch (err) { setTemplateError(callableErrorMessage(err, 'Could not save the template.')); }
+    } catch (err) { void logError(err, 'AdminNewsletter-storeTemplate', { operation: 'AdminNewsletter.storeTemplate', source: 'app/src/components/admin/AdminNewsletter.tsx' }); setTemplateError(callableErrorMessage(err, 'Could not save the template.')); }
     finally { busyRef.current = false; setBusy(false); }
   }
   return <section aria-labelledby="newsletter-heading" className="space-y-5">
@@ -143,12 +144,12 @@ export default function AdminNewsletter({ groups = [], template, onTemplateHandl
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={secondary} disabled={!saved || busy} onClick={() => setStep('review')}><Eye size={16} aria-hidden="true" />Preview &amp; test</button>
-        <button type="button" disabled={busy || !canSave} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"><Save size={16} aria-hidden="true" />{busy ? 'Working…' : 'Save newsletter draft'}</button>
+        <button type="button" disabled={busy || !canSave} data-log-action="newsletter.saveDraft" onClick={() => void save()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"><Save size={16} aria-hidden="true" />{busy ? 'Working…' : 'Save newsletter draft'}</button>
       </div>
     </header>
     <nav aria-label="Newsletter workflow" className="grid gap-2 sm:grid-cols-3">
       {([['details', '1. Details', 'Sender, subject and inbox preview'], ['content', '2. Content', 'Write and format your newsletter'], ['review', '3. Review & send', 'Choose recipients and send a test']] as const).map(([id, label, description]) =>
-        <button type="button" key={id} aria-current={step === id ? 'step' : undefined} disabled={!saved || busy} onClick={() => setStep(id)}
+        <button type="button" key={id} data-log-action={`newsletter.step.${id}`} aria-current={step === id ? 'step' : undefined} disabled={!saved || busy} onClick={() => setStep(id)}
           className={`rounded-xl border p-4 text-left ${step === id ? 'border-emerald-800 bg-emerald-50 text-emerald-950' : 'border-stone-200 bg-white text-stone-700'}`}><span className="block font-semibold">{label}</span><span className="mt-1 block text-xs">{description}</span></button>)}
     </nav>
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900">{error}</p>}

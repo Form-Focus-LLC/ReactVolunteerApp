@@ -44,9 +44,9 @@ export default function NotificationSettings() {
       .then(result => { if (active) setSettings(result); })
       .catch(err => {
         if (active) setLoadError('Could not load your notification settings.');
-        logError(err, 'NotificationSettings-load');
+        logError(err, 'NotificationSettings-load', { source: 'app/src/components/user/NotificationSettings.tsx' });
       });
-    refreshPushRegistration().catch(err => logError(err, 'NotificationSettings-refresh'));
+    refreshPushRegistration().catch(err => logError(err, 'NotificationSettings-refresh', { source: 'app/src/components/user/NotificationSettings.tsx' }));
     return () => { active = false; };
   }, []);
 
@@ -67,7 +67,7 @@ export default function NotificationSettings() {
     } catch (err) {
       setSettings(current => (current ? { ...current, preferences: previous } : current));
       setError(notificationErrorMessage(err, 'Could not save your notification settings.'));
-      logError(err, 'NotificationSettings-save');
+      logError(err, 'NotificationSettings-save', { source: 'app/src/components/user/NotificationSettings.tsx' });
     } finally {
       setSaving(false);
     }
@@ -92,7 +92,7 @@ export default function NotificationSettings() {
       }
     } catch (err) {
       setError(notificationErrorMessage(err, 'Could not change notifications for this device.'));
-      logError(err, 'NotificationSettings-device');
+      logError(err, 'NotificationSettings-device', { source: 'app/src/components/user/NotificationSettings.tsx' });
     } finally {
       setDeviceEnabled(isPushEnabledOnThisDevice());
       setSupport(pushSupport());

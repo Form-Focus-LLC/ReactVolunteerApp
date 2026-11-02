@@ -79,7 +79,7 @@ export function useAuth() {
         }
       } catch (err) {
         if (version !== loadVersion.current.value) return;
-        logError(err, 'auth-listener');
+        logError(err, 'auth-listener', { source: 'app/src/hooks/useAuth.ts' });
         // A transient profile read failure must not replace the ordinary
         // member page already in use. Administrator state was independently
         // refreshed (or cleared) above and is never preserved by this return.

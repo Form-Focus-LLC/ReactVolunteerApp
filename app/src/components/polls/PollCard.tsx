@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, BarChart3, CheckCircle2, Clock, Eye, Loader2, Lock } from 'lucide-react';
 import { pollVoteOptionIds, pollVotingModeOrDefault } from '../../utils/sanitize';
@@ -141,7 +142,7 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
       setPublicVotes(null);
       setStatus(poll.hasVoted ? 'Your vote was updated.' : 'Thanks - your vote was recorded.');
       if (onChange) onChange(updated);
-    } catch (err) {
+    } catch (err) { void logError(err, 'PollCard-submitVote', { operation: 'PollCard.submitVote', source: 'app/src/components/polls/PollCard.tsx' });
       setError(err?.message || 'Could not record your vote.');
     } finally {
       setBusy(false);
@@ -155,7 +156,7 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
       const data = await fetchPollResults(poll.id);
       setResults(data.results);
       setTotalVotes(data.totalVotes);
-    } catch (err) {
+    } catch (err) { void logError(err, 'PollCard-loadResults', { operation: 'PollCard.loadResults', source: 'app/src/components/polls/PollCard.tsx' });
       setResultsError(err?.message || 'Results are not available right now.');
     } finally {
       setLoadingResults(false);
@@ -168,7 +169,7 @@ export default function PollCard({ poll, onChange, showLink = true }: PollCardPr
     try {
       const data = await fetchPublicPollVotes(poll.id);
       setPublicVotes(data.votes);
-    } catch (err) {
+    } catch (err) { void logError(err, 'PollCard-loadPublicVotes', { operation: 'PollCard.loadPublicVotes', source: 'app/src/components/polls/PollCard.tsx' });
       setPublicVotesError(err?.message || 'Public responses are not available right now.');
     } finally {
       setLoadingPublicVotes(false);

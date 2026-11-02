@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 // Shared mailing-list administration for web and desktop.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '@runtime/app-context';
@@ -46,7 +47,7 @@ export default function AdminMailing() {
     let active = true;
     manageMailingContactsFn({ action: 'listGroups' }).then(result => {
       if (active) setGroups((result.data as any).groups || []);
-    }).catch(err => { if (active) setError(callableErrorMessage(err, 'Could not load mailing groups. Reload to try again.')); });
+    }).catch(err => { void logError(err, 'AdminMailing-action', { operation: 'AdminMailing.action', source: 'app/src/components/admin/AdminMailing.tsx' }); if (active) setError(callableErrorMessage(err, 'Could not load mailing groups. Reload to try again.')); });
     return () => { active = false; };
   }, [isAdmin]);
   const filtered = useMemo(() => mailingList.filter((item: any) => archived(item) === showArchived
@@ -66,7 +67,7 @@ export default function AdminMailing() {
       const updated = (result.data as any).groups as MailingGroup[];
       setMembershipGroupId(updated.find(group => group.name === groupName.trim().replace(/\s+/g, ' '))?.id || '');
       setGroups(updated); setGroupName(''); setGroupFilter(''); setSelected([]); setView('contacts'); setSuccess('Group saved. Select contacts below to add members.');
-    } catch (err) { setError(callableErrorMessage(err, 'Could not save the group.')); }
+    } catch (err) { void logError(err, 'AdminMailing-createGroup', { operation: 'AdminMailing.createGroup', source: 'app/src/components/admin/AdminMailing.tsx' }); setError(callableErrorMessage(err, 'Could not save the group.')); }
     finally { lock.current = false; setBusy(false); }
   };
 
@@ -74,7 +75,7 @@ export default function AdminMailing() {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(''); setSuccess('');
     try { const result = await exportMailingListCsv(); setSuccess(`Exported ${result.count} non-archived records to ${result.filename}.${result.truncated ? ' Export limit reached; this is not the complete list.' : ''}`); }
-    catch (err) { setError(err?.message || 'Could not export the mailing list.'); }
+    catch (err) { void logError(err, 'AdminMailing-handleExport', { operation: 'AdminMailing.handleExport', source: 'app/src/components/admin/AdminMailing.tsx' }); setError(err?.message || 'Could not export the mailing list.'); }
     finally { lock.current = false; setBusy(false); }
   };
   const apply = async () => {
@@ -86,13 +87,13 @@ export default function AdminMailing() {
         : confirm.action === 'delete' ? `Permanently deleted ${result.deleted} mailing contacts and their local email history. Login accounts were not deleted; address-hash suppression remains. Brevo records were not changed.`
         : `Linked ${result.linked} verified profiles; ${result.unmatched} unmatched; ${result.conflicts} identity conflicts left unchanged.`);
       setSelected([]); setConfirm(null);
-    } catch (err) { setError(callableErrorMessage(err, 'Could not confirm the change. Refresh before retrying.')); }
+    } catch (err) { void logError(err, 'AdminMailing-apply', { operation: 'AdminMailing.apply', source: 'app/src/components/admin/AdminMailing.tsx' }); setError(callableErrorMessage(err, 'Could not confirm the change. Refresh before retrying.')); }
     finally { lock.current = false; setBusy(false); }
   };
   return <div className="space-y-6">
     <header className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-2xl font-bold text-stone-950">Mailing</h1><p className="mt-1 text-sm text-stone-600">Create newsletters, organize your audience, and review past sends.</p></div><p className="text-sm text-stone-600">{mailingList.filter((item: any) => !archived(item)).length} active contacts · {groups.length} groups</p></header>
     <nav aria-label="Mailing sections" className="flex gap-1 overflow-x-auto rounded-2xl border border-stone-200 bg-white p-2">
-      {([['newsletter', 'Newsletter'], ['templates', 'Templates'], ['history', 'Sent history'], ['contacts', 'Contacts'], ['groups', 'Groups'], ['settings', 'Email settings']] as const).map(([id, label]) => <button type="button" key={id} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)} className={`shrink-0 rounded-xl px-4 py-3 text-sm font-semibold ${view === id ? 'bg-emerald-900 text-white' : 'text-stone-600 hover:bg-stone-50'}`}>{label}</button>)}
+      {([['newsletter', 'Newsletter'], ['templates', 'Templates'], ['history', 'Sent history'], ['contacts', 'Contacts'], ['groups', 'Groups'], ['settings', 'Email settings']] as const).map(([id, label]) => <button type="button" key={id} data-log-action={`mailing.navigate.${id}`} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)} className={`shrink-0 rounded-xl px-4 py-3 text-sm font-semibold ${view === id ? 'bg-emerald-900 text-white' : 'text-stone-600 hover:bg-stone-50'}`}>{label}</button>)}
     </nav>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">{error}</p>}
     <p role="status" aria-live="polite" className="text-sm text-emerald-800">{success}</p>

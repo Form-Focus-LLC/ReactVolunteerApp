@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useRef, useState } from 'react';
 import AccessibleDialog from '../shared/AccessibleDialog';
 import { callableErrorMessage, manageMailingContactsFn } from '../../libs/callables';
@@ -25,7 +26,7 @@ export default function MailingContactSettings({ contacts, groups, onClose, onSa
       const { data } = await manageMailingContactsFn({ action: mode, ids: contacts.map(contact => contact.id), confirmed: true,
         ...(mode === 'membership' ? { groupId, operation } : { preferences, consentSource: source, consentConfirmed: true }) });
       onSaved(`Updated ${(data as any).updated} contacts. ${mode === 'membership' ? 'Group membership does not change email permission.' : 'Unsubscribe and archive status were not changed.'}`);
-    } catch (err) { setError(callableErrorMessage(err, 'Could not update contacts. Refresh before retrying.')); }
+    } catch (err) { void logError(err, 'MailingContactSettings-save', { operation: 'MailingContactSettings.save', source: 'app/src/components/admin/MailingContactSettings.tsx' }); setError(callableErrorMessage(err, 'Could not update contacts. Refresh before retrying.')); }
     finally { lock.current = false; setBusy(false); }
   }
   const button = 'rounded border border-emerald-800 px-3 py-2 disabled:opacity-50';

@@ -1,3 +1,4 @@
+import { logError } from '../../../utils/logError';
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Loader2 } from 'lucide-react';
 import { fetchPolls, type PollView } from '../../../services/polls';
@@ -14,7 +15,7 @@ export default function PollsPage() {
     setError('');
     try {
       setPolls(await fetchPolls());
-    } catch (err) {
+    } catch (err) { void logError(err, 'PollsPage-action', { operation: 'PollsPage.action', source: 'app/src/components/user/pages/PollsPage.tsx' });
       setError(err?.message || 'Could not load polls.');
     } finally {
       setLoading(false);

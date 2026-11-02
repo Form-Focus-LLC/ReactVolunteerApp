@@ -10,6 +10,7 @@ const sections = [
       'Volunteer activity details, including signups, event RSVPs, mailing-list subscriptions, forum posts and replies, event comments and reports, poll answers, flags, profile updates, messages you send to the site administrator, and documents or files you choose to upload.',
       'When you view polls, a random identifier stored in your browser is sent with poll requests. For guest votes, the voting function hashes it with the poll ID and a server-side secret before storing a voter key. This limits repeat votes from one browser; it does not identify one person.',
       'Technical and usage data, including browser and device details, page URLs and error diagnostics, IP addresses used for abuse limits, Firebase App Check information, and Google Analytics usage events. Error records can include your account ID when you are signed in.',
+      'Error diagnostics can include the operation being attempted, a limited recent history of application actions, stack traces, error codes, application version, and connection status. Diagnostic fields exclude form values and message contents; URLs omit query strings and fragments, and error text is filtered for credentials and email addresses.',
       'If you turn on notifications: your choices for each kind of update and, for each browser or device where you enable push notifications, a push registration token issued by Firebase Cloud Messaging.',
     ],
   },

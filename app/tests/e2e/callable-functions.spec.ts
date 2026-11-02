@@ -337,6 +337,39 @@ function sampleGeojson(): string {
 
 test.describe.configure({ mode: 'serial' });
 
+test('admin diagnostic logs expand with original causes, breadcrumbs and keyboard access', async ({ request, page }, testInfo) => {
+  const admin = await createSignedInUser({ admin: true });
+  await callFunction(request, 'logClientError', {
+    context: 'AdminNewsletter-save', message: 'Could not save the newsletter draft.', stack: 'Error: offline\n at saveDraft (AdminNewsletter.tsx:75)',
+    url: `${appOrigin}/admin/mailing-list?token=private#secret`,
+    extra: { componentStack: 'at AdminNewsletter', body: 'PRIVATE MESSAGE' },
+    diagnostics: { operation: 'saveNewsletterDraft', source: 'app/src/components/admin/AdminNewsletter.tsx',
+      error: { name: 'FirebaseError', code: 'functions/unavailable' },
+      causes: [{ name: 'TimeoutError', message: 'Timed out Bearer private-token' }],
+      breadcrumbs: [{ at: new Date().toISOString(), category: 'callable', action: 'saveNewsletterDraft', status: 'failed', route: `${appOrigin}/admin/mailing-list?token=private` }],
+      requestBody: 'PRIVATE MESSAGE',
+    },
+  }, admin.token);
+  const stored = (await collectionData('errorLogs'))[0];
+  expect(JSON.stringify(stored)).not.toMatch(/PRIVATE MESSAGE|private-token|token=private|#secret/);
+  expect(stored.actorUid).toBe(admin.uid);
+  await page.goto('/admin/logs'); await signInThroughUi(page, admin); await page.goto('/admin/logs');
+  const summary = page.locator('summary').filter({ hasText: 'Could not save the newsletter draft.' });
+  await expect(summary).toBeVisible();
+  await summary.focus(); await page.keyboard.press('Enter');
+  const row = summary.locator('..');
+  await expect(row.getByRole('heading', { name: 'Stack trace' })).toBeVisible();
+  await expect(row.getByRole('heading', { name: 'Original causes' })).toBeVisible();
+  await expect(row.getByText('app/src/components/admin/AdminNewsletter.tsx', { exact: true })).toBeVisible();
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  expect(axe.violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => node.target) }))).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath('admin-expanded-diagnostic-log.png'), fullPage: true });
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await summary.focus(); await page.keyboard.press('Space');
+  await expect(row.getByRole('heading', { name: 'Stack trace' })).not.toBeVisible();
+});
+
 test('newsletter workflow imports Field Notes into private Storage and browses sent history', async ({ page }, testInfo) => {
   test.slow();
   const admin = await createSignedInUser({ admin: true });

@@ -68,7 +68,7 @@ export default function AdminMfaEnrollment() {
       setPassword('');
       setStep('totp');
     } catch (failure) {
-      logError(failure, 'admin-mfa-start');
+      logError(failure, 'admin-mfa-start', { source: 'app/src/components/AdminMfaEnrollment.tsx' });
       setPassword('');
       setError(enrollmentErrorMessage(failure));
     } finally {
@@ -89,7 +89,7 @@ export default function AdminMfaEnrollment() {
       setCode('');
       setStep('complete');
     } catch (failure) {
-      logError(failure, 'admin-mfa-finish');
+      logError(failure, 'admin-mfa-finish', { source: 'app/src/components/AdminMfaEnrollment.tsx' });
       setCode('');
       setError(enrollmentErrorMessage(failure));
     } finally {
@@ -120,7 +120,7 @@ export default function AdminMfaEnrollment() {
                   await sendEmailVerification(user);
                   setVerificationSent(true);
                 } catch (failure) {
-                  logError(failure, 'admin-email-verification');
+                  logError(failure, 'admin-email-verification', { source: 'app/src/components/AdminMfaEnrollment.tsx' });
                   setError('The verification email could not be sent. Please wait and try again.');
                 } finally {
                   setBusy(false);

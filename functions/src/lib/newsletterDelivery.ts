@@ -1,7 +1,7 @@
 import { fieldNotesEmail } from '../../../shared/src/fieldNotesEmail';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
-import { error as logError } from 'firebase-functions/logger';
+import { reportOperationalError } from './operationalError';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { db } from './firebaseAdmin';
 import { siteUrl } from './environment';
@@ -18,10 +18,10 @@ export function validWebhookAuthorization(header: unknown, expectedHash: unknown
     || typeof expectedHash !== 'string' || !/^[a-f0-9]{64}$/.test(expectedHash)) return false;
   return timingSafeEqual(Buffer.from(tokenHash(header.slice(7)), 'hex'), Buffer.from(expectedHash, 'hex'));
 }
-export function reportNewsletterFailure(operation: string): void {
-  // Cloud Monitoring routes this marker to the configured owner. No recipient,
-  // token, provider response, message content or credential is logged.
-  logError('Newsletter operation requires attention', { newsletterDeliveryFailure: true, operation });
+export async function reportNewsletterFailure(operation: string, error: unknown, extra: Record<string, unknown> = {}): Promise<void> {
+  await reportOperationalError(error, `newsletter.${operation}`, {
+    operation, source: 'functions/src/lib/newsletterDelivery.ts', ...extra,
+  });
 }
 export async function newsletterDeliveryReady(): Promise<boolean> {
   if (!newsletterConfigured()) return false;
@@ -90,7 +90,7 @@ export async function unsubscribeWithToken(token: unknown): Promise<void> {
   // reconciliation retries the provider update before any later campaign send.
   if (newsletterConfigured()) {
     try { await blockBrevoNewsletterAddress(email); }
-    catch { reportNewsletterFailure('unsubscribe-provider-sync'); }
+    catch (error) { await reportNewsletterFailure('unsubscribe-provider-sync', error); }
   }
 }
 

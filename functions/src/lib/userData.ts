@@ -4,6 +4,7 @@ import { db, adminAuth, adminStorage } from './firebaseAdmin';
 import { forumAuthorKey } from '../shared';
 import { createHash } from 'node:crypto';
 import { mailingRecordId } from './mailingContacts';
+import { reportOperationalError } from './operationalError';
 
 const DELETED_AUTHOR = '[Deleted User]';
 const DELETED_AUTHOR_ID = 'deleted';
@@ -164,7 +165,10 @@ export async function deleteAccountData(uid: string, fallbackEmail = ''): Promis
 
   const failures: string[] = [];
   const attempt = async (label: string, work: () => Promise<unknown>) => {
-    try { await work(); } catch { failures.push(label); }
+    try { await work(); } catch (error) {
+      await reportOperationalError(error, 'accountDeletion.cleanup', { source: 'functions/src/lib/userData.ts', operation: 'Delete account data', stage: label });
+      failures.push(label);
+    }
   };
 
   await attempt('forum content', async () => {

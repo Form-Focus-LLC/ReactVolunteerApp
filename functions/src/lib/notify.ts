@@ -1,3 +1,4 @@
+import { reportOperationalError } from './operationalError';
 import { createHash } from 'node:crypto';
 import { getMessaging } from 'firebase-admin/messaging';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -46,7 +47,9 @@ export async function dispatchNotification(key: string, work: (lease: Notificati
     await work(lease);
     await finishNotificationLease(lease, true);
   } catch (error) {
-    await finishNotificationLease(lease, false).catch(() => {});
+    await finishNotificationLease(lease, false).catch(async failure => {
+      await reportOperationalError(failure, 'notification.releaseLease', { source: 'functions/src/lib/notify.ts', stage: 'recover-failed-delivery' });
+    });
     throw error;
   }
 }

@@ -157,7 +157,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           moderated: data.moderated === true,
           reportedContent: data.reportedContent || {},
         });
-      }, error => logError(error, 'desktop-user-listener'));
+      }, error => logError(error, 'desktop-user-listener', { source: 'desktop/src/context/AppContext.tsx' }));
     });
     return () => { userUnsubscribe(); unsubscribe(); };
   }, []);
@@ -175,48 +175,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const subscriptions = [
       onSnapshot(collection(db, 'forumAuthors'),
         snapshot => setForumAuthors(snapshotRows(snapshot)),
-        error => { setForumAuthors([]); logError(error, 'desktop-forum-authors-listener'); }),
+        error => { setForumAuthors([]); logError(error, 'desktop-forum-authors-listener', { source: 'desktop/src/context/AppContext.tsx' }); }),
       onSnapshot(query(collection(db, 'events'), orderBy('date', 'asc')),
-        snapshot => setEvents(snapshotRows(snapshot)), error => logError(error, 'desktop-events-listener')),
+        snapshot => setEvents(snapshotRows(snapshot)), error => logError(error, 'desktop-events-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'forumPosts'), orderBy('createdAt', 'desc')),
-        snapshot => setForumPosts(snapshotRows(snapshot)), error => logError(error, 'desktop-forum-listener')),
+        snapshot => setForumPosts(snapshotRows(snapshot)), error => logError(error, 'desktop-forum-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'overlays'), orderBy('createdAt', 'asc')),
         snapshot => setOverlayGroups(snapshotRows(snapshot).map(item => {
           if (typeof item.geojson !== 'string') return item;
           try { return { ...item, geojson: JSON.parse(item.geojson) }; }
-          catch (error) { logError(error, 'desktop-overlay-parse', { id: item.id }); return { ...item, geojson: null }; }
-        })), error => logError(error, 'desktop-overlays-listener')),
+          catch (error) { logError(error, 'desktop-overlay-parse', { source: 'desktop/src/context/AppContext.tsx',  id: item.id }); return { ...item, geojson: null }; }
+        })), error => logError(error, 'desktop-overlays-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(collection(db, 'users'),
-        snapshot => setAllUsers(snapshotRows(snapshot)), error => logError(error, 'desktop-users-listener')),
+        snapshot => setAllUsers(snapshotRows(snapshot)), error => logError(error, 'desktop-users-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'rsvps'), orderBy('createdAt', 'desc')),
-        snapshot => setAdminRsvps(snapshotRows(snapshot)), error => logError(error, 'desktop-rsvps-listener')),
+        snapshot => setAdminRsvps(snapshotRows(snapshot)), error => logError(error, 'desktop-rsvps-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'errorLogs'), orderBy('createdAt', 'desc'), limit(100)),
-        snapshot => { currentErrors = snapshotRows(snapshot); updateErrors(); }, error => logError(error, 'desktop-errors-current-listener')),
+        snapshot => { currentErrors = snapshotRows(snapshot); updateErrors(); }, error => logError(error, 'desktop-errors-current-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'errorLogs'), orderBy('at', 'desc'), limit(100)),
-        snapshot => { legacyErrors = snapshotRows(snapshot); updateErrors(); }, error => logError(error, 'desktop-errors-legacy-listener')),
+        snapshot => { legacyErrors = snapshotRows(snapshot); updateErrors(); }, error => logError(error, 'desktop-errors-legacy-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(100)),
-        snapshot => setAdminAuditLogs(snapshotRows(snapshot)), error => logError(error, 'desktop-admin-audit-listener')),
+        snapshot => setAdminAuditLogs(snapshotRows(snapshot)), error => logError(error, 'desktop-admin-audit-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'volunteers'), orderBy('joinDate', 'desc')),
-        snapshot => setVolunteers(snapshotRows(snapshot)), error => logError(error, 'desktop-volunteers-listener')),
+        snapshot => setVolunteers(snapshotRows(snapshot)), error => logError(error, 'desktop-volunteers-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'documents'), orderBy('uploadDate', 'desc')),
-        snapshot => setAllUserDocs(snapshotRows(snapshot)), error => logError(error, 'desktop-documents-listener')),
+        snapshot => setAllUserDocs(snapshotRows(snapshot)), error => logError(error, 'desktop-documents-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(collection(db, 'mailingList'),
-        snapshot => setMailingList(snapshotRows(snapshot)), error => logError(error, 'desktop-mailing-listener')),
+        snapshot => setMailingList(snapshotRows(snapshot)), error => logError(error, 'desktop-mailing-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'profileMessages'), orderBy('createdAt', 'desc')),
-        snapshot => setProfileMessages(snapshotRows(snapshot)), error => logError(error, 'desktop-messages-listener')),
+        snapshot => setProfileMessages(snapshotRows(snapshot)), error => logError(error, 'desktop-messages-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'forumReports'), orderBy('createdAt', 'desc')),
-        snapshot => setForumReports(snapshotRows(snapshot)), error => logError(error, 'desktop-forum-reports-listener')),
+        snapshot => setForumReports(snapshotRows(snapshot)), error => logError(error, 'desktop-forum-reports-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'forumPendingReplies'), orderBy('createdAt', 'desc')),
-        snapshot => setPendingForumReplies(snapshotRows(snapshot)), error => logError(error, 'desktop-pending-replies-listener')),
+        snapshot => setPendingForumReplies(snapshotRows(snapshot)), error => logError(error, 'desktop-pending-replies-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'overlayUploads'), orderBy('uploadedAt', 'desc')),
-        snapshot => setOverlayUploads(snapshotRows(snapshot)), error => logError(error, 'desktop-overlay-uploads-listener')),
+        snapshot => setOverlayUploads(snapshotRows(snapshot)), error => logError(error, 'desktop-overlay-uploads-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(query(collection(db, 'eventCommentReports'), orderBy('createdAt', 'desc')),
-        snapshot => setEventCommentReports(snapshotRows(snapshot)), error => logError(error, 'desktop-comment-reports-listener')),
+        snapshot => setEventCommentReports(snapshotRows(snapshot)), error => logError(error, 'desktop-comment-reports-listener', { source: 'desktop/src/context/AppContext.tsx' })),
       onSnapshot(doc(db, 'siteContent', 'main'), snapshot => {
         if (!snapshot.exists()) return;
         const data = snapshot.data();
         setSiteContent({ ...EMPTY_SITE_CONTENT, ...data, about: { ...EMPTY_SITE_CONTENT.about, ...(data.about || {}) } });
-      }, error => logError(error, 'desktop-site-content-listener')),
+      }, error => logError(error, 'desktop-site-content-listener', { source: 'desktop/src/context/AppContext.tsx' })),
     ];
     return () => subscriptions.forEach(unsubscribe => unsubscribe());
   }, []);
@@ -333,13 +333,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const approveDoc = async (id: string) => {
     setDocModerationError('');
     try { await runBackendTask('Approving document...', () => setDocumentStatusFn({ id, status: 'approved' })); }
-    catch (error) { setDocModerationError(callableErrorMessage(error, 'Could not approve the document.')); }
+    catch (error) { void logError(error, 'AppContext-approveDoc', { operation: 'AppContext.approveDoc', source: 'desktop/src/context/AppContext.tsx' }); setDocModerationError(callableErrorMessage(error, 'Could not approve the document.')); }
   };
 
   const rejectDoc = async (id: string) => {
     setDocModerationError('');
     try { await runBackendTask('Rejecting document...', () => setDocumentStatusFn({ id, status: 'rejected' })); }
-    catch (error) { setDocModerationError(callableErrorMessage(error, 'Could not reject the document.')); }
+    catch (error) { void logError(error, 'AppContext-rejectDoc', { operation: 'AppContext.rejectDoc', source: 'desktop/src/context/AppContext.tsx' }); setDocModerationError(callableErrorMessage(error, 'Could not reject the document.')); }
   };
 
   const togglePublishDoc = async (document: any) => {
@@ -347,13 +347,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       await runBackendTask(document.published ? 'Unpublishing document...' : 'Publishing document...', () =>
         toggleDocumentPublishedFn({ id: document.id }));
-    } catch (error) { setDocModerationError(callableErrorMessage(error, 'Could not update the document.')); }
+    } catch (error) { void logError(error, 'AppContext-togglePublishDoc', { operation: 'AppContext.togglePublishDoc', source: 'desktop/src/context/AppContext.tsx' }); setDocModerationError(callableErrorMessage(error, 'Could not update the document.')); }
   };
 
   const deleteDocRecord = async (document: any) => {
     setDocModerationError('');
     try { await runBackendTask('Deleting document...', () => deleteDocumentRecordFn({ id: document.id })); }
-    catch (error) { setDocModerationError(callableErrorMessage(error, 'Could not delete the document.')); }
+    catch (error) { void logError(error, 'AppContext-deleteDocRecord', { operation: 'AppContext.deleteDocRecord', source: 'desktop/src/context/AppContext.tsx' }); setDocModerationError(callableErrorMessage(error, 'Could not delete the document.')); }
   };
 
   const handleAdminUpload = async (event: FormEvent) => {
@@ -439,7 +439,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!importName.trim()) { setImportError('Please enter a name.'); return; }
     let geojson: any;
     try { geojson = sanitizeGeoJSON(JSON.parse(importJson)); }
-    catch (error) { setImportError(error instanceof Error ? error.message : 'Invalid GeoJSON.'); return; }
+    catch (error) { void logError(error, 'AppContext-handleImportOverlay', { operation: 'AppContext.handleImportOverlay', source: 'desktop/src/context/AppContext.tsx' }); setImportError(error instanceof Error ? error.message : 'Invalid GeoJSON.'); return; }
     try {
       await runBackendTask('Importing overlay...', () => importOverlayFn({
         name: importName.trim(), description: importDesc.trim(), color: importColor,

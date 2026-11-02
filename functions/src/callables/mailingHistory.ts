@@ -1,5 +1,6 @@
+import { observedOnCall } from '../lib/operationalError';
 import { createHash } from 'node:crypto';
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { callableOptions } from '../lib/options';
 import { runtimeIdentity } from '../lib/runtimeIdentity';
 import { requireAdmin } from '../lib/guards';
@@ -10,7 +11,7 @@ import { sanitizeEmail } from '../shared';
 import { isDeliveryEvent } from '../../../shared/src/mailingPolicy';
 import { BrevoFailure, newsletterSecrets, readRecipientEvents } from '../lib/brevoCampaigns';
 
-export const getMailingContactHistory = onCall({ ...callableOptions, serviceAccount: runtimeIdentity.notify, secrets: newsletterSecrets, timeoutSeconds: 60 }, async request => {
+export const getMailingContactHistory = observedOnCall('getMailingContactHistory', 'functions/src/callables/mailingHistory.ts', { ...callableOptions, serviceAccount: runtimeIdentity.notify, secrets: newsletterSecrets, timeoutSeconds: 60 }, async request => {
   const { uid } = requireAdmin(request);
   const [id] = mailingIds([request.data?.id]);
   await enforceRateLimit({ key: `mailingHistory:${uid}`, max: 60, windowSeconds: 3600 });
@@ -29,7 +30,7 @@ export const getMailingContactHistory = onCall({ ...callableOptions, serviceAcco
     if (!record || sanitizeEmail(record.to) !== email) throw new HttpsError('permission-denied', 'This message does not belong to this contact.');
     let report;
     try { report = await readRecipientEvents(email, record.providerMessageId, record.campaignId); }
-    catch (error) { throw new HttpsError('unavailable', error instanceof BrevoFailure ? error.message : 'Could not refresh Brevo delivery history.'); }
+    catch (error) { throw Object.assign(new HttpsError('unavailable', error instanceof BrevoFailure ? error.message : 'Could not refresh Brevo delivery history.'), { cause: error }); }
     const key = createHash('sha256').update(`${collection}/${messageId}`).digest('hex');
     await db.runTransaction(async tx => {
       const fresh = await tx.get(ref);

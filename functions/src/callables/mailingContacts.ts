@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { identityCallableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
@@ -6,7 +7,7 @@ import { recordAdminAction } from '../lib/adminAudit';
 import { archiveMailingContacts, deleteMailingContacts, linkMailingContacts, mailingIds } from '../lib/mailingContacts';
 import { listMailingGroups, createMailingGroup, parseMailingAudience, previewMailingAudience, updateMailingMembership } from '../lib/mailingAudience';
 
-export const manageMailingContacts = onCall({ ...identityCallableOptions, timeoutSeconds: 120 }, async request => {
+export const manageMailingContacts = observedOnCall('manageMailingContacts', 'functions/src/callables/mailingContacts.ts', { ...identityCallableOptions, timeoutSeconds: 120 }, async request => {
   const { uid } = requireAdmin(request);
   const action = request.data?.action;
   if (action === 'listGroups' || action === 'previewAudience') {

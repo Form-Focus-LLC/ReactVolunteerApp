@@ -1,3 +1,4 @@
+import { logError } from '../../../utils/logError';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
@@ -18,7 +19,7 @@ export default function PollDetailPage() {
     setError('');
     try {
       setPoll(await fetchPoll(pollId));
-    } catch (err) {
+    } catch (err) { void logError(err, 'PollDetailPage-action', { operation: 'PollDetailPage.action', source: 'app/src/components/user/pages/PollDetailPage.tsx' });
       setError(err?.message || 'Could not load this poll.');
     } finally {
       setLoading(false);

@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 // components/admin/AdminEmailSettings.tsx
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Send, Settings2, XCircle } from 'lucide-react';
@@ -36,7 +37,7 @@ export default function AdminEmailSettings() {
         setSettings(result);
         setForm({ senderAddress: result.senderAddress, senderName: result.senderName, digestEnabled: result.digestEnabled });
       })
-      .catch(err => { if (active) setError(callableErrorMessage(err, 'Could not load email settings.')); });
+      .catch(err => { void logError(err, 'AdminEmailSettings-action', { operation: 'AdminEmailSettings.action', source: 'app/src/components/admin/AdminEmailSettings.tsx' }); if (active) setError(callableErrorMessage(err, 'Could not load email settings.')); });
     return () => { active = false; };
   }, [isAdmin]);
 
@@ -52,7 +53,7 @@ export default function AdminEmailSettings() {
       setForm(saved);
       setSettings(current => (current ? { ...current, ...saved } : current));
       setMessage('Email settings saved.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminEmailSettings-handleSave', { operation: 'AdminEmailSettings.handleSave', source: 'app/src/components/admin/AdminEmailSettings.tsx' });
       setError(callableErrorMessage(err, 'Could not save email settings.'));
     } finally {
       setBusy('');
@@ -66,7 +67,7 @@ export default function AdminEmailSettings() {
     try {
       const to = await sendTestEmail();
       setMessage(`Test email sent to ${to}. Check that inbox (and spam).`);
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminEmailSettings-handleTest', { operation: 'AdminEmailSettings.handleTest', source: 'app/src/components/admin/AdminEmailSettings.tsx' });
       setError(callableErrorMessage(err, 'The test email could not be sent.'));
     } finally {
       setBusy('');

@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { LIMITS } from '../../utils/sanitize';
@@ -29,7 +30,7 @@ export default function ReportCommentDialog({ onClose, onSubmit }: ReportComment
     setSubmitting(true);
     try {
       await onSubmit(reason, details);
-    } catch (err) {
+    } catch (err) { void logError(err, 'ReportCommentDialog-handleSubmit', { operation: 'ReportCommentDialog.handleSubmit', source: 'app/src/components/events/ReportCommentDialog.tsx' });
       setError(err?.message || 'Could not submit the report. Please try again.');
     } finally {
       setSubmitting(false);

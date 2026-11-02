@@ -1,3 +1,4 @@
+import { logError } from '../utils/logError';
 import { useState } from 'react';
 
 export default function NewsletterUnsubscribe() {
@@ -21,7 +22,7 @@ export default function NewsletterUnsubscribe() {
       if (!response.ok || (await response.json()).ok !== true) throw new Error('Preference not confirmed');
       setDone(true);
       window.history.replaceState(null, '', window.location.pathname);
-    } catch { setError('We could not confirm your unsubscribe. Please try again.'); }
+    } catch (failure) { void logError(failure, 'NewsletterUnsubscribe-unsubscribe', { operation: 'NewsletterUnsubscribe.unsubscribe', source: 'app/src/components/NewsletterUnsubscribe.tsx' }); setError('We could not confirm your unsubscribe. Please try again.'); }
     finally { setBusy(false); }
   }
   return <main className="public-site-theme min-h-screen grid place-items-center bg-stone-50 p-6">

@@ -11,6 +11,7 @@ import {
   sanitizeTelemetryUrl,
   sanitizeText,
   clientErrorTags,
+  sanitizeErrorDiagnostics,
 } from '../shared';
 
 const ERROR_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -29,7 +30,7 @@ export const logClientError = onCall(callableOptions, async (request) => {
   const token = request.auth?.token;
   const surface = token?.desktop_admin_mfa === true ? 'desktop' : 'web';
   const message = sanitizeTelemetryText(request.data?.message || 'Unknown error', 1000);
-  const stack = sanitizeTelemetryText(request.data?.stack, 4000);
+  const stack = sanitizeTelemetryText(request.data?.stack, 8000);
   const url = sanitizeTelemetryUrl(request.data?.url);
   const now = Date.now();
   const bucket = Math.floor(now / ERROR_DEDUP_WINDOW_MS);
@@ -43,7 +44,7 @@ export const logClientError = onCall(callableOptions, async (request) => {
     message,
     stack,
     url,
-    userAgent: String(request.data?.userAgent || '').slice(0, 500),
+    userAgent: sanitizeTelemetryText(request.data?.userAgent, 500),
     uid,
     actorUid: uid,
     actorEmail: sanitizeText(token?.email).slice(0, 320),
@@ -51,6 +52,7 @@ export const logClientError = onCall(callableOptions, async (request) => {
     surface,
     tags: [...clientErrorTags(context), surface],
     extra: sanitizeTelemetryExtras(request.data?.extra),
+    diagnostics: sanitizeErrorDiagnostics(request.data?.diagnostics),
     expireAt: Timestamp.fromMillis(now + ERROR_RETENTION_MS),
   };
   await db.runTransaction(async tx => {
@@ -60,6 +62,9 @@ export const logClientError = onCall(callableOptions, async (request) => {
         count: FieldValue.increment(1),
         lastSeenAt: FieldValue.serverTimestamp(),
         expireAt: record.expireAt,
+        // Keep the most recent situation while retaining firstSeen and count.
+        diagnostics: record.diagnostics,
+        extra: record.extra,
       });
     } else {
       tx.create(ref, {

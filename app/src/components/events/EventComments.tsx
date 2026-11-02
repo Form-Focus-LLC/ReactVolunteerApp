@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Flag, Loader2, MessageSquare, Pencil, Send, Trash2, UserCheck } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
@@ -70,7 +71,7 @@ export default function EventComments({ eventId, alwaysOpen = false, commentCoun
       setCursor(page.nextCursor);
       setHasMore(page.hasMore);
       setLoaded(true);
-    } catch (err) {
+    } catch (err) { void logError(err, 'EventComments-action', { operation: 'EventComments.action', source: 'app/src/components/events/EventComments.tsx' });
       if (mounted.current) setLoadError(err?.message || 'Could not load comments.');
     } finally {
       if (mounted.current) { setLoading(false); setLoadingMore(false); }
@@ -96,7 +97,7 @@ export default function EventComments({ eventId, alwaysOpen = false, commentCoun
       setStatusMessage(comment.status === 'pending'
         ? 'Thanks! Your comment is awaiting moderator review.'
         : 'Comment posted.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'EventComments-handleSubmit', { operation: 'EventComments.handleSubmit', source: 'app/src/components/events/EventComments.tsx' });
       if (mounted.current) setFormError(err?.message || 'Could not post your comment.');
     } finally {
       if (mounted.current) setSubmitting(false);
@@ -118,7 +119,7 @@ export default function EventComments({ eventId, alwaysOpen = false, commentCoun
       setComments(prev => prev.map(item => (item.id === updated.id ? updated : item)));
       setEditingId('');
       setStatusMessage('Comment updated.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'EventComments-saveEdit', { operation: 'EventComments.saveEdit', source: 'app/src/components/events/EventComments.tsx' });
       if (mounted.current) setRowError(err?.message || 'Could not save your changes.');
     } finally {
       if (mounted.current) setBusyId('');
@@ -133,7 +134,7 @@ export default function EventComments({ eventId, alwaysOpen = false, commentCoun
       if (!mounted.current) return;
       setComments(prev => prev.filter(item => item.id !== comment.id));
       setStatusMessage('Comment deleted.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'EventComments-handleDelete', { operation: 'EventComments.handleDelete', source: 'app/src/components/events/EventComments.tsx' });
       if (mounted.current) setRowError(err?.message || 'Could not delete the comment.');
     } finally {
       if (mounted.current) setBusyId('');
@@ -150,7 +151,7 @@ export default function EventComments({ eventId, alwaysOpen = false, commentCoun
         item.id === comment.id ? { ...item, status: result.status, flagged: false } : item
       )));
       setStatusMessage(action === 'approve' ? 'Comment approved.' : 'Comment hidden from members.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'EventComments-handleModerate', { operation: 'EventComments.handleModerate', source: 'app/src/components/events/EventComments.tsx' });
       if (mounted.current) setRowError(err?.message || 'Could not update the comment.');
     } finally {
       if (mounted.current) setBusyId('');

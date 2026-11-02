@@ -12,7 +12,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    logError(error, 'react-boundary', { componentStack: info?.componentStack });
+    logError(error, 'react-boundary', { source: 'app/src/components/ErrorBoundary.tsx',  componentStack: info?.componentStack });
   }
 
   render() {

@@ -1,3 +1,4 @@
+import { observedTask, reportOperationalError } from '../lib/operationalError';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
@@ -49,7 +50,7 @@ async function anonymousAuthors(postId: string): Promise<Map<string, string>> {
 // outside the post until an admin approves them, so they announce on approval.
 export const notifyForumActivity = onDocumentWritten(
   { ...triggerOptions, document: 'forumPosts/{postId}', retry: true },
-  async (event) => {
+  observedTask('notifyForumActivity', 'functions/src/triggers/notifications.ts', async (event) => {
     const before = event.data?.before;
     const after = event.data?.after;
     if (!after?.exists) return;
@@ -89,19 +90,19 @@ export const notifyForumActivity = onDocumentWritten(
         await deliver({ ...forumReplyMessage(postId, post.title, reply.author, reply.text), replyId: reply.id }, await preferencesFor(recipients), lease);
       });
     }
-  },
+  }),
 );
 
 export const notifyNewEvent = onDocumentCreated(
   { ...triggerOptions, document: 'events/{eventId}', retry: true },
-  async (event) => {
+  observedTask('notifyNewEvent', 'functions/src/triggers/notifications.ts', async (event) => {
     const data = event.data?.data();
     if (!data) return;
     const eventId = event.params.eventId;
     await dispatchNotification(`event_${eventId}`, async lease => {
       await deliver(eventMessage(eventId, data), await subscribersFor('events'), lease);
     });
-  },
+  }),
 );
 
 async function deleteRefs(refs: FirebaseFirestore.DocumentReference[], lease: NotificationLease): Promise<void> {
@@ -204,7 +205,7 @@ async function sendQueuedDigest(lease: NotificationLease): Promise<{ status: str
       await deleteRefs(refs, lease);
     } catch (error) {
       failed++;
-      logger.error('Digest email failed', { uid, code: (error as { code?: unknown })?.code ?? null });
+      await reportOperationalError(error, 'digest.send', { source: 'functions/src/triggers/notifications.ts', operation: 'Deliver opted-in daily digest', stage: 'smtp-send' });
       if ((error as { code?: unknown })?.code === 'EAUTH') break; // Every send would fail the same way.
     }
   }
@@ -220,8 +221,8 @@ export const sendDailyDigest = onSchedule(
     secrets: emailSecrets,
     retryCount: 0,
   },
-  async () => {
+  observedTask('sendDailyDigest', 'functions/src/triggers/notifications.ts', async () => {
     const result = await runDailyDigest();
     logger.info('Daily digest finished', result);
-  },
+  }),
 );

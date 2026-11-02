@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { runtimeIdentity } from '../lib/runtimeIdentity';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -173,7 +174,7 @@ function optionalVoterKey(pollId: string, uid: string | null, participantId: unk
 
 /* ------------------------------------------------------------------ admin */
 
-export const savePoll = onCall(callableOptions, async (request) => {
+export const savePoll = observedOnCall('savePoll', 'functions/src/callables/polls.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `pollSave:${uid}`, max: 120, windowSeconds: 3600 });
 
@@ -261,7 +262,7 @@ export const savePoll = onCall(callableOptions, async (request) => {
   return { id: pollId };
 });
 
-export const setPollStatus = onCall(callableOptions, async (request) => {
+export const setPollStatus = observedOnCall('setPollStatus', 'functions/src/callables/polls.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const pollId = requirePollId(request.data?.pollId ?? request.data?.id);
   const status = String(request.data?.status || '');
@@ -292,7 +293,7 @@ export const setPollStatus = onCall(callableOptions, async (request) => {
   return { ok: true, status };
 });
 
-export const deletePoll = onCall(callableOptions, async (request) => {
+export const deletePoll = observedOnCall('deletePoll', 'functions/src/callables/polls.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `pollDelete:${uid}`, max: 30, windowSeconds: 3600 });
   const pollId = requirePollId(request.data?.pollId ?? request.data?.id);
@@ -317,7 +318,7 @@ export const deletePoll = onCall(callableOptions, async (request) => {
   return { ok: true, removedVotes };
 });
 
-export const listAdminPolls = onCall(callableOptions, async (request) => {
+export const listAdminPolls = observedOnCall('listAdminPolls', 'functions/src/callables/polls.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const snap = await db.collection(POLLS).orderBy('createdAt', 'desc').limit(200).get();
   return {
@@ -329,7 +330,7 @@ export const listAdminPolls = onCall(callableOptions, async (request) => {
   };
 });
 
-export const listPollVotes = onCall(callableOptions, async (request) => {
+export const listPollVotes = observedOnCall('listPollVotes', 'functions/src/callables/polls.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const pollId = requirePollId(request.data?.pollId);
   const snap = await db.collection(VOTES)
@@ -353,7 +354,7 @@ export const listPollVotes = onCall(callableOptions, async (request) => {
 
 /* ----------------------------------------------------------------- public */
 
-export const listPolls = onCall(pollCallableOptions, async (request) => {
+export const listPolls = observedOnCall('listPolls', 'functions/src/callables/polls.ts', pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
   const isAdmin = isMfaAdmin(request);
   await enforceRateLimit({ key: `pollList:${uid || clientIp(request)}`, max: 600, windowSeconds: 3600 });
@@ -375,7 +376,7 @@ export const listPolls = onCall(pollCallableOptions, async (request) => {
   return { polls };
 });
 
-export const getPoll = onCall(pollCallableOptions, async (request) => {
+export const getPoll = observedOnCall('getPoll', 'functions/src/callables/polls.ts', pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
   const isAdmin = isMfaAdmin(request);
   const pollId = requirePollId(request.data?.pollId ?? request.data?.id);
@@ -396,7 +397,7 @@ export const getPoll = onCall(pollCallableOptions, async (request) => {
 
 // Totals never come from the client. This callable is the only read path for
 // tallies, and it re-checks the visibility rules on every call.
-export const getPollResults = onCall(pollCallableOptions, async (request) => {
+export const getPollResults = observedOnCall('getPollResults', 'functions/src/callables/polls.ts', pollCallableOptions, async (request) => {
   const uid = request.auth?.uid ?? null;
   const isAdmin = isMfaAdmin(request);
   const pollId = requirePollId(request.data?.pollId);
@@ -430,7 +431,7 @@ export const getPollResults = onCall(pollCallableOptions, async (request) => {
 // Public-response roster for polls whose organizer explicitly disables vote
 // privacy. It returns only display-safe names and never exposes UIDs, voter
 // keys, email addresses, or guest identifiers.
-export const listPublicPollVotes = onCall(pollCallableOptions, async (request) => {
+export const listPublicPollVotes = observedOnCall('listPublicPollVotes', 'functions/src/callables/polls.ts', pollCallableOptions, async (request) => {
   requireAppCheck(request);
   const uid = request.auth?.uid ?? null;
   const isAdmin = isMfaAdmin(request);
@@ -492,7 +493,7 @@ export const listPublicPollVotes = onCall(pollCallableOptions, async (request) =
   };
 });
 
-export const castPollVote = onCall(pollCallableOptions, async (request) => {
+export const castPollVote = observedOnCall('castPollVote', 'functions/src/callables/polls.ts', pollCallableOptions, async (request) => {
   requireAppCheck(request);
   const uid = request.auth?.uid ?? null;
   const isAdmin = isMfaAdmin(request);

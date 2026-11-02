@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../lib/firebaseAdmin';
 import { callableOptions } from '../lib/options';
@@ -10,7 +11,7 @@ import { centralEmailTime, sanitizeEmail } from '../shared';
 import { newsletterContent } from '../lib/brevoCampaigns';
 import { emailSchedules, scheduleTestingAvailable } from '../lib/emailSchedules';
 
-export const manageEmailSchedule = onCall({ ...callableOptions, serviceAccount: runtimeIdentity.notify }, async request => {
+export const manageEmailSchedule = observedOnCall('manageEmailSchedule', 'functions/src/callables/emailSchedules.ts', { ...callableOptions, serviceAccount: runtimeIdentity.notify }, async request => {
   const { uid, token } = requireAdmin(request);
   if (!scheduleTestingAvailable()) throw new HttpsError('failed-precondition', 'Email scheduling is currently a dev-only test feature.');
   await enforceRateLimit({ key: `emailSchedules:${uid}`, max: 60, windowSeconds: 3600 });
@@ -35,7 +36,7 @@ export const manageEmailSchedule = onCall({ ...callableOptions, serviceAccount: 
     if (request.data?.confirmed !== true) throw new HttpsError('invalid-argument', 'Confirm the scheduled test email.');
     let dueAt: string;
     try { dueAt = centralEmailTime(request.data?.centralTime); }
-    catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
+    catch (error) { throw Object.assign(new HttpsError('invalid-argument', (error as Error).message), { cause: error }); }
     const wait = Date.parse(dueAt) - Date.now();
     if (wait < 60000 || wait > 366 * 86400000) throw new HttpsError('invalid-argument', 'Choose a time from one minute to one year in the future.');
     const to = sanitizeEmail(token.email);

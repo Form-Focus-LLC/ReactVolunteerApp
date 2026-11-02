@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useRef, useState } from 'react';
 import { callableErrorMessage, manageMailingContactsFn } from '../../libs/callables';
 import { mailingEligibility, type MailingAudience, type MailingGroup } from '../../../../shared/src/mailingAudience';
@@ -21,7 +22,7 @@ export default function MailingAudiencePicker({ value, onChange, contacts, group
     try {
       const data = (await manageMailingContactsFn({ action: 'previewAudience', audience: value })).data as any;
       if (version === generation.current) setReport(data);
-    } catch (err) { if (version === generation.current) setError(callableErrorMessage(err, 'Could not review recipients.')); }
+    } catch (err) { void logError(err, 'MailingAudiencePicker-review', { operation: 'MailingAudiencePicker.review', source: 'app/src/components/admin/MailingAudiencePicker.tsx' }); if (version === generation.current) setError(callableErrorMessage(err, 'Could not review recipients.')); }
     finally { if (version === generation.current) setChecking(false); }
   }
   return <fieldset disabled={disabled} className="space-y-3 rounded-xl border border-gray-300 p-4">

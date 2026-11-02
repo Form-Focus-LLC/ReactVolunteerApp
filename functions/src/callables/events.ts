@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
@@ -7,7 +8,7 @@ import { db } from '../lib/firebaseAdmin';
 import { sanitizeRsvpForm, detectMalicious, dayBeforeEventReminder, sanitizeEmail } from '../shared';
 import { emailSchedules, reminderScheduleId, scheduleTestingAvailable } from '../lib/emailSchedules';
 
-export const submitRsvp = onCall(callableOptions, async (request) => {
+export const submitRsvp = observedOnCall('submitRsvp', 'functions/src/callables/events.ts', callableOptions, async (request) => {
   const { uid, token } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `rsvp:${uid}`, max: 20, windowSeconds: 3600 });
 
@@ -48,7 +49,7 @@ export const submitRsvp = onCall(callableOptions, async (request) => {
   return { id: ref.id };
 });
 
-export const cancelRsvp = onCall(callableOptions, async (request) => {
+export const cancelRsvp = observedOnCall('cancelRsvp', 'functions/src/callables/events.ts', callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   const rsvpId = request.data?.rsvpId;
   if (typeof rsvpId !== 'string' || !rsvpId) throw new HttpsError('invalid-argument', 'Missing RSVP id.');

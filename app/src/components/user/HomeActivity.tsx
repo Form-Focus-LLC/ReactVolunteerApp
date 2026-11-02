@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useState } from 'react';
 import { BarChart3, Calendar, Loader2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -21,7 +22,7 @@ function HomePolls({ now }: { now: number }) {
     setError(false);
     fetchPolls().then(data => {
       if (active) setPolls(data);
-    }).catch(() => {
+    }).catch((failure) => { void logError(failure, 'HomeActivity-action', { operation: 'HomeActivity.action', source: 'app/src/components/user/HomeActivity.tsx' });
       if (active) setError(true);
     });
     return () => { active = false; };

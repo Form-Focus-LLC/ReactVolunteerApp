@@ -138,6 +138,7 @@ describe('administrator TOTP enrollment', () => {
     expect(mocks.logError).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'auth/wrong-password' }),
       'admin-mfa-start',
+      { source: 'app/src/components/AdminMfaEnrollment.tsx' },
     );
   });
 });

@@ -1,4 +1,4 @@
-import { onCall } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
 import { Timestamp } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
@@ -34,7 +34,7 @@ function subscriptionStatus(data: FirebaseFirestore.DocumentData): string {
 // Admin-only CSV export. Every field is run through the shared CSV escaper so
 // a subscriber address such as `=cmd|' /C calc'!A0` cannot become a formula
 // when the file is opened in Excel / Sheets / LibreOffice.
-export const exportMailingListCsv = onCall(callableOptions, async (request) => {
+export const exportMailingListCsv = observedOnCall('exportMailingListCsv', 'functions/src/callables/mailingList.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `mailingListExport:${uid}`, max: 20, windowSeconds: 3600 });
 

@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Database, Eye, Loader, RefreshCw } from 'lucide-react';
 import { callableErrorMessage } from '../../libs/callables';
@@ -68,7 +69,7 @@ export default function AdminStorageInventory({ onPreview }: Props) {
     try {
       const result = await fetchAllAdminStorageObjects();
       if (requestId.current === id) setObjects(result);
-    } catch (cause) {
+    } catch (cause) { void logError(cause, 'AdminStorageInventory-action', { operation: 'AdminStorageInventory.action', source: 'app/src/components/admin/AdminStorageInventory.tsx' });
       if (requestId.current === id) {
         setError(callableErrorMessage(cause, cause instanceof Error ? cause.message : 'Could not load Storage inventory.'));
       }
@@ -101,7 +102,7 @@ export default function AdminStorageInventory({ onPreview }: Props) {
         : updated.downloadTokensRevoked
           ? `Made ${object.name} private and revoked its previous Firebase download links.`
           : `Made ${object.name} private.`);
-    } catch (cause) {
+    } catch (cause) { void logError(cause, 'AdminStorageInventory-setPublished', { operation: 'AdminStorageInventory.setPublished', source: 'app/src/components/admin/AdminStorageInventory.tsx' });
       setError(callableErrorMessage(cause, cause instanceof Error ? cause.message : 'Could not update Storage visibility.'));
     } finally {
       setMutatingPath('');

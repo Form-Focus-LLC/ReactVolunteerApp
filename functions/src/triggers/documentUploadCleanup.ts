@@ -1,3 +1,4 @@
+import { observedTask } from '../lib/operationalError';
 import { logger } from 'firebase-functions/v2';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { Timestamp } from 'firebase-admin/firestore';
@@ -13,7 +14,7 @@ export const cleanupDocumentUploadOrphans = onSchedule(
     serviceAccount: runtimeIdentity.media,
     retryCount: 3,
   },
-  async () => {
+  observedTask('cleanupDocumentUploadOrphans', 'functions/src/triggers/documentUploadCleanup.ts', async () => {
     const expired = await db.collection('documentUploadTickets')
       .where('expiresAt', '<=', Timestamp.now())
       .limit(200)
@@ -32,5 +33,5 @@ export const cleanupDocumentUploadOrphans = onSchedule(
       throw new Error(`Could not clean ${failures.length} expired document upload tickets.`);
     }
     logger.info('Cleaned expired document upload tickets', { count: results.length });
-  },
+  }),
 );

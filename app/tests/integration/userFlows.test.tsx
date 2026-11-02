@@ -540,7 +540,7 @@ describe('home page signup flows', () => {
     await user.click(screen.getByRole('button', { name: /sign up/i }));
 
     expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
-    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleSignup');
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleSignup', { source: 'app/src/context/AppContext.tsx' });
   });
 
   it('shows a graceful newsletter failure instead of silently logging only', async () => {
@@ -552,7 +552,7 @@ describe('home page signup flows', () => {
     await user.click(screen.getByRole('button', { name: /subscribe/i }));
 
     expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
-    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleMailingList');
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleMailingList', { source: 'app/src/context/AppContext.tsx' });
   });
 });
 
@@ -1033,7 +1033,7 @@ describe('document and profile flows', () => {
     render(<DocumentViewer doc={{ id: 'doc-1', title: 'Cleanup PDF', name: 'cleanup.pdf', type: 'PDF', storagePath: 'documents/doc-1' }} onClose={() => {}} />);
 
     expect(await screen.findByText(/could not load this document/i)).toBeInTheDocument();
-    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'DocumentViewer-load', { docId: 'doc-1' });
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'DocumentViewer-load', { source: 'app/src/components/DocumentViewer.tsx', docId: 'doc-1' });
   });
 
   it('lets signed-in users send a profile message', async () => {
@@ -1140,7 +1140,7 @@ describe('document and profile flows', () => {
     await user.click(screen.getByRole('button', { name: /delete my packet/i }));
 
     expect(await screen.findByText(/could not delete the document/i)).toBeInTheDocument();
-    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'deleteOwnDocument', { id: 'doc-1' });
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'deleteOwnDocument', { source: 'app/src/context/AppContext.tsx', id: 'doc-1' });
     confirmSpy.mockRestore();
   });
 

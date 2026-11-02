@@ -32,6 +32,39 @@ beforeEach(() => {
 });
 
 describe('AdminLogs', () => {
+  it('searches new diagnostic fields and tolerates legacy records without them', async () => {
+    h.ctx.errorLogs[0].diagnostics = { operation: 'saveNewsletterDraft' };
+    render(<AdminLogs />);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search activity logs' }), 'saveNewsletterDraft');
+    expect(screen.getByText('Could not load event')).toBeVisible();
+    expect(screen.queryByText('Deleted forum post')).not.toBeInTheDocument();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Search activity logs' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search activity logs' }), 'no-such-operation');
+    expect(screen.getByText('No logs match this filter.')).toBeVisible();
+  });
+  it('expands a row with keyboard access and shows recorded diagnostic context', async () => {
+    h.ctx.errorLogs[0] = { ...h.ctx.errorLogs[0], stack: 'Error: failed\n at loadEvent (events.ts:42)',
+      extra: { eventId: 'event-1', stage: 'load' }, count: 3,
+      diagnostics: { operation: 'Load the selected event', source: 'app/src/services/events.ts',
+        error: { code: 'functions/unavailable' },
+        breadcrumbs: [{ at: '2026-11-02T15:07:00Z', category: 'callable', action: 'getEvent', status: 'failed' }],
+        causes: [{ name: 'TimeoutError', message: 'Request timed out', stack: 'at fetchEvent' }] } };
+    render(<AdminLogs />);
+    const summary = screen.getByText('Could not load event').closest('summary')!;
+    expect(summary.parentElement).not.toHaveAttribute('open');
+    await userEvent.click(summary);
+    expect(summary.parentElement).toHaveAttribute('open');
+    expect(screen.getByText('Load the selected event')).toBeVisible();
+    expect(screen.getByText('app/src/services/events.ts')).toBeVisible();
+    expect(screen.getByText(/events.ts:42/)).toBeVisible();
+    expect(screen.getByText(/Request timed out/)).toBeVisible();
+    expect(screen.getByText(/getEvent/)).toBeVisible();
+    expect(screen.getByText(/event-1/)).toBeVisible();
+    // Native summary supplies Enter/Space behavior without a nested custom button.
+    expect(summary.tagName).toBe('SUMMARY');
+    await userEvent.click(summary);
+    expect(screen.getByText('Load the selected event')).not.toBeVisible();
+  });
   it('shows the verified administrator and filters by tag', async () => {
     render(<AdminLogs />);
     expect(screen.getByText(/admin@example\.test/)).toBeInTheDocument();

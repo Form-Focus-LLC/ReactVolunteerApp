@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useRef, useState } from 'react';
 import { FileUp, LayoutTemplate } from 'lucide-react';
 import { listNewsletterTemplates, loadNewsletterTemplate, saveNewsletterTemplate, deleteNewsletterTemplate, readTemplateFile, type NewsletterTemplateItem } from '../../services/newsletterTemplates';
@@ -23,7 +24,7 @@ export default function AdminNewsletterTemplates({ onUse, version }: { onUse: (t
     let active = true;
     setBusy(true); setError('');
     listNewsletterTemplates().then(page => { if (active) { setItems(page.items); setNext(page.nextPageToken); } })
-      .catch(() => { if (active) setError('Could not load templates. Try refreshing the library.'); })
+      .catch((failure) => { void logError(failure, 'AdminNewsletterTemplates-action', { operation: 'AdminNewsletterTemplates.action', source: 'app/src/components/admin/AdminNewsletterTemplates.tsx' }); if (active) setError('Could not load templates. Try refreshing the library.'); })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [version]);
@@ -31,7 +32,7 @@ export default function AdminNewsletterTemplates({ onUse, version }: { onUse: (t
     if (lock.current || busy) return;
     lock.current = true; setBusy(true); setError(''); setMessage('');
     try { await action(); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Could not complete the template action.'); }
+    catch (err) { void logError(err, 'AdminNewsletterTemplates-perform', { operation: 'AdminNewsletterTemplates.perform', source: 'app/src/components/admin/AdminNewsletterTemplates.tsx' }); setError(err instanceof Error ? err.message : 'Could not complete the template action.'); }
     finally { lock.current = false; setBusy(false); }
   }
   async function refresh() { const page = await listNewsletterTemplates(); setItems(page.items); setNext(page.nextPageToken); }

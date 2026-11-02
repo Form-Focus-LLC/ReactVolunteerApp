@@ -1,3 +1,4 @@
+import { logError } from '../../../app/src/utils/logError';
 // desktop/src/auth/AdminGate.tsx
 import { useEffect, useState, type ReactNode } from 'react';
 import { FirebaseError } from 'firebase/app';
@@ -59,7 +60,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
       setError('');
       setUser(u);
       setState('ready');
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminGate-action', { operation: 'AdminGate.action', source: 'desktop/src/auth/AdminGate.tsx' });
       console.error('[desktop-auth] Administrator verification failed.', errorSummary(err));
       setUser(null);
       await signOut(auth).catch(() => undefined);
@@ -111,7 +112,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
             e.preventDefault(); setError(''); setState('loading');
             try {
               await signInFromBrowser();
-            } catch (err) {
+            } catch (err) { void logError(err, 'AdminGate-action', { operation: 'AdminGate.action', source: 'desktop/src/auth/AdminGate.tsx' });
               console.error('[desktop-auth] Firebase sign-in failed.', errorSummary(err));
               setState('signedOut');
               setError(authErrorMessage(err));

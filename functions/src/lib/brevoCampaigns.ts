@@ -57,7 +57,8 @@ export function newsletterHtml(content: NewsletterContent): string {
 }
 
 export class BrevoFailure extends Error {
-  constructor(public readonly definite: boolean, message: string, public readonly statusCode?: number) { super(message); }
+  providerOperation?: string;
+  constructor(public readonly definite: boolean, message: string, public readonly statusCode?: number, cause?: unknown) { super(message, { cause }); }
 }
 
 /** Fixed origin, no redirects, no retries and no provider response/secret logging. */
@@ -73,7 +74,11 @@ export async function brevo<T>(path: string, body?: unknown, method = body === u
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(15000),
     });
-  } catch { throw new BrevoFailure(false, 'Brevo did not confirm the result. Check the campaign in Brevo before trying again.'); }
+  } catch (cause) {
+    const error = new BrevoFailure(false, 'Brevo did not confirm the result. Check the campaign in Brevo before trying again.', undefined, cause);
+    error.providerOperation = `${method} ${path.split('?')[0].split('/').map(part => /^[A-Za-z]+$/.test(part) ? part : ':id').join('/')}`;
+    throw error;
+  }
   if (!response.ok) {
     await response.body?.cancel();
     const definite = response.status >= 400 && response.status < 500 && response.status !== 408;
@@ -82,11 +87,13 @@ export async function brevo<T>(path: string, body?: unknown, method = body === u
       : response.status === 429 ? 'Brevo has reached a rate limit. Try again later.'
         : response.status === 400 ? 'Brevo rejected the test. Check the sender, campaign and your test-list address in Brevo.'
           : 'Brevo could not confirm this request. Check its campaign activity before retrying.';
-    throw new BrevoFailure(definite, message, response.status);
+    const error = new BrevoFailure(definite, message, response.status);
+    error.providerOperation = `${method} ${path.split('?')[0].split('/').map(part => /^[A-Za-z]+$/.test(part) ? part : ':id').join('/')}`;
+    throw error;
   }
   if (response.status === 204) return undefined as T;
   try { return await response.json() as T; }
-  catch { throw new BrevoFailure(false, 'Brevo returned an unreadable response. Check its campaign activity before retrying.'); }
+  catch (cause) { throw new BrevoFailure(false, 'Brevo returned an unreadable response. Check its campaign activity before retrying.', undefined, cause); }
 }
 
 export async function checkNewsletterSender(): Promise<void> {

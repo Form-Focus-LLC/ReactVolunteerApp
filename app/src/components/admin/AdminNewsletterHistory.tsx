@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useRef, useState } from 'react';
 import { loadNewsletterHistory, loadNewsletterHistoryDetail, type NewsletterHistoryKind, type NewsletterHistoryItem, type NewsletterHistoryDetail, type NewsletterHistoryCursor } from '../../services/newsletters';
 import { emailDocumentHtml } from '../../../../shared/src/newsletterDocument';
@@ -14,14 +15,14 @@ function HistoryList({ kind }: { kind: NewsletterHistoryKind }) {
   useEffect(() => {
     live.current = true;
     loadNewsletterHistory(kind).then(page => { if (live.current) { setItems(page.items); setCursor(page.nextCursor); } })
-      .catch(() => { if (live.current) setError('Could not load newsletter history. Try refreshing.'); })
+      .catch((failure) => { void logError(failure, 'AdminNewsletterHistory-action', { operation: 'AdminNewsletterHistory.action', source: 'app/src/components/admin/AdminNewsletterHistory.tsx' }); if (live.current) setError('Could not load newsletter history. Try refreshing.'); })
       .finally(() => { if (live.current) setBusy(false); });
     return () => { live.current = false; };
   }, [kind]);
   async function perform(action: () => Promise<void>) {
     if (busy || lock.current) return;
     lock.current = true; setBusy(true); setError('');
-    try { await action(); } catch { if (live.current) setError('Could not load this newsletter history. Try refreshing.'); }
+    try { await action(); } catch (failure) { void logError(failure, 'AdminNewsletterHistory-perform', { operation: 'AdminNewsletterHistory.perform', source: 'app/src/components/admin/AdminNewsletterHistory.tsx' }); if (live.current) setError('Could not load this newsletter history. Try refreshing.'); }
     finally { lock.current = false; if (live.current) setBusy(false); }
   }
   let html = '';

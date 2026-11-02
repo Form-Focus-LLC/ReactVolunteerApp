@@ -25,7 +25,7 @@ export default function ChangeEmailModal({ open, currentEmail, onClose }) {
     } catch (err) {
       setStatus('error');
       setErrorMsg(err instanceof AccountError ? err.message : 'Could not change email.');
-      logError(err, 'ChangeEmailModal', { newEmail: newEmail.trim() });
+      logError(err, 'ChangeEmailModal', { source: 'app/src/components/modals/ChangeEmailModal.tsx',  newEmail: newEmail.trim() });
     }
   };
 

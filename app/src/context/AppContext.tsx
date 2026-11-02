@@ -298,14 +298,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
       if (!user.emailVerified) {
         try { await sendEmailVerification(user); }
-        catch (error) { logError(error, 'sendEmailVerification'); }
+        catch (error) { logError(error, 'sendEmailVerification', { source: 'app/src/context/AppContext.tsx' }); }
       }
     });
     setShowAuthModal(false);
     setAuthForm({ email: '', password: '', confirmPassword: '' });
   } catch (err) {
     setAuthError(callableErrorMessage(err, 'Could not create account.'));
-    logError(err, 'handleCreateAccount', { email: cleanEmail });
+    logError(err, 'handleCreateAccount', { source: 'app/src/context/AppContext.tsx',  email: cleanEmail });
   }
 };
 
@@ -324,7 +324,7 @@ const handleSignup = async (e) => {
     setTimeout(() => setSubmitted(false), 3000);
   } catch (err) {
     setSignupError(callableErrorMessage(err, 'Something went wrong. Please try again.'));
-    logError(err, 'handleSignup');
+    logError(err, 'handleSignup', { source: 'app/src/context/AppContext.tsx' });
   }
 };
 
@@ -339,7 +339,7 @@ const handleMailingList = async (e) => {
     setMailSubmitted(true);
   } catch (err) {
     setMailError(callableErrorMessage(err, 'Something went wrong. Please try again.'));
-    logError(err, 'handleMailingList');
+    logError(err, 'handleMailingList', { source: 'app/src/context/AppContext.tsx' });
   }
 };
 
@@ -371,7 +371,7 @@ const handleProfileMessageSubmit = async (e) => {
     setTimeout(() => setProfileMessageSubmitted(false), 4000);
   } catch (err) {
     setProfileMessageError(callableErrorMessage(err, 'Could not send message. Please try again.'));
-    logError(err, 'handleProfileMessageSubmit', { topic });
+    logError(err, 'handleProfileMessageSubmit', { source: 'app/src/context/AppContext.tsx',  topic });
   } finally {
     setProfileMessageLoading(false);
   }
@@ -385,7 +385,7 @@ const toggleRsvp = async (eventId) => {
       try {
         await runBackendTask('Cancelling RSVP...', () => cancelRsvpFn({ rsvpId: existing.id }));
       } catch (err) {
-        logError(err, 'toggleRsvp-cancel');
+        logError(err, 'toggleRsvp-cancel', { source: 'app/src/context/AppContext.tsx' });
       }
     }
     return;
@@ -409,7 +409,7 @@ const handleRsvpSubmit = async (e) => {
     setRsvpForm({ eventId: null, name: '', email: '', comments: '', emailReminder: false });
   } catch (err) {
     setRsvpError(callableErrorMessage(err, 'Could not submit RSVP. Please try again.'));
-    logError(err, 'handleRsvpSubmit', { eventId: rsvpForm.eventId });
+    logError(err, 'handleRsvpSubmit', { source: 'app/src/context/AppContext.tsx',  eventId: rsvpForm.eventId });
   }
 };
 
@@ -420,7 +420,7 @@ const handleVote = async (postId, replyId, type) => {
     const votes = (res.data as any)?.votes;
     if (votes) setUserVotes(votes); // post/reply counts refresh via the forum onSnapshot
   } catch (err) {
-    logError(err, 'handleVote', { postId, replyId, type });
+    logError(err, 'handleVote', { source: 'app/src/context/AppContext.tsx',  postId, replyId, type });
   }
 };
 
@@ -450,7 +450,7 @@ const handleReply = async (postId) => {
   } catch (err) {
     const message = callableErrorMessage(err, 'Could not post reply. Please try again.');
     if (selectedPostIdRef.current === postId && currentUserIdRef.current === senderId) setPostError(message);
-    logError(err, 'handleReply', { postId });
+    logError(err, 'handleReply', { source: 'app/src/context/AppContext.tsx',  postId });
   } finally {
     replyInFlight.current = false;
     setReplySending(false);
@@ -474,7 +474,7 @@ const handleNewPost = async (e) => {
     setShowNewPostModal(false);
   } catch (err) {
     setPostError(callableErrorMessage(err, 'Could not submit post. Please try again.'));
-    logError(err, 'handleNewPost');
+    logError(err, 'handleNewPost', { source: 'app/src/context/AppContext.tsx' });
   }
 };
 
@@ -522,7 +522,7 @@ const submitReport = async (e) => {
     closeReportDialog();
   } catch (err) {
     setReportError(callableErrorMessage(err, 'Could not submit report. Please try again.'));
-    logError(err, 'submitReport', { postId: reportTarget.postId, replyId: reportTarget.replyId });
+    logError(err, 'submitReport', { source: 'app/src/context/AppContext.tsx',  postId: reportTarget.postId, replyId: reportTarget.replyId });
   }
 };
 
@@ -573,7 +573,7 @@ const submitReport = async (e) => {
         return;
       }
       setAuthError('Invalid email or password.');
-      logError(err, 'handleSignIn');
+      logError(err, 'handleSignIn', { source: 'app/src/context/AppContext.tsx' });
     }
   };
 
@@ -590,7 +590,7 @@ const submitReport = async (e) => {
     } catch (err) {
       setMfaCode('');
       setAuthError('That authenticator code was not accepted. Wait for a new code and try again.');
-      logError(err, 'handleMfaSignIn');
+      logError(err, 'handleMfaSignIn', { source: 'app/src/context/AppContext.tsx' });
     }
   };
 
@@ -605,7 +605,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Signing you out...', async () => {
         // A shared browser should stop receiving this member's notifications.
-        await disablePushOnThisDevice().catch(err => logError(err, 'handleSignOut-push'));
+        await disablePushOnThisDevice().catch(err => logError(err, 'handleSignOut-push', { source: 'app/src/context/AppContext.tsx' }));
         await signOut(auth);
       });
       clearAllDrafts();
@@ -614,7 +614,7 @@ const submitReport = async (e) => {
       setView('user');
     } catch (err) {
       localSignOut.current = false;
-      logError(err, 'handleSignOut');
+      logError(err, 'handleSignOut', { source: 'app/src/context/AppContext.tsx' });
     }
   };
 
@@ -692,7 +692,7 @@ const submitReport = async (e) => {
         await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));
       }
       setUploadError(callableErrorMessage(err, 'Upload failed. Please try again.'));
-      logError(err, 'handleDocumentUpload', { fileName: file.name, size: file.size });
+      logError(err, 'handleDocumentUpload', { source: 'app/src/context/AppContext.tsx',  fileName: file.name, size: file.size });
     } finally {
       setUploadLoading(false);
     }
@@ -763,7 +763,7 @@ const submitReport = async (e) => {
         await Promise.all(uploadedPaths.map(path => deleteObject(ref(storage, path)).catch(() => undefined)));
       }
       setAdminUploadError(callableErrorMessage(err, 'Upload failed. Please try again.'));
-      logError(err, 'handleAdminUpload', { fileName: file.name });
+      logError(err, 'handleAdminUpload', { source: 'app/src/context/AppContext.tsx',  fileName: file.name });
     } finally {
       setAdminUploadLoading(false);
     }
@@ -772,7 +772,7 @@ const submitReport = async (e) => {
 
   const deleteVolunteer = async (id) => {
     try { await runBackendTask('Deleting volunteer...', () => deleteVolunteerFn({ id })); }
-    catch (err) { logError(err, 'deleteVolunteer', { id }); }
+    catch (err) { logError(err, 'deleteVolunteer', { source: 'app/src/context/AppContext.tsx',  id }); }
   };
 
   const saveEdit = async () => {
@@ -786,13 +786,13 @@ const submitReport = async (e) => {
       await runBackendTask('Saving volunteer...', () => updateVolunteerFn({ id: editingId, ...clean }));
       setEditingId(null);
     } catch (err) {
-      logError(err, 'saveEdit', { editingId });
+      logError(err, 'saveEdit', { source: 'app/src/context/AppContext.tsx',  editingId });
     }
   };
 
   const removeMail = async (item) => {
     try { await runBackendTask('Removing mailing-list entry...', () => removeMailingListEntryFn({ id: item.id })); }
-    catch (err) { logError(err, 'removeMail', { id: item?.id }); }
+    catch (err) { logError(err, 'removeMail', { source: 'app/src/context/AppContext.tsx',  id: item?.id }); }
   };
 
   const saveEvent = async (e) => {
@@ -824,13 +824,13 @@ const submitReport = async (e) => {
       setShowEventModal(false);
     } catch (err) {
       setEventError('Could not save event. Please try again.');
-      logError(err, 'saveEvent', { editingEventId });
+      logError(err, 'saveEvent', { source: 'app/src/context/AppContext.tsx',  editingEventId });
     }
   };
 
   const deleteEvent = async (id) => {
     try { await runBackendTask('Deleting event...', () => deleteEventFn({ id })); }
-    catch (err) { logError(err, 'deleteEvent', { id }); }
+    catch (err) { logError(err, 'deleteEvent', { source: 'app/src/context/AppContext.tsx',  id }); }
   };
 
   const approveDoc = async (id) => {
@@ -838,7 +838,7 @@ const submitReport = async (e) => {
     try { await runBackendTask('Approving document...', () => setDocumentStatusFn({ id, status: 'approved' })); }
     catch (err) {
       setDocModerationError(callableErrorMessage(err, 'Could not approve the document. Please try again.'));
-      logError(err, 'approveDoc', { id });
+      logError(err, 'approveDoc', { source: 'app/src/context/AppContext.tsx',  id });
     }
   };
 
@@ -847,13 +847,13 @@ const submitReport = async (e) => {
     try { await runBackendTask('Rejecting document...', () => setDocumentStatusFn({ id, status: 'rejected' })); }
     catch (err) {
       setDocModerationError(callableErrorMessage(err, 'Could not reject the document. Please try again.'));
-      logError(err, 'rejectDoc', { id });
+      logError(err, 'rejectDoc', { source: 'app/src/context/AppContext.tsx',  id });
     }
   };
 
   const approvePost = async (id) => {
     try { await runBackendTask('Approving forum post...', () => approveForumPostFn({ id })); }
-    catch (err) { logError(err, 'approvePost', { id }); }
+    catch (err) { logError(err, 'approvePost', { source: 'app/src/context/AppContext.tsx',  id }); }
   };
 
   const deletePost = async (id) => {
@@ -861,7 +861,7 @@ const submitReport = async (e) => {
       await runBackendTask('Deleting forum post...', () => deleteForumPostFn({ id }));
       setAdminViewThread(null);
     } catch (err) {
-      logError(err, 'deletePost', { id });
+      logError(err, 'deletePost', { source: 'app/src/context/AppContext.tsx',  id });
       throw err;
     }
   };
@@ -870,7 +870,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Deleting forum reply...', () => deleteForumReplyFn({ postId, replyId }));
     } catch (err) {
-      logError(err, 'deleteReply', { postId, replyId });
+      logError(err, 'deleteReply', { source: 'app/src/context/AppContext.tsx',  postId, replyId });
       throw err;
     }
   };
@@ -879,7 +879,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Approving forum reply...', () => approvePendingForumReplyFn({ replyId }));
     } catch (err) {
-      logError(err, 'approvePendingReply', { replyId });
+      logError(err, 'approvePendingReply', { source: 'app/src/context/AppContext.tsx',  replyId });
     }
   };
 
@@ -887,7 +887,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Deleting pending reply...', () => deletePendingForumReplyFn({ replyId }));
     } catch (err) {
-      logError(err, 'deletePendingReply', { replyId });
+      logError(err, 'deletePendingReply', { source: 'app/src/context/AppContext.tsx',  replyId });
     }
   };
 
@@ -895,7 +895,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Clearing reply flag...', () => unflagForumReplyFn({ postId, replyId }));
     } catch (err) {
-      logError(err, 'unflagReply', { postId, replyId });
+      logError(err, 'unflagReply', { source: 'app/src/context/AppContext.tsx',  postId, replyId });
     }
   };
 
@@ -905,7 +905,7 @@ const submitReport = async (e) => {
       await runBackendTask(d.published ? 'Unpublishing document...' : 'Publishing document...', () => toggleDocumentPublishedFn({ id: d.id }));
     } catch (err) {
       setDocModerationError(callableErrorMessage(err, 'Could not update the document. Please try again.'));
-      logError(err, 'togglePublishDoc', { id: d.id });
+      logError(err, 'togglePublishDoc', { source: 'app/src/context/AppContext.tsx',  id: d.id });
     }
   };
 
@@ -915,7 +915,7 @@ const submitReport = async (e) => {
       await runBackendTask('Deleting document...', () => deleteDocumentRecordFn({ id: d.id }));
     } catch (err) {
       setDocModerationError(callableErrorMessage(err, 'Could not delete the document. Please try again.'));
-      logError(err, 'deleteDocRecord', { id: d?.id });
+      logError(err, 'deleteDocRecord', { source: 'app/src/context/AppContext.tsx',  id: d?.id });
     }
   };
 
@@ -931,7 +931,7 @@ const submitReport = async (e) => {
       setTimeout(() => setDocDeleteMessage(''), 5000);
     } catch (err) {
       setDocDeleteError(callableErrorMessage(err, 'Could not delete the document. Please try again.'));
-      logError(err, 'deleteOwnDocument', { id: d.id });
+      logError(err, 'deleteOwnDocument', { source: 'app/src/context/AppContext.tsx',  id: d.id });
     }
   };
 
@@ -970,7 +970,7 @@ const submitReport = async (e) => {
       setImportError('');
     } catch (err) {
       setImportError('Could not save overlay. Please try again.');
-      logError(err, 'handleImportOverlay');
+      logError(err, 'handleImportOverlay', { source: 'app/src/context/AppContext.tsx' });
     }
   };
 
@@ -993,25 +993,25 @@ const submitReport = async (e) => {
         if (stroke) setImportColor(stroke);
       } catch (err) {
         if (!(err instanceof SyntaxError)) {
-          logError(err, 'handleImportFile-parse', { fileName: file.name });
+          logError(err, 'handleImportFile-parse', { source: 'app/src/context/AppContext.tsx',  fileName: file.name });
         }
       }
     };
-    reader.onerror = () => logError(reader.error, 'handleImportFile-read', { fileName: file.name });
+    reader.onerror = () => logError(reader.error, 'handleImportFile-read', { source: 'app/src/context/AppContext.tsx',  fileName: file.name });
     reader.readAsText(file);
     e.target.value = '';
   };
 
   const deleteOverlayGroup = async (id) => {
     try { await runBackendTask('Deleting overlay...', () => deleteOverlayFn({ id })); }
-    catch (err) { logError(err, 'deleteOverlayGroup', { id }); }
+    catch (err) { logError(err, 'deleteOverlayGroup', { source: 'app/src/context/AppContext.tsx',  id }); }
   };
 
   const approveOverlayUpload = async (uploadId) => {
     try {
       await runBackendTask('Approving overlay upload...', () => approveOverlayUploadFn({ uploadId }));
     } catch (err) {
-      logError(err, 'approveOverlayUpload', { uploadId });
+      logError(err, 'approveOverlayUpload', { source: 'app/src/context/AppContext.tsx',  uploadId });
     }
   };
 
@@ -1019,7 +1019,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Rejecting overlay upload...', () => rejectOverlayUploadFn({ uploadId, note }));
     } catch (err) {
-      logError(err, 'rejectOverlayUpload', { uploadId });
+      logError(err, 'rejectOverlayUpload', { source: 'app/src/context/AppContext.tsx',  uploadId });
     }
   };
 
@@ -1027,7 +1027,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Deleting overlay upload...', () => deleteOverlayUploadFn({ uploadId }));
     } catch (err) {
-      logError(err, 'deleteOverlayUpload', { uploadId });
+      logError(err, 'deleteOverlayUpload', { source: 'app/src/context/AppContext.tsx',  uploadId });
     }
   };
 
@@ -1035,7 +1035,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Updating overlay visibility...', () => toggleOverlayPublishedFn({ id }));
     } catch (err) {
-      logError(err, 'toggleOverlayPublished', { id });
+      logError(err, 'toggleOverlayPublished', { source: 'app/src/context/AppContext.tsx',  id });
     }
   };
 
@@ -1067,7 +1067,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask(current ? 'Lifting user restriction...' : 'Requiring user approval...', () => toggleUserModerationFn({ uid, moderated: !current }));
     } catch (err) {
-      logError(err, 'toggleUserModeration', { uid });
+      logError(err, 'toggleUserModeration', { source: 'app/src/context/AppContext.tsx',  uid });
     }
   };
 
@@ -1131,7 +1131,7 @@ const submitReport = async (e) => {
     try {
       await runBackendTask('Sending password reset...', () => requestPasswordReset(email));
     } catch (err) {
-      logError(err, 'adminSendPasswordReset', { email });
+      logError(err, 'adminSendPasswordReset', { source: 'app/src/context/AppContext.tsx',  email });
       throw err;
     }
   };
@@ -1141,7 +1141,7 @@ const submitReport = async (e) => {
       await runBackendTask('Deleting user data...', () => adminDeleteUserDataFn({ uid, email }));
       setAdminProfileUser(null);
     } catch (err) {
-      logError(err, 'adminDeleteUserData', { uid });
+      logError(err, 'adminDeleteUserData', { source: 'app/src/context/AppContext.tsx',  uid });
       throw err;
     }
   };

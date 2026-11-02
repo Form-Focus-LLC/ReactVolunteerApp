@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useState } from 'react';
 import { callableErrorMessage, getMailingContactHistoryFn } from '../../libs/callables';
 import AccessibleDialog from '../shared/AccessibleDialog';
@@ -9,13 +10,13 @@ export default function MailingContactHistory({ contact, onClose }: { contact: a
   useEffect(() => {
     let active = true;
     getMailingContactHistoryFn({ id: contact.id }).then(response => { if (active) setResult(response.data); })
-      .catch(err => { if (active) setError(callableErrorMessage(err, 'Could not load email history.')); });
+      .catch(err => { void logError(err, 'MailingContactHistory-action', { operation: 'MailingContactHistory.action', source: 'app/src/components/admin/MailingContactHistory.tsx' }); if (active) setError(callableErrorMessage(err, 'Could not load email history.')); });
     return () => { active = false; };
   }, [contact.id]);
   const refresh = async (item: any) => {
     setBusy(true); setError('');
     try { setResult((await getMailingContactHistoryFn({ id: contact.id, refresh: { id: item.id, source: item.source } })).data); }
-    catch (err) { setError(callableErrorMessage(err, 'Could not refresh Brevo reports. Previously recorded history is unchanged.')); }
+    catch (err) { void logError(err, 'MailingContactHistory-refresh', { operation: 'MailingContactHistory.refresh', source: 'app/src/components/admin/MailingContactHistory.tsx' }); setError(callableErrorMessage(err, 'Could not refresh Brevo reports. Previously recorded history is unchanged.')); }
     finally { setBusy(false); }
   };
   return <AccessibleDialog label="Contact email history" onClose={onClose}>

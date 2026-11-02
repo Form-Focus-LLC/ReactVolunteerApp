@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { reportOperationalError } from './operationalError';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, db } from './firebaseAdmin';
 import { projectId, siteUrl } from './environment';
@@ -99,6 +100,7 @@ export async function processEmailSchedule(ref: FirebaseFirestore.DocumentRefere
     status = newsletterEmulated() ? 'simulated' : 'accepted';
     message = newsletterEmulated() ? 'Emulated only; no email was sent.' : 'Brevo accepted the email; inbox delivery still needs confirmation.';
   } catch (error) {
+    await reportOperationalError(error, 'emailSchedule.dispatch', { source: 'functions/src/lib/emailSchedules.ts', operation: 'Dispatch a due scheduled email', stage: 'provider-send' });
     status = error instanceof BrevoFailure && error.definite ? 'failed' : 'unknown';
     message = error instanceof BrevoFailure ? error.message : 'Unconfirmed result. Check Brevo before retrying.';
   }

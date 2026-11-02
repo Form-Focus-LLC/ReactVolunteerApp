@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { randomUUID } from 'node:crypto';
 import { mediaCallableOptions as callableOptions } from '../lib/options';
@@ -289,7 +290,7 @@ async function getVerifiedMetadata(path: string): Promise<Record<string, any>> {
     return metadata as Record<string, any>;
   } catch (err: any) {
     if (err?.code === 404) {
-      throw new HttpsError('failed-precondition', 'The uploaded document could not be found.');
+      throw Object.assign(new HttpsError('failed-precondition', 'The uploaded document could not be found.'), { cause: err });
     }
     throw err;
   }
@@ -371,7 +372,7 @@ async function releaseStoredQuotaAndDelete(
 
 // Public document records contain uploader identity and therefore cannot be
 // read directly from Firestore. Return only fields needed by the public UI.
-export const listPublicDocuments = onCall(callableOptions, async () => {
+export const listPublicDocuments = observedOnCall('listPublicDocuments', 'functions/src/callables/documents.ts', callableOptions, async () => {
   const snap = await db.collection('documents')
     .where('published', '==', true)
     .limit(PUBLIC_DOCUMENT_LIMIT)
@@ -386,7 +387,7 @@ export const listPublicDocuments = onCall(callableOptions, async () => {
 // admin-only inventory exposes every object in the default application bucket
 // without returning signed URLs or download-token values, and reconciles the
 // document paths that Firestore knows about.
-export const listAdminStorageObjects = onCall(callableOptions, async (request) => {
+export const listAdminStorageObjects = observedOnCall('listAdminStorageObjects', 'functions/src/callables/documents.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const token = pageToken(request.data?.pageToken);
   const options: { autoPaginate: false; maxResults: number; pageToken?: string } = {
@@ -430,7 +431,7 @@ export const listAdminStorageObjects = onCall(callableOptions, async (request) =
 // Storage-only and preserved document objects have no normal moderation row.
 // Let an MFA-authenticated administrator change their read metadata without
 // allowing a current document and its Firestore record to drift apart.
-export const setAdminStorageObjectPublished = onCall(callableOptions, async (request) => {
+export const setAdminStorageObjectPublished = observedOnCall('setAdminStorageObjectPublished', 'functions/src/callables/documents.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const path = requireDocumentStorageObjectPath(request.data?.path);
   if (typeof request.data?.published !== 'boolean') {
@@ -451,7 +452,7 @@ export const setAdminStorageObjectPublished = onCall(callableOptions, async (req
     const [rawMetadata] = await file.getMetadata();
     metadata = rawMetadata as Record<string, any>;
   } catch (err: any) {
-    if (err?.code === 404) throw new HttpsError('not-found', 'Storage object not found.');
+    if (err?.code === 404) throw Object.assign(new HttpsError('not-found', 'Storage object not found.'), { cause: err });
     throw err;
   }
   const sizeBytes = Number(metadata.size || 0);
@@ -488,7 +489,7 @@ export const setAdminStorageObjectPublished = onCall(callableOptions, async (req
 
 // Reserves the only Storage paths a member may create. Quota state is updated
 // in the same transaction, preventing parallel requests from racing the cap.
-export const createDocumentUploadTicket = onCall(callableOptions, async (request) => {
+export const createDocumentUploadTicket = observedOnCall('createDocumentUploadTicket', 'functions/src/callables/documents.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await requireActiveUserProfile(uid);
   await enforceRateLimit({ key: `documentTicketHour:${uid}`, max: 12, windowSeconds: 3600 });
@@ -595,7 +596,7 @@ async function finalizeDocument(request: any, adminUpload: boolean): Promise<{ i
       try {
         const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         if (sanitizeCsvDocument(text) !== text) throw new Error('Upload a sanitized CSV using the admin document form.');
-      } catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
+      } catch (error) { throw Object.assign(new HttpsError('invalid-argument', (error as Error).message), { cause: error }); }
     }
     if (ticket.wantsThumbnail) {
       const thumbnailMetadata = await getVerifiedMetadata(ticket.thumbnailPath);
@@ -680,14 +681,14 @@ async function finalizeDocument(request: any, adminUpload: boolean): Promise<{ i
   return { id: docRef.id };
 }
 
-export const createDocumentRecord = onCall(callableOptions, request => finalizeDocument(request, false));
-export const createAdminDocumentRecord = onCall(callableOptions, request => finalizeDocument(request, true));
+export const createDocumentRecord = observedOnCall('createDocumentRecord', 'functions/src/callables/documents.ts', callableOptions, request => finalizeDocument(request, false));
+export const createAdminDocumentRecord = observedOnCall('createAdminDocumentRecord', 'functions/src/callables/documents.ts', callableOptions, request => finalizeDocument(request, true));
 
 // The browser receives bytes through the callable, not a signed/tokenized
 // Storage URL. Authorization is rechecked on every request, including unpublish.
 // A 10 MB binary expands in JSON/base64. Bound in-instance concurrency so
 // simultaneous previews cannot multiply those buffers beyond runtime memory.
-export const getDocumentContent = onCall({
+export const getDocumentContent = observedOnCall('getDocumentContent', 'functions/src/callables/documents.ts', {
   ...callableOptions,
   memory: '256MiB',
   concurrency: 1,
@@ -743,7 +744,7 @@ export const getDocumentContent = onCall({
   return { contentType, base64: bytes.toString('base64'), sizeBytes: bytes.length };
 });
 
-export const setDocumentStatus = onCall(callableOptions, async (request) => {
+export const setDocumentStatus = observedOnCall('setDocumentStatus', 'functions/src/callables/documents.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'document id');
   const status = request.data?.status;
@@ -775,7 +776,7 @@ export const setDocumentStatus = onCall(callableOptions, async (request) => {
   return { ok: true, status: 'approved', published: data.published === true };
 });
 
-export const toggleDocumentPublished = onCall(callableOptions, async (request) => {
+export const toggleDocumentPublished = observedOnCall('toggleDocumentPublished', 'functions/src/callables/documents.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'document id');
   const ref = db.collection('documents').doc(id);
@@ -805,7 +806,7 @@ export const toggleDocumentPublished = onCall(callableOptions, async (request) =
   return { published: next };
 });
 
-export const deleteDocumentRecord = onCall(callableOptions, async (request) => {
+export const deleteDocumentRecord = observedOnCall('deleteDocumentRecord', 'functions/src/callables/documents.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'document id');
   await releaseStoredQuotaAndDelete(db.collection('documents').doc(id));
@@ -815,7 +816,7 @@ export const deleteDocumentRecord = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const deleteOwnDocument = onCall(callableOptions, async (request) => {
+export const deleteOwnDocument = observedOnCall('deleteOwnDocument', 'functions/src/callables/documents.ts', callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   const id = requireId(request.data?.id, 'document id');
   await releaseStoredQuotaAndDelete(db.collection('documents').doc(id), uid);

@@ -46,7 +46,7 @@ export default function ChangePasswordModal({ open, onClose }) {
     } catch (err) {
       setStatus('error');
       setErrorMsg(err instanceof AccountError ? err.message : 'Could not change password.');
-      logError(err, 'ChangePasswordModal');
+      logError(err, 'ChangePasswordModal', { source: 'app/src/components/modals/ChangePasswordModal.tsx' });
     }
   };
 

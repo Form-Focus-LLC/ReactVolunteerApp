@@ -31,7 +31,7 @@ export function usePublicData(isAdmin = false) {
       : query(collection(db, 'overlays'), where('published', '==', true), orderBy('createdAt', 'asc'));
 
     const unsubEvents = onSnapshot(query(collection(db, 'events'), orderBy('date', 'asc')),
-      s => setEvents(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'events-listener'));
+      s => setEvents(s.docs.map(d => ({ id: d.id, ...d.data() }))), e => logError(e, 'events-listener', { source: 'app/src/hooks/usePublicData.ts' }));
     if (PUBLIC_DOCUMENTS_ENABLED) listPublicDocumentsFn({})
       .then((response) => {
         if (!active) return;
@@ -41,7 +41,7 @@ export function usePublicData(isAdmin = false) {
       .catch((e) => {
         if (!active) return;
         setPublicDocs([]);
-        logError(e, 'publicDocs-callable');
+        logError(e, 'publicDocs-callable', { source: 'app/src/hooks/usePublicData.ts' });
       });
     const unsubOverlays = onSnapshot(overlaysQuery,
       s => setOverlayGroups(s.docs.map(d => {
@@ -49,10 +49,10 @@ export function usePublicData(isAdmin = false) {
         let geojson = data.geojson;
         if (typeof geojson === 'string') {
           try { geojson = JSON.parse(geojson); }
-          catch (e) { logError(e, 'overlay-parse', { id: d.id }); geojson = null; }
+          catch (e) { logError(e, 'overlay-parse', { source: 'app/src/hooks/usePublicData.ts',  id: d.id }); geojson = null; }
         }
         return { id: d.id, ...data, geojson };
-      })), e => logError(e, 'overlays-listener'));
+      })), e => logError(e, 'overlays-listener', { source: 'app/src/hooks/usePublicData.ts' }));
     return () => { active = false; unsubEvents(); unsubOverlays(); };
   }, [isAdmin]);
 
@@ -72,7 +72,7 @@ export function usePublicData(isAdmin = false) {
         setForumError(false);
         setForumSynced(!s.metadata.fromCache);
       },
-      e => { logError(e, 'forum-listener'); setForumError(true); });
+      e => { logError(e, 'forum-listener', { source: 'app/src/hooks/usePublicData.ts' }); setForumError(true); });
   }, [isAdmin, forumAttempt]);
 
   const retryForum = useCallback(() => {

@@ -1,5 +1,7 @@
+import { observedTask, reportOperationalError } from '../lib/operationalError';
+import { observedOnCall } from '../lib/operationalError';
 // functions/src/callables/desktopAppCheck.ts
-import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
+import { HttpsError, onRequest } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions';
 import { getAppCheck } from 'firebase-admin/app-check';
 import type { DecodedIdToken } from 'firebase-admin/auth';
@@ -10,7 +12,7 @@ import { desktopAppId } from '../lib/environment';
 import { callableOptions } from '../lib/options';
 import { hasAdminMfaClaims, hasDirectTotpMfa, requireAuth } from '../lib/guards';
 
-export const issueDesktopSignInToken = onCall(
+export const issueDesktopSignInToken = observedOnCall('issueDesktopSignInToken', 'functions/src/callables/desktopAppCheck.ts',
   { ...callableOptions, serviceAccount: runtimeIdentity.appCheck },
   async request => {
     const { uid } = requireAuth(request);
@@ -53,7 +55,7 @@ function errorDetails(error: unknown): { code?: string; message: string } {
 
 export const issueDesktopAppCheckToken = onRequest(
   { region: runtimeConfig.region, cors: allowedOrigins, serviceAccount: runtimeIdentity.appCheck },
-  async (req, res) => {
+  observedTask('issueDesktopAppCheckToken', 'functions/src/callables/desktopAppCheck.ts', async (req, res) => {
     if (req.method !== 'POST') { res.status(405).end(); return; }
 
     const attestation = req.headers['x-firebase-appcheck'];
@@ -89,8 +91,8 @@ export const issueDesktopAppCheckToken = onRequest(
       const result = await getAppCheck().createToken(DESKTOP_APP_ID, { ttlMillis: 30 * 60 * 1000 });
       res.json({ token: result.token, ttlMillis: result.ttlMillis });
     } catch (error) {
-      logger.error('Desktop App Check token minting failed.', errorDetails(error));
+      await reportOperationalError(error, 'desktopAppCheck.mint-token', { source: 'functions/src/callables/desktopAppCheck.ts', operation: 'Obtain desktop App Check attestation' });
       res.status(500).json({ error: 'token-mint-failed' });
     }
-  },
+  }),
 );

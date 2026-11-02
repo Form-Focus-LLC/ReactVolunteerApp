@@ -1,4 +1,4 @@
-import { httpsCallable } from 'firebase/functions';
+import { observedCallable as httpsCallable } from '../utils/observedCallable';
 import { functions } from '@runtime/firebase';
 export const initializeAccountProfileFn = httpsCallable(functions, 'initializeAccountProfile');
 export const deleteOwnAccountDataFn = httpsCallable(functions, 'deleteOwnAccountData', { timeout: 540_000 });

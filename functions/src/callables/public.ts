@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { mailingAddressIndexRef, mailingAddressIndexStateRef, mailingRecordId } from '../lib/mailingContacts';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
@@ -25,7 +26,7 @@ const PROFILE_MESSAGE_TOPICS = new Map([
   ['technical', 'Technical issue'],
 ]);
 
-export const submitVolunteerSignup = onCall(callableOptions, async (request) => {
+export const submitVolunteerSignup = observedOnCall('submitVolunteerSignup', 'functions/src/callables/public.ts', callableOptions, async (request) => {
   await enforceRateLimit({ key: `volunteerSignup:${clientIp(request)}`, max: 5, windowSeconds: 3600 });
 
   const clean = sanitizeVolunteerForm(request.data ?? {});
@@ -38,7 +39,7 @@ export const submitVolunteerSignup = onCall(callableOptions, async (request) => 
   return { ok: true };
 });
 
-export const subscribeMailingList = onCall(callableOptions, async (request) => {
+export const subscribeMailingList = observedOnCall('subscribeMailingList', 'functions/src/callables/public.ts', callableOptions, async (request) => {
   await enforceRateLimit({ key: `mailingList:${clientIp(request)}`, max: 5, windowSeconds: 3600 });
   await enforceRateLimit({ key: 'mailingListGlobal', max: 200, windowSeconds: 3600 });
 
@@ -78,7 +79,7 @@ export const subscribeMailingList = onCall(callableOptions, async (request) => {
   return { ok: true, pendingConfirmation: false };
 });
 
-export const submitProfileMessage = onCall(callableOptions, async (request) => {
+export const submitProfileMessage = observedOnCall('submitProfileMessage', 'functions/src/callables/public.ts', callableOptions, async (request) => {
   const { uid, token } = requireAuth(request);
   await enforceRateLimit({ key: `profileMessage:${uid}`, max: 10, windowSeconds: 3600 });
 

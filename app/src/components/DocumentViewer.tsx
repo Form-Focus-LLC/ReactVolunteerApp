@@ -39,7 +39,7 @@ export default function DocumentViewer({ doc, onClose }) {
       } catch (err) {
         if (cancelled) return;
         setError('Could not load this document.');
-        logError(err, 'DocumentViewer-load', { docId: doc.id });
+        logError(err, 'DocumentViewer-load', { source: 'app/src/components/DocumentViewer.tsx',  docId: doc.id });
       } finally {
         if (!cancelled) setLoading(false);
       }

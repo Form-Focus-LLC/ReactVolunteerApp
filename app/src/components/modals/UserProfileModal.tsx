@@ -61,7 +61,7 @@ export default function UserProfileModal() {
       setResetStatus('sent');
     } catch (err) {
       setResetStatus('error');
-      logError(err, 'UserProfileModal-passwordReset', { uid: u.uid });
+      logError(err, 'UserProfileModal-passwordReset', { source: 'app/src/components/modals/UserProfileModal.tsx',  uid: u.uid });
     }
   };
 
@@ -76,7 +76,7 @@ export default function UserProfileModal() {
     } catch (err) {
       setAnonymizeStatus('error');
       setAnonymizeMessage('Could not anonymize forum activity.');
-      logError(err, 'UserProfileModal-anonymizeForum', { uid: u.uid });
+      logError(err, 'UserProfileModal-anonymizeForum', { source: 'app/src/components/modals/UserProfileModal.tsx',  uid: u.uid });
     }
   };
 
@@ -91,7 +91,7 @@ export default function UserProfileModal() {
     } catch (err) {
       setDeleteStatus('error');
       setDeleteError(err instanceof Error ? err.message : 'Could not delete user data.');
-      logError(err, 'UserProfileModal-deleteUserData', { uid: u.uid });
+      logError(err, 'UserProfileModal-deleteUserData', { source: 'app/src/components/modals/UserProfileModal.tsx',  uid: u.uid });
     }
   };
 

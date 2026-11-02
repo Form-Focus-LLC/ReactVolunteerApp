@@ -155,7 +155,7 @@ export async function deleteOwnAccount(password: string): Promise<void> {
   try {
     await deleteOwnAccountDataFn({});
   } catch (err: any) {
-    logError(err, 'deleteOwnAccount-callable', { uid: user.uid });
+    logError(err, 'deleteOwnAccount-callable', { source: 'app/src/services/accountService.ts',  uid: user.uid });
     throw new AccountError('account/delete-failed', err?.message || 'Account deletion failed.');
   }
   try { await signOut(auth); } catch { /* the auth listener resets the app */ }
@@ -169,6 +169,6 @@ export async function syncUserEmail(uid: string, authEmail: string): Promise<voi
   try {
     await syncUserEmailFn({ email: authEmail });
   } catch (err) {
-    logError(err, 'syncUserEmail', { uid });
+    logError(err, 'syncUserEmail', { source: 'app/src/services/accountService.ts',  uid });
   }
 }

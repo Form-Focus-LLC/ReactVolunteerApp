@@ -84,7 +84,7 @@ export default function AdminMessages() {
         ...previous,
         [message.id]: err instanceof Error ? err.message : 'Could not send reply. Please try again.',
       }));
-      logError(err, 'AdminMessages-reply', { id: message.id });
+      logError(err, 'AdminMessages-reply', { source: 'app/src/components/admin/AdminMessages.tsx',  id: message.id });
     } finally {
       sendingRef.current = false;
       setSendingId(null);

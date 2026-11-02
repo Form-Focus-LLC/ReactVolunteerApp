@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 // components/admin/AdminForum.jsx
 import { useState } from 'react';
 import {
@@ -93,7 +94,7 @@ export default function AdminForum() {
       if (pendingDelete.kind === 'post') await deletePost(pendingDelete.postId);
       else await deleteReply(pendingDelete.postId, pendingDelete.replyId);
       setPendingDelete(null);
-    } catch (error) {
+    } catch (error) { void logError(error, 'AdminForum-confirmDelete', { operation: 'AdminForum.confirmDelete', source: 'app/src/components/admin/AdminForum.tsx' });
       setDeleteError(error instanceof Error ? error.message : 'Could not delete this content. Please try again.');
     } finally {
       setDeleting(false);

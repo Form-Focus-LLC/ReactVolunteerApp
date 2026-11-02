@@ -4,6 +4,8 @@ import {
   sanitizeTelemetryExtras,
   sanitizeTelemetryText,
   sanitizeTelemetryUrl,
+  errorDiagnostics,
+  sanitizeErrorDiagnostics,
 } from '@watershed/shared/src/telemetry';
 
 describe('trustedClientIp', () => {
@@ -18,6 +20,22 @@ describe('trustedClientIp', () => {
 });
 
 describe('telemetry sanitization', () => {
+  it('keeps bounded investigation context without request bodies or credentials', () => {
+    const cause = new Error('https://name:pass@example.test/api?key=secret Bearer private-token user@example.test');
+    const error = Object.assign(new Error('Request failed', { cause }), { code: 'ETIMEDOUT' });
+    const diagnostics = errorDiagnostics(error, {
+      operation: 'Save newsletter draft', source: 'app/src/components/admin/AdminNewsletter.tsx',
+      breadcrumbs: Array.from({ length: 25 }, () => ({ at: 'now', category: 'callable', action: 'saveNewsletterDraft', status: 'failed', route: 'https://example.test/?token=secret#private', durationMs: 123 })),
+    });
+    const clean = sanitizeErrorDiagnostics({ ...diagnostics, request: { password: 'secret' } });
+    expect(clean.operation).toBe('Save newsletter draft');
+    expect(clean.error.code).toBe('ETIMEDOUT');
+    expect(clean.causes[0].message).toContain('[redacted-email]');
+    expect(clean.breadcrumbs).toHaveLength(20);
+    expect(JSON.stringify(clean)).not.toMatch(/name:pass|private-token|token=secret|password/);
+    expect(sanitizeTelemetryExtras({ operation: 'Save draft', componentStack: 'at Newsletter (app.tsx:4)', body: 'private newsletter' }))
+      .toEqual({ operation: 'Save draft', componentStack: 'at Newsletter (app.tsx:4)' });
+  });
   it('removes URL credentials, query strings, and fragments', () => {
     expect(sanitizeTelemetryUrl('https://user:pass@example.test/documents?token=secret#page=2'))
       .toBe('https://example.test/documents');

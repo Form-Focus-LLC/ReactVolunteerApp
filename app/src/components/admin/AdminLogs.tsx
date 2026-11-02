@@ -1,15 +1,44 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Download, RefreshCw, Search, ScrollText } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Download, RefreshCw, Search, ScrollText } from 'lucide-react';
+import { logError } from '../../utils/logError';
 import { normalizeAdminLogs, type AdminLogEntry } from '@watershed/shared';
 import { useApp } from '@runtime/app-context';
 import { exportAllAdminLogs, fetchAllAdminLogs } from '../../services/adminLogs';
 
 function actorLabel(log: AdminLogEntry): string {
+  if (log.surface === 'server' && !log.actorUid) return 'Background service';
   return log.actorName || log.actorEmail || log.actorUid || (log.type === 'error' ? 'Anonymous visitor' : 'Unknown administrator');
 }
 
 function dateLabel(log: AdminLogEntry): string {
   return log.timestampMs ? new Date(log.timestampMs).toLocaleString() : 'Unknown time';
+}
+
+function formatData(value: unknown) {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  try { return JSON.stringify(value, null, 2) || ''; } catch { return '[Unable to display recorded data]'; }
+}
+function LogDetails({ log }: { log: AdminLogEntry }) {
+  const diagnostics = log.diagnostics;
+  const rows = [
+    ['Record', log.id], ['Source', log.source], ['Status', log.status], ['Context', log.context],
+    ['Operation attempted', diagnostics?.operation], ['Code location', diagnostics?.source],
+    ['Error type / code', [diagnostics?.error?.name, diagnostics?.error?.code].filter(Boolean).join(' · ')],
+    ['Session / operation correlation', diagnostics?.correlationId],
+    ['Service / build', [diagnostics?.service, diagnostics?.revision].filter(Boolean).join(' · ')],
+    ['Page', log.url], ['Browser / device', log.userAgent],
+    ['Connection / visibility', [typeof diagnostics?.online === 'boolean' ? diagnostics.online ? 'online' : 'offline' : '', diagnostics?.visibility].filter(Boolean).join(' · ')],
+    ['Occurrences', String(log.count || 1)], ['Last seen', log.lastSeenIso],
+  ].filter(([, value]) => !!value);
+  return <div className="space-y-5 border-t border-gray-200 bg-slate-50 p-5">
+    <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">{rows.map(([label, value]) => <div key={label} className="min-w-0"><dt className="font-semibold text-slate-700">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-slate-900">{value}</dd></div>)}</dl>
+    {!!diagnostics?.breadcrumbs?.length && <section><h3 className="mb-2 font-semibold">Breadcrumbs · oldest first</h3><ol className="space-y-2 text-sm">{diagnostics.breadcrumbs.map((item, index) => <li key={index} className="rounded border bg-white p-3"><time>{item.at}</time><p className="break-words font-mono">{item.category} · {item.action} · {item.status}{item.durationMs ? ` · ${item.durationMs} ms` : ''}</p>{item.route && <p className="break-words">{item.route}</p>}</li>)}</ol></section>}
+    {(log.stack || diagnostics?.error?.stack) && <section><h3 className="mb-2 font-semibold">Stack trace</h3><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-900 p-4 text-xs text-slate-100">{log.stack || diagnostics?.error?.stack}</pre></section>}
+    {!!diagnostics?.causes?.length && <section><h3 className="mb-2 font-semibold">Original causes</h3>{diagnostics.causes.map((cause, index) => <pre key={index} className="mb-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded border bg-white p-4 text-xs">{[cause.name, cause.code, cause.message, cause.stack].filter(Boolean).join('\n')}</pre>)}</section>}
+    {log.details && <section><h3 className="mb-2 font-semibold">Additional recorded data</h3><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded border bg-white p-4 text-xs">{formatData(log.details)}</pre></section>}
+    {!diagnostics && log.type === 'error' && <p className="text-sm text-slate-600">This older record has no operation breadcrumbs. Only data captured when it occurred is available.</p>}
+  </div>;
 }
 
 export default function AdminLogs() {
@@ -43,6 +72,7 @@ export default function AdminLogs() {
       return [
         log.action, log.summary, log.context, log.actorName, log.actorEmail, log.actorUid,
         log.resourceType, log.resourceId, log.tags.join(' '), log.stack, log.url,
+        formatData(log.details), formatData(log.diagnostics),
       ].some(value => value.toLowerCase().includes(needle));
     });
   }, [logs, search, selectedTag]);
@@ -54,6 +84,7 @@ export default function AdminLogs() {
       setAllLogs(loaded);
       setNotice(`Loaded all ${loaded.length.toLocaleString()} log entries.`);
     } catch (cause) {
+      void logError(cause, 'AdminLogs-load', { source: 'app/src/components/admin/AdminLogs.tsx', operation: 'Load all diagnostic logs' });
       setError(cause instanceof Error ? cause.message : 'Could not load all logs.');
     } finally { setBusy(''); }
   };
@@ -64,6 +95,7 @@ export default function AdminLogs() {
       const result = await exportAllAdminLogs();
       setNotice(`Downloaded ${result.count.toLocaleString()} entries as ${result.filename}.`);
     } catch (cause) {
+      void logError(cause, 'AdminLogs-export', { source: 'app/src/components/admin/AdminLogs.tsx', operation: 'Export diagnostic logs' });
       setError(cause instanceof Error ? cause.message : 'Could not export the logs.');
     } finally { setBusy(''); }
   };
@@ -84,7 +116,7 @@ export default function AdminLogs() {
             {allLogs ? 'Refresh all' : 'Load all'}
           </button>
           <button type="button" onClick={exportAll} disabled={!!busy}
-            className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-50">
+            className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50">
             <Download size={16} />{busy === 'export' ? 'Preparing CSV…' : 'Export all CSV'}
           </button>
         </div>
@@ -99,7 +131,7 @@ export default function AdminLogs() {
       <div className="rounded-xl bg-white p-4 shadow-sm">
         <label className="relative block">
           <Search size={17} className="pointer-events-none absolute left-3 top-2.5 text-gray-400" />
-          <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search action, person, resource, message, or tag"
+          <input aria-label="Search activity logs" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search action, person, resource, message, or tag"
             className="w-full rounded-lg border border-gray-300 py-2 pl-10 pr-3 text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100" />
         </label>
         <div className="mt-3 flex max-h-28 flex-wrap gap-2 overflow-auto" aria-label="Filter logs by tag">
@@ -127,7 +159,8 @@ export default function AdminLogs() {
         ) : (
           <div className="divide-y divide-gray-100">
             {shown.map(log => (
-              <article key={log.id} className="px-5 py-4">
+              <details key={log.id} className="group">
+                <summary className="cursor-pointer list-none px-5 py-4 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-teal-700 [&::-webkit-details-marker]:hidden">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -137,7 +170,7 @@ export default function AdminLogs() {
                       </span>
                       <span className="text-sm font-medium text-gray-900">{log.summary || 'No summary recorded'}</span>
                     </div>
-                    <p className="mt-1 text-xs text-gray-600">
+                    <p className="mt-1 break-words text-xs text-gray-600">
                       {actorLabel(log)}
                       {log.actorEmail && log.actorName ? ` · ${log.actorEmail}` : ''}
                       {log.resourceType ? ` · ${log.resourceType}${log.resourceId ? ` ${log.resourceId}` : ''}` : ''}
@@ -148,8 +181,11 @@ export default function AdminLogs() {
                     </div>
                   </div>
                   <time className="shrink-0 text-xs text-gray-500" dateTime={log.timestampIso || undefined}>{dateLabel(log)}</time>
+                  <ChevronDown size={18} aria-hidden="true" className="shrink-0 transition-transform group-open:rotate-180" />
                 </div>
-              </article>
+                </summary>
+                <LogDetails log={log} />
+              </details>
             ))}
           </div>
         )}

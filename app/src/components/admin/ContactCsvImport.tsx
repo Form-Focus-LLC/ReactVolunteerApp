@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useId, useRef, useState } from 'react';
 import { CSV_MAX_BYTES, parseContactCsv, type ContactImportTarget } from '@watershed/shared';
 import { callableErrorMessage, importContactsCsvFn } from '../../libs/callables';
@@ -42,7 +43,7 @@ export default function ContactCsvImport({ target }: { target: ContactImportTarg
       const parsed = parseContactCsv(text, target);
       if (request !== sequence.current) return;
       setCsv(text); setPreview(parsed);
-    } catch (err) {
+    } catch (err) { void logError(err, 'ContactCsvImport-selectFile', { operation: 'ContactCsvImport.selectFile', source: 'app/src/components/admin/ContactCsvImport.tsx' });
       if (request === sequence.current) setError((err as Error).message);
     } finally { if (request === sequence.current) setReading(false); }
   };
@@ -66,7 +67,7 @@ export default function ContactCsvImport({ target }: { target: ContactImportTarg
         commitAttempted.current = false;
         if (inputRef.current) inputRef.current.value = '';
       }
-    } catch (err) { if (operation === sequence.current) setError(callableErrorMessage(err, 'Could not confirm the import. Retry with the same file or cancel to check its outcome.')); }
+    } catch (err) { void logError(err, 'ContactCsvImport-submit', { operation: 'ContactCsvImport.submit', source: 'app/src/components/admin/ContactCsvImport.tsx' }); if (operation === sequence.current) setError(callableErrorMessage(err, 'Could not confirm the import. Retry with the same file or cancel to check its outcome.')); }
     finally { if (operation === sequence.current) { locked.current = false; committing.current = false; setBusy(false); } }
   };
   const cancel = async () => {
@@ -90,7 +91,7 @@ export default function ContactCsvImport({ target }: { target: ContactImportTarg
       requestId.current = '';
       commitAttempted.current = false;
       setSuccess(completed ? `The import had already completed before cancellation. Its contacts remain saved; ${mailing ? 'use the mailing list selection controls to archive them.' : 'review the saved entries in the volunteers list.'}` : 'Import cancelled. No contacts were saved by this request.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'ContactCsvImport-cancel', { operation: 'ContactCsvImport.cancel', source: 'app/src/components/admin/ContactCsvImport.tsx' });
       setError(callableErrorMessage(err, 'Cancellation could not be confirmed. Keep this file selected and retry Cancel import to check the outcome.'));
     } finally { if (operation === sequence.current) { locked.current = false; committing.current = false; setBusy(false); setReading(false); setCancelling(false); } }
   };

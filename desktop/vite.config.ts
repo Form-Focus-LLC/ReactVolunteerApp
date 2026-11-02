@@ -5,6 +5,7 @@ import { pdfjsAssets } from '../scripts/pdfjs-assets';
 import { desktopRuntimeBoundary } from './runtime-boundary';
 
 export default {
+  define: { 'import.meta.env.VITE_BUILD_SHA': JSON.stringify(process.env.GITHUB_SHA || process.env.VITE_BUILD_SHA || 'local') },
   envDir: '../app',
   resolve: {
     alias: {

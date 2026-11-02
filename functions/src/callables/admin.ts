@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { forumAuthorKey } from '../shared';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions, identityCallableOptions, mediaCallableOptions } from '../lib/options';
@@ -147,7 +148,7 @@ async function unlinkEventPolls(eventId: string): Promise<number> {
   }
 }
 
-export const deleteVolunteer = onCall(callableOptions, async (request) => {
+export const deleteVolunteer = observedOnCall('deleteVolunteer', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'volunteer id');
   await db.collection('volunteers').doc(id).delete();
@@ -157,7 +158,7 @@ export const deleteVolunteer = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const updateVolunteer = onCall(callableOptions, async (request) => {
+export const updateVolunteer = observedOnCall('updateVolunteer', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'volunteer id');
   const clean = sanitizeVolunteerForm(request.data ?? {});
@@ -170,7 +171,7 @@ export const updateVolunteer = onCall(callableOptions, async (request) => {
   return clean;
 });
 
-export const removeMailingListEntry = onCall(callableOptions, async (request) => {
+export const removeMailingListEntry = observedOnCall('removeMailingListEntry', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const id = requireId(request.data?.id, 'mailing list id');
   await archiveMailingContacts([id], uid);
@@ -180,7 +181,7 @@ export const removeMailingListEntry = onCall(callableOptions, async (request) =>
   return { ok: true };
 });
 
-export const saveEvent = onCall(callableOptions, async (request) => {
+export const saveEvent = observedOnCall('saveEvent', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const clean = sanitizeEventForm(request.data ?? {});
   if (!clean.title) throw new HttpsError('invalid-argument', 'Please enter a valid title.');
@@ -203,7 +204,7 @@ export const saveEvent = onCall(callableOptions, async (request) => {
   return { id: ref.id };
 });
 
-export const deleteEvent = onCall(callableOptions, async (request) => {
+export const deleteEvent = observedOnCall('deleteEvent', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'event id');
   const eventRef = db.collection('events').doc(id);
@@ -229,7 +230,7 @@ export const deleteEvent = onCall(callableOptions, async (request) => {
   return { ok: true, removedRsvps, removedComments, removedReports, unlinkedPolls };
 });
 
-export const approveForumPost = onCall(callableOptions, async (request) => {
+export const approveForumPost = observedOnCall('approveForumPost', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'post id');
   await db.collection('forumPosts').doc(id).update({ status: 'approved', flagged: false });
@@ -239,7 +240,7 @@ export const approveForumPost = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const deleteForumPost = onCall({ ...callableOptions, timeoutSeconds: 120 }, async (request) => {
+export const deleteForumPost = observedOnCall('deleteForumPost', 'functions/src/callables/admin.ts', { ...callableOptions, timeoutSeconds: 120 }, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'post id');
   await db.collection('forumPosts').doc(id).delete();
@@ -255,7 +256,7 @@ export const deleteForumPost = onCall({ ...callableOptions, timeoutSeconds: 120 
   return { ok: true, removedPendingReplies, removedDigestItems, removedReports, cleanedUsers };
 });
 
-export const approvePendingForumReply = onCall(callableOptions, async (request) => {
+export const approvePendingForumReply = observedOnCall('approvePendingForumReply', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const replyId = requireId(request.data?.replyId, 'reply id');
   const pendingRef = db.collection('forumPendingReplies').doc(replyId);
@@ -291,7 +292,7 @@ export const approvePendingForumReply = onCall(callableOptions, async (request) 
   return { ok: true };
 });
 
-export const deletePendingForumReply = onCall(callableOptions, async (request) => {
+export const deletePendingForumReply = observedOnCall('deletePendingForumReply', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const replyId = requireId(request.data?.replyId, 'reply id');
   const pendingRef = db.collection('forumPendingReplies').doc(replyId);
@@ -308,7 +309,7 @@ export const deletePendingForumReply = onCall(callableOptions, async (request) =
   return { ok: true };
 });
 
-export const deleteForumReply = onCall({ ...callableOptions, timeoutSeconds: 120 }, async (request) => {
+export const deleteForumReply = observedOnCall('deleteForumReply', 'functions/src/callables/admin.ts', { ...callableOptions, timeoutSeconds: 120 }, async (request) => {
   requireAdmin(request);
   const postId = requireId(request.data?.postId, 'post id');
   const replyId = requireId(request.data?.replyId, 'reply id');
@@ -334,7 +335,7 @@ export const deleteForumReply = onCall({ ...callableOptions, timeoutSeconds: 120
   return { ok: true, removedDigestItems, removedReports, cleanedUsers };
 });
 
-export const unflagForumReply = onCall(callableOptions, async (request) => {
+export const unflagForumReply = observedOnCall('unflagForumReply', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const postId = requireId(request.data?.postId, 'post id');
   const replyId = requireId(request.data?.replyId, 'reply id');
@@ -352,7 +353,7 @@ export const unflagForumReply = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const importOverlay = onCall(callableOptions, async (request) => {
+export const importOverlay = observedOnCall('importOverlay', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const cleanGeojson = sanitizeGeoJSON(JSON.parse(String(request.data?.geojson || '{}')));
   const name = enforceLimit(sanitizeText(request.data?.name), LIMITS.name);
@@ -377,7 +378,7 @@ export const importOverlay = onCall(callableOptions, async (request) => {
   return { id: ref.id };
 });
 
-export const deleteOverlay = onCall(callableOptions, async (request) => {
+export const deleteOverlay = observedOnCall('deleteOverlay', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'overlay id');
   await db.collection('overlays').doc(id).delete();
@@ -387,7 +388,7 @@ export const deleteOverlay = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const toggleOverlayPublished = onCall(callableOptions, async (request) => {
+export const toggleOverlayPublished = observedOnCall('toggleOverlayPublished', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const id = requireId(request.data?.id, 'overlay id');
   const ref = db.collection('overlays').doc(id);
@@ -404,7 +405,7 @@ export const toggleOverlayPublished = onCall(callableOptions, async (request) =>
   return { published: next };
 });
 
-export const approveOverlayUpload = onCall(mediaCallableOptions, async (request) => {
+export const approveOverlayUpload = observedOnCall('approveOverlayUpload', 'functions/src/callables/admin.ts', mediaCallableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const uploadId = requireId(request.data?.uploadId, 'overlay upload id');
   const uploadRef = db.collection('overlayUploads').doc(uploadId);
@@ -439,7 +440,7 @@ export const approveOverlayUpload = onCall(mediaCallableOptions, async (request)
   return { id: overlayRef.id };
 });
 
-export const rejectOverlayUpload = onCall(mediaCallableOptions, async (request) => {
+export const rejectOverlayUpload = observedOnCall('rejectOverlayUpload', 'functions/src/callables/admin.ts', mediaCallableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const note = enforceLimit(sanitizeMultiline(request.data?.note), LIMITS.comment);
   const uploadId = requireId(request.data?.uploadId, 'overlay upload id');
@@ -455,7 +456,7 @@ export const rejectOverlayUpload = onCall(mediaCallableOptions, async (request) 
   return { ok: true };
 });
 
-export const deleteOverlayUpload = onCall(mediaCallableOptions, async (request) => {
+export const deleteOverlayUpload = observedOnCall('deleteOverlayUpload', 'functions/src/callables/admin.ts', mediaCallableOptions, async (request) => {
   requireAdmin(request);
   const uploadId = requireId(request.data?.uploadId, 'overlay upload id');
   await db.collection('overlayUploads').doc(uploadId).delete();
@@ -465,7 +466,7 @@ export const deleteOverlayUpload = onCall(mediaCallableOptions, async (request) 
   return { ok: true };
 });
 
-export const toggleUserModeration = onCall(callableOptions, async (request) => {
+export const toggleUserModeration = observedOnCall('toggleUserModeration', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const uid = requireId(request.data?.uid, 'user id');
   const userRef = db.collection('users').doc(uid);
@@ -484,7 +485,7 @@ export const toggleUserModeration = onCall(callableOptions, async (request) => {
   return { moderated };
 });
 
-export const saveAdminUserProfile = onCall(callableOptions, async (request) => {
+export const saveAdminUserProfile = observedOnCall('saveAdminUserProfile', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const uid = typeof request.data?.uid === 'string' && request.data.uid ? request.data.uid : '';
   const volunteerId = typeof request.data?.volunteerId === 'string' && request.data.volunteerId ? request.data.volunteerId : '';
@@ -516,7 +517,7 @@ export const saveAdminUserProfile = onCall(callableOptions, async (request) => {
   return saved;
 });
 
-export const adminAnonymizeForumPosts = onCall(callableOptions, async (request) => {
+export const adminAnonymizeForumPosts = observedOnCall('adminAnonymizeForumPosts', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const uid = requireId(request.data?.uid, 'user id');
   const changedPosts = await anonymizeForumPosts(uid);
@@ -529,12 +530,12 @@ export const adminAnonymizeForumPosts = onCall(callableOptions, async (request) 
   return { changed: changedPosts + changedReports + changedPendingReplies };
 });
 
-export const adminDeleteUserData = onCall({ ...identityCallableOptions, timeoutSeconds: 540 }, async (request) => {
+export const adminDeleteUserData = observedOnCall('adminDeleteUserData', 'functions/src/callables/admin.ts', { ...identityCallableOptions, timeoutSeconds: 540 }, async (request) => {
   const { uid: adminUid } = requireAdmin(request);
   const uid = requireId(request.data?.uid, 'user id');
   if (uid === adminUid) throw new HttpsError('failed-precondition', 'You cannot delete your own admin account here.');
   try { await deleteAccountData(uid, sanitizeEmail(request.data?.email)); }
-  catch (err: any) { throw new HttpsError('internal', err?.message || 'Account deletion failed.'); }
+  catch (err: any) { throw Object.assign(new HttpsError('internal', err?.message || 'Account deletion failed.'), { cause: err }); }
   await recordAdminAction(request, {
     action: 'user.delete-data', summary: 'Deleted user account data', resourceType: 'user', resourceId: uid,
   });
@@ -544,7 +545,7 @@ export const adminDeleteUserData = onCall({ ...identityCallableOptions, timeoutS
 // Sends an admin reply back to a member who used the "Message the Team" form.
 // The reply is stored on the original profileMessages document, which the
 // sender is allowed to read, closing the two-way contact loop.
-export const replyToProfileMessage = onCall(callableOptions, async (request) => {
+export const replyToProfileMessage = observedOnCall('replyToProfileMessage', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const id = requireId(request.data?.id, 'message id');
   const reply = enforceLimit(sanitizeMultiline(request.data?.reply), LIMITS.comment);
@@ -572,7 +573,7 @@ export const replyToProfileMessage = onCall(callableOptions, async (request) => 
   return { ok: true, status: 'replied' };
 });
 
-export const saveSiteContent = onCall(callableOptions, async (request) => {
+export const saveSiteContent = observedOnCall('saveSiteContent', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   const clean = sanitizeSiteContentForm(request.data ?? {});
   for (const [label, value] of [
@@ -606,7 +607,7 @@ export const saveSiteContent = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const recordAdminLogsExport = onCall(callableOptions, async (request) => {
+export const recordAdminLogsExport = observedOnCall('recordAdminLogsExport', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
   await recordAdminAction(request, {
     action: 'admin-log.export', summary: 'Requested complete administrator log export', resourceType: 'admin-log',

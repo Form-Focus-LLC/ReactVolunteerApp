@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '@runtime/app-context';
 import { callableErrorMessage } from '../../libs/callables';
@@ -32,7 +33,7 @@ export default function AdminEmailSchedules({ draftRevision, disabled, recipient
   useEffect(() => {
     let active = true;
     loadEmailSchedules().then(data => { if (active) { setRows(data); setLoaded(true); } })
-      .catch(err => { if (active) setError(callableErrorMessage(err, 'Could not load scheduled emails.')); });
+      .catch(err => { void logError(err, 'AdminEmailSchedules-action', { operation: 'AdminEmailSchedules.action', source: 'app/src/components/admin/AdminEmailSchedules.tsx' }); if (active) setError(callableErrorMessage(err, 'Could not load scheduled emails.')); });
     return () => { active = false; };
   }, []);
   useEffect(() => { setConfirmed(false); }, [draftRevision, disabled]);
@@ -44,7 +45,7 @@ export default function AdminEmailSchedules({ draftRevision, disabled, recipient
       const next = await loadEmailSchedules();
       setRows(next); setLoaded(true); requestId.current = null;
       if (data) { setNotice('Schedule updated. No email was sent now.'); setEditing(null); setTime(''); setCancelId(''); }
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminEmailSchedules-run', { operation: 'AdminEmailSchedules.run', source: 'app/src/components/admin/AdminEmailSchedules.tsx' });
       setError(callableErrorMessage(err, 'Could not confirm the update. Refresh the list before trying again.'));
       setLoaded(false); // Blocks another creation after an ambiguous response.
     } finally { lock.current = false; setBusy(false); }

@@ -1,3 +1,4 @@
+import { logError } from '../../../utils/logError';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BarChart3, Calendar } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
@@ -19,7 +20,7 @@ export default function EventDetailPage() {
       .then((polls) => {
         if (active) setLinkedPolls(polls.filter(poll => poll.eventId === eventId));
       })
-      .catch(() => { if (active) setLinkedPolls([]); });
+      .catch((failure) => { void logError(failure, 'EventDetailPage-action', { operation: 'EventDetailPage.action', source: 'app/src/components/user/pages/EventDetailPage.tsx' }); if (active) setLinkedPolls([]); });
     return () => { active = false; };
   }, [eventId]);
 

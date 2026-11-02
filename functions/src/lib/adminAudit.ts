@@ -1,5 +1,5 @@
 import type { CallableRequest } from 'firebase-functions/v2/https';
-import { logger } from 'firebase-functions/v2';
+import { reportOperationalError } from './operationalError';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebaseAdmin';
 import { requireAdmin } from './guards';
@@ -82,12 +82,6 @@ export async function recordAdminAction(request: CallableRequest, event: AdminAu
       createdAt: FieldValue.serverTimestamp(),
     });
   } catch (error) {
-    logger.error('Failed to persist administrator audit log.', {
-      action,
-      actorUid: uid,
-      resourceType,
-      resourceId: boundedText(event.resourceId, 200),
-      error: error instanceof Error ? error.message : String(error),
-    });
+    await reportOperationalError(error, 'adminAudit.persist', { source: 'functions/src/lib/adminAudit.ts', operation: action, stage: 'persist-completed-admin-action' });
   }
 }

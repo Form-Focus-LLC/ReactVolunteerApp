@@ -1,5 +1,6 @@
+import { observedOnCall } from '../lib/operationalError';
 import { createHash } from 'node:crypto';
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { identityCallableOptions as callableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
@@ -9,7 +10,7 @@ import { recordAdminAction } from '../lib/adminAudit';
 import { parseContactCsv, sanitizeText } from '../shared';
 import { mailingAddressIndexRef, mailingRecordId, verifiedMailingMatches } from '../lib/mailingContacts';
 
-export const importContactsCsv = onCall(callableOptions, async request => {
+export const importContactsCsv = observedOnCall('importContactsCsv', 'functions/src/callables/contactImport.ts', callableOptions, async request => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `contactImport:${uid}`, max: 30, windowSeconds: 3600 });
   const { target, csv, dryRun, consentConfirmed, consentSource, requestId, action } = request.data || {};
@@ -38,7 +39,7 @@ export const importContactsCsv = onCall(callableOptions, async request => {
   }
   let parsed;
   try { parsed = parseContactCsv(csv, target); }
-  catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
+  catch (error) { throw Object.assign(new HttpsError('invalid-argument', (error as Error).message), { cause: error }); }
   if (parsed.errors.length) throw new HttpsError('invalid-argument', parsed.errors.slice(0, 5).join(' '));
   if (!parsed.contacts.length) throw new HttpsError('invalid-argument', 'No eligible contacts to import.');
   // Preserve legacy request fingerprints for the original newsletter-only flow.

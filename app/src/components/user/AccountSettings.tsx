@@ -41,7 +41,7 @@ export default function AccountSettings() {
       setTimeout(() => setProfileSaved(false), 3000);
     } catch (err) {
       setProfileError(err instanceof AccountError ? err.message : 'Could not update profile.');
-      logError(err, 'AccountSettings-saveProfile');
+      logError(err, 'AccountSettings-saveProfile', { source: 'app/src/components/user/AccountSettings.tsx' });
     } finally {
       setProfileSaving(false);
     }
@@ -57,7 +57,7 @@ export default function AccountSettings() {
     } catch (err) {
       setResetStatus('error');
       setResetError(err instanceof AccountError ? err.message : 'Could not send reset email.');
-      logError(err, 'AccountSettings-passwordReset');
+      logError(err, 'AccountSettings-passwordReset', { source: 'app/src/components/user/AccountSettings.tsx' });
     }
   };
 

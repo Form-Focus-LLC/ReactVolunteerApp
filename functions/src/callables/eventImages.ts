@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { mediaCallableOptions as callableOptions } from '../lib/options';
 import { requireAdmin } from '../lib/guards';
@@ -73,7 +74,7 @@ function nextCover(images: StoredEventImage[], preferred: string): string {
 
 // Reserves the `events/{eventId}/{imageId}.{extension}` slot before the client
 // is allowed to touch Storage. The client never invents its own path.
-export const createEventImageUploadTicket = onCall(callableOptions, async (request) => {
+export const createEventImageUploadTicket = observedOnCall('createEventImageUploadTicket', 'functions/src/callables/eventImages.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `eventImageTicket:${uid}`, max: 120, windowSeconds: 3600 });
 
@@ -107,7 +108,7 @@ export const createEventImageUploadTicket = onCall(callableOptions, async (reque
 
 // Confirms an upload: the object is re-read from Storage so the recorded
 // size/content type is the real one, not whatever the client claimed.
-export const attachEventImage = onCall(callableOptions, async (request) => {
+export const attachEventImage = observedOnCall('attachEventImage', 'functions/src/callables/eventImages.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `eventImageAttach:${uid}`, max: 120, windowSeconds: 3600 });
 
@@ -238,7 +239,7 @@ export const attachEventImage = onCall(callableOptions, async (request) => {
 });
 
 // Captions and cover selection stay editable after the event is published.
-export const updateEventImage = onCall(callableOptions, async (request) => {
+export const updateEventImage = observedOnCall('updateEventImage', 'functions/src/callables/eventImages.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `eventImageUpdate:${uid}`, max: 200, windowSeconds: 3600 });
 
@@ -280,7 +281,7 @@ export const updateEventImage = onCall(callableOptions, async (request) => {
 
 // Removing the record is enough: the Firestore trigger sweeps the orphaned
 // Storage objects (see triggers/eventMediaCleanup.ts).
-export const deleteEventImage = onCall(callableOptions, async (request) => {
+export const deleteEventImage = observedOnCall('deleteEventImage', 'functions/src/callables/eventImages.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `eventImageDelete:${uid}`, max: 200, windowSeconds: 3600 });
 

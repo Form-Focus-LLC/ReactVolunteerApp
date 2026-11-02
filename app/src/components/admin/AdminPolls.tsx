@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 // components/admin/AdminPolls.tsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BarChart3, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
@@ -72,7 +73,7 @@ export default function AdminPolls() {
     setError('');
     try {
       setPolls(await fetchAdminPolls());
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminPolls-action', { operation: 'AdminPolls.action', source: 'app/src/components/admin/AdminPolls.tsx' });
       setError(err?.message || 'Could not load polls.');
     } finally {
       setLoading(false);
@@ -154,7 +155,7 @@ export default function AdminPolls() {
       setFormOpen(false);
       setDraft(emptyDraft);
       await load();
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminPolls-handleSave', { operation: 'AdminPolls.handleSave', source: 'app/src/components/admin/AdminPolls.tsx' });
       setError(err?.message || 'Could not save the poll.');
     } finally {
       setBusy(false);
@@ -169,7 +170,7 @@ export default function AdminPolls() {
       await setPollStatus(poll.id, status);
       setNotice(`"${poll.question}" is now ${status}.`);
       await load();
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminPolls-changeStatus', { operation: 'AdminPolls.changeStatus', source: 'app/src/components/admin/AdminPolls.tsx' });
       setError(err?.message || 'Could not update the poll.');
     } finally {
       setBusy(false);
@@ -183,7 +184,7 @@ export default function AdminPolls() {
       await deletePoll(poll.id);
       setNotice('Poll deleted.');
       await load();
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminPolls-handleDelete', { operation: 'AdminPolls.handleDelete', source: 'app/src/components/admin/AdminPolls.tsx' });
       setError(err?.message || 'Could not delete the poll.');
     } finally {
       setBusy(false);

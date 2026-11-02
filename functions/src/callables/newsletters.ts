@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { db } from '../lib/firebaseAdmin';
 import { callableOptions } from '../lib/options';
 import { runtimeIdentity } from '../lib/runtimeIdentity';
@@ -27,7 +28,7 @@ function revision(value: unknown): number {
   return value as number;
 }
 
-export const getNewsletterDraft = onCall(secretOptions, async request => {
+export const getNewsletterDraft = observedOnCall('getNewsletterDraft', 'functions/src/callables/newsletters.ts', secretOptions, async request => {
   const { uid, token } = requireAdmin(request);
   await enforceRateLimit({ key: `newsletterRead:${uid}`, max: 120, windowSeconds: 3600 });
   if (request.data?.view === 'history' || request.data?.view === 'history-detail') return readNewsletterHistory(request.data);
@@ -45,7 +46,7 @@ export const getNewsletterDraft = onCall(secretOptions, async request => {
   };
 });
 
-export const saveNewsletterDraft = onCall(options, async request => {
+export const saveNewsletterDraft = observedOnCall('saveNewsletterDraft', 'functions/src/callables/newsletters.ts', options, async request => {
   const { uid } = requireAdmin(request);
   const content = newsletterContent(request.data);
   const expected = revision(request.data?.revision);
@@ -67,7 +68,7 @@ export const saveNewsletterDraft = onCall(options, async request => {
   return { ...content, ...next };
 });
 
-export const sendNewsletterTest = onCall(secretOptions, async request => {
+export const sendNewsletterTest = observedOnCall('sendNewsletterTest', 'functions/src/callables/newsletters.ts', secretOptions, async request => {
   const { uid, token } = requireAdmin(request);
   const to = sanitizeEmail(token.email);
   if (!to) throw new HttpsError('failed-precondition', 'Your administrator account needs a verified email address.');
@@ -115,7 +116,7 @@ export const sendNewsletterTest = onCall(secretOptions, async request => {
   } catch (error) {
     status = error instanceof BrevoFailure && error.definite ? 'failed' : 'unknown';
     message = error instanceof BrevoFailure ? error.message : 'The result is unconfirmed. Check Brevo before trying again.';
-    reportNewsletterFailure('test-send');
+    await reportNewsletterFailure('test-send', error);
   }
   const result = { requestId: id, revision: expected, to, status, campaignId, message, at: new Date().toISOString() };
   await db.runTransaction(async tx => {
@@ -128,7 +129,7 @@ export const sendNewsletterTest = onCall(secretOptions, async request => {
   return result;
 });
 
-export const sendNewsletter = onCall({ ...secretOptions, timeoutSeconds: 540 }, async request => {
+export const sendNewsletter = observedOnCall('sendNewsletter', 'functions/src/callables/newsletters.ts', { ...secretOptions, timeoutSeconds: 540 }, async request => {
   const { uid } = requireAdmin(request);
   const expected = revision(request.data?.revision), id = request.data?.requestId;
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || request.data?.confirmed !== true) throw new HttpsError('invalid-argument', 'Confirm the newsletter send.');
@@ -152,7 +153,7 @@ export const sendNewsletter = onCall({ ...secretOptions, timeoutSeconds: 540 }, 
       try {
         validateFieldNotes(content.fieldNotes, true);
         if (/\[[^\]]*\]/.test(content.subject + content.previewText)) throw new Error('Replace bracketed subject and preview text prompts before sending.');
-      } catch (error) { throw new HttpsError('failed-precondition', (error as Error).message); }
+      } catch (error) { throw Object.assign(new HttpsError('failed-precondition', (error as Error).message), { cause: error }); }
     }
     tx.create(attempt, { ...pending, content, sender: newsletterSender }); tx.set(draftRef(), { lastSend: pending }, { merge: true });
     return { previous: null, draft: { content, audience } };
@@ -176,7 +177,7 @@ export const sendNewsletter = onCall({ ...secretOptions, timeoutSeconds: 540 }, 
   } catch (error) {
     status = !dispatchStarted || (error instanceof BrevoFailure && error.definite) ? 'failed' : 'unknown';
     message = error instanceof BrevoFailure ? error.message : 'Newsletter outcome needs review in Brevo before another send.';
-    reportNewsletterFailure('subscriber-send');
+    await reportNewsletterFailure('subscriber-send', error);
   }
   const result = { requestId: id, revision: expected, campaignId, count, status, message, at: new Date().toISOString() };
   await db.runTransaction(async tx => {

@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { clientIp, isMfaAdmin, requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
@@ -96,7 +97,7 @@ async function loadViewer(request: { auth?: { uid: string; token: Record<string,
 
 // Batched read path. Comments are only ever served through this callable so
 // anonymous authors stay anonymous no matter what a client asks Firestore for.
-export const listEventComments = onCall(callableOptions, async (request) => {
+export const listEventComments = observedOnCall('listEventComments', 'functions/src/callables/eventComments.ts', callableOptions, async (request) => {
   const eventId = requireEventId(request.data?.eventId);
   const viewer = await loadViewer(request);
   await enforceRateLimit({
@@ -140,7 +141,7 @@ export const listEventComments = onCall(callableOptions, async (request) => {
   };
 });
 
-export const submitEventComment = onCall(callableOptions, async (request) => {
+export const submitEventComment = observedOnCall('submitEventComment', 'functions/src/callables/eventComments.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `eventComment:${uid}`, max: 20, windowSeconds: 3600 });
 
@@ -175,7 +176,7 @@ export const submitEventComment = onCall(callableOptions, async (request) => {
   return { comment: shapeComment(snap, viewer), status: moderated ? 'pending' : 'approved' };
 });
 
-export const editEventComment = onCall(callableOptions, async (request) => {
+export const editEventComment = observedOnCall('editEventComment', 'functions/src/callables/eventComments.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `eventCommentEdit:${uid}`, max: 40, windowSeconds: 3600 });
   const userData = await requireActiveUserProfile(uid);
@@ -206,7 +207,7 @@ export const editEventComment = onCall(callableOptions, async (request) => {
   return { comment: shapeComment(await ref.get(), viewer) };
 });
 
-export const deleteEventComment = onCall(callableOptions, async (request) => {
+export const deleteEventComment = observedOnCall('deleteEventComment', 'functions/src/callables/eventComments.ts', callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `eventCommentDelete:${uid}`, max: 60, windowSeconds: 3600 });
 
@@ -245,7 +246,7 @@ export const deleteEventComment = onCall(callableOptions, async (request) => {
 });
 
 // Same flag -> dialog -> report record flow the forum already uses.
-export const reportEventComment = onCall(callableOptions, async (request) => {
+export const reportEventComment = observedOnCall('reportEventComment', 'functions/src/callables/eventComments.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `eventCommentReport:${uid}`, max: 20, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
@@ -308,7 +309,7 @@ export const reportEventComment = onCall(callableOptions, async (request) => {
 });
 
 // Admin moderation: approve a pending/flagged comment or hide it from members.
-export const moderateEventComment = onCall(callableOptions, async (request) => {
+export const moderateEventComment = observedOnCall('moderateEventComment', 'functions/src/callables/eventComments.ts', callableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   const commentId = requireCommentId(request.data?.commentId);
   const action = String(request.data?.action || '');

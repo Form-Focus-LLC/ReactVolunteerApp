@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { identityCallableOptions as callableOptions } from '../lib/options';
 import { requireAuth } from '../lib/guards';
@@ -31,11 +32,11 @@ async function assertUserNameAvailable(userName: string, uid?: string): Promise<
 
 // Keep the old endpoint deployed so existing clients receive a closed response
 // instead of leaving an old password-accepting function active in Firebase.
-export const createAccount = onCall(callableOptions, async () => {
+export const createAccount = observedOnCall('createAccount', 'functions/src/callables/auth.ts', callableOptions, async () => {
   throw new HttpsError('failed-precondition', 'Please update the app to create an account.');
 });
 
-export const initializeAccountProfile = onCall(callableOptions, async (request) => {
+export const initializeAccountProfile = observedOnCall('initializeAccountProfile', 'functions/src/callables/auth.ts', callableOptions, async (request) => {
   const { uid, token } = requireAuth(request);
   await enforceRateLimit({ key: `initializeProfile:${uid}`, max: 10, windowSeconds: 3600 });
 
@@ -116,7 +117,7 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
     }
   } catch (err) {
     if (err instanceof HttpsError) throw err;
-    throw new HttpsError('internal', 'Could not complete account setup. Please try again.');
+    throw Object.assign(new HttpsError('internal', 'Could not complete account setup. Please try again.'), { cause: err });
   }
 
   await adminAuth.updateUser(uid, { displayName: cleanUserName }).catch(() => {});
@@ -124,7 +125,7 @@ export const initializeAccountProfile = onCall(callableOptions, async (request) 
   return { uid, name: cleanUserName, userName: cleanUserName };
 });
 
-export const updateAccountProfile = onCall(callableOptions, async (request) => {
+export const updateAccountProfile = observedOnCall('updateAccountProfile', 'functions/src/callables/auth.ts', callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `updateProfile:${uid}`, max: 20, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
@@ -161,7 +162,7 @@ export const updateAccountProfile = onCall(callableOptions, async (request) => {
   return { name: cleanUserName, userName: cleanUserName };
 });
 
-export const syncUserEmail = onCall(callableOptions, async (request) => {
+export const syncUserEmail = observedOnCall('syncUserEmail', 'functions/src/callables/auth.ts', callableOptions, async (request) => {
   const { uid, token } = requireAuth(request);
   await requireActiveUserProfile(uid);
   if (token.email_verified !== true) {
@@ -180,7 +181,7 @@ export const syncUserEmail = onCall(callableOptions, async (request) => {
   return { email };
 });
 
-export const deleteOwnAccountData = onCall({ ...callableOptions, timeoutSeconds: 540 }, async (request) => {
+export const deleteOwnAccountData = observedOnCall('deleteOwnAccountData', 'functions/src/callables/auth.ts', { ...callableOptions, timeoutSeconds: 540 }, async (request) => {
   const { uid, token } = requireAuth(request);
 
   // Require a recent login (the client reauthenticates right before calling this).
@@ -190,7 +191,7 @@ export const deleteOwnAccountData = onCall({ ...callableOptions, timeoutSeconds:
   }
 
   try { await deleteAccountData(uid, sanitizeEmail(token.email)); }
-  catch (err: any) { throw new HttpsError('internal', err?.message || 'Account deletion failed. Please contact an administrator.'); }
+  catch (err: any) { throw Object.assign(new HttpsError('internal', err?.message || 'Account deletion failed. Please contact an administrator.'), { cause: err }); }
 
   return { ok: true };
 });

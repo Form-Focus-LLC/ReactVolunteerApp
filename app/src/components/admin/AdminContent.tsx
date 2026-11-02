@@ -30,7 +30,7 @@ export default function AdminContent() {
       }
       await runBackendTask('Saving site content...', () => saveSiteContentFn(clean));
       setSaved(true); setTimeout(() => setSaved(false), 2500);
-    } catch (err) { setError('Could not save. Please try again.'); logError(err, 'siteContent-save'); }
+    } catch (err) { setError('Could not save. Please try again.'); logError(err, 'siteContent-save', { source: 'app/src/components/admin/AdminContent.tsx' }); }
     finally { setSaving(false); }
   };
 

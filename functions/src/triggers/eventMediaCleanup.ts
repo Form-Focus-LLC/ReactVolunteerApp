@@ -1,3 +1,4 @@
+import { observedTask } from '../lib/operationalError';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions/v2';
 import { adminStorage } from '../lib/firebaseAdmin';
@@ -23,7 +24,7 @@ function imagePaths(data: FirebaseFirestore.DocumentData | undefined, eventId: s
 // clears the entire `events/{eventId}/` prefix so nothing is left behind.
 export const cleanupEventImages = onDocumentWritten(
   { document: 'events/{eventId}', region: runtimeConfig.region, serviceAccount: runtimeIdentity.media },
-  async (event) => {
+  observedTask('cleanupEventImages', 'functions/src/triggers/eventMediaCleanup.ts', async (event) => {
     const eventId = event.params.eventId;
     const before = event.data?.before;
     const after = event.data?.after;
@@ -57,5 +58,5 @@ export const cleanupEventImages = onDocumentWritten(
       }
     }));
     logger.info('Removed orphaned event images', { eventId, count: orphans.length });
-  },
+  }),
 );

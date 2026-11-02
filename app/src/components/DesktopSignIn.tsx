@@ -1,3 +1,4 @@
+import { logError } from '../utils/logError';
 import { useState } from 'react';
 import { getToken } from 'firebase/app-check';
 import { signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
@@ -82,6 +83,7 @@ export default function DesktopSignIn() {
       }
       setBusy(false);
       setPassword('');
+      void logError(failure, 'DesktopSignIn', { source: 'app/src/components/DesktopSignIn.tsx', operation: 'Sign in for desktop', stage });
       setError(desktopSignInError(failure, stage));
     }
   };
@@ -101,9 +103,10 @@ export default function DesktopSignIn() {
       setMfaCode('');
       stage = 'Administrator handoff';
       await connectDesktop(credential.user);
-    } catch (failure) {
+    } catch (failure) { void logError(failure, 'DesktopSignIn-handleMfaSignIn', { operation: 'DesktopSignIn.handleMfaSignIn', source: 'app/src/components/DesktopSignIn.tsx' });
       setBusy(false);
       setMfaCode('');
+      void logError(failure, 'DesktopSignIn', { source: 'app/src/components/DesktopSignIn.tsx', operation: 'Sign in for desktop', stage });
       setError(desktopSignInError(failure, stage));
     }
   };

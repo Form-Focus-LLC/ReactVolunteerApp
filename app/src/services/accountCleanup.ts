@@ -1,3 +1,4 @@
+import { logError } from '../utils/logError';
 import { adminDeleteUserDataFn } from '../libs/callables';
 import { CleanupPartialError } from './accountErrors';
 
@@ -8,7 +9,7 @@ import { CleanupPartialError } from './accountErrors';
 export async function cleanupUserData(uid: string, email: string): Promise<void> {
   try {
     await adminDeleteUserDataFn({ uid, email });
-  } catch (err: any) {
+  } catch (err: any) { void logError(err, 'accountCleanup-cleanupUserData', { operation: 'accountCleanup.cleanupUserData', source: 'app/src/services/accountCleanup.ts' });
     throw new CleanupPartialError([err?.message || 'user data']);
   }
 }

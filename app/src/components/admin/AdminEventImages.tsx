@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useRef, useState } from 'react';
 import { Image as ImageIcon, Loader2, Star, Trash2, Upload } from 'lucide-react';
 import StorageImage from '../shared/StorageImage';
@@ -71,7 +72,7 @@ export default function AdminEventImages({ event }: AdminEventImagesProps) {
       setCaption('');
       if (fileRef.current) fileRef.current.value = '';
       setStatus({ phase: 'idle', percent: 0, message: '' });
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminEventImages-handleUpload', { operation: 'AdminEventImages.handleUpload', source: 'app/src/components/admin/AdminEventImages.tsx' });
       setError(err?.message || 'Image upload failed. Please try again.');
     }
   };
@@ -83,7 +84,7 @@ export default function AdminEventImages({ event }: AdminEventImagesProps) {
     try {
       await saveEventImageCaption(event.id, imageId, captions[imageId] ?? '');
       setNotice('Caption saved.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminEventImages-handleCaptionSave', { operation: 'AdminEventImages.handleCaptionSave', source: 'app/src/components/admin/AdminEventImages.tsx' });
       setError(err?.message || 'Could not save the caption.');
     } finally {
       setBusyId('');
@@ -96,7 +97,7 @@ export default function AdminEventImages({ event }: AdminEventImagesProps) {
     try {
       await setEventCoverImage(event.id, imageId);
       setNotice('Cover image updated.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminEventImages-handleCover', { operation: 'AdminEventImages.handleCover', source: 'app/src/components/admin/AdminEventImages.tsx' });
       setError(err?.message || 'Could not update the cover image.');
     } finally {
       setBusyId('');
@@ -109,7 +110,7 @@ export default function AdminEventImages({ event }: AdminEventImagesProps) {
     try {
       await removeEventImage(event.id, imageId);
       setNotice('Image removed. The file is deleted from storage automatically.');
-    } catch (err) {
+    } catch (err) { void logError(err, 'AdminEventImages-handleRemove', { operation: 'AdminEventImages.handleRemove', source: 'app/src/components/admin/AdminEventImages.tsx' });
       setError(err?.message || 'Could not remove the image.');
     } finally {
       setBusyId('');

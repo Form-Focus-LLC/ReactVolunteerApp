@@ -1,3 +1,4 @@
+import { logError } from '../../utils/logError';
 import { useEffect, useState } from 'react';
 import { sendEmailVerification } from 'firebase/auth';
 import { auth } from '../../firebase';
@@ -38,7 +39,7 @@ export default function VerifyEmailBanner() {
       await user.getIdToken(true);
       await refreshUserProfile();
       setMessage(user.emailVerified ? 'Email verified.' : 'Your email is not verified yet.');
-    } catch {
+    } catch (failure) { void logError(failure, 'VerifyEmailBanner-refresh', { operation: 'VerifyEmailBanner.refresh', source: 'app/src/components/user/VerifyEmailBanner.tsx' });
       setMessage('Could not check verification. Please try again.');
     }
   };
@@ -49,7 +50,7 @@ export default function VerifyEmailBanner() {
     try {
       await sendEmailVerification(user);
       setMessage('Verification email sent. Check your inbox and spam folder.');
-    } catch {
+    } catch (failure) { void logError(failure, 'VerifyEmailBanner-resend', { operation: 'VerifyEmailBanner.resend', source: 'app/src/components/user/VerifyEmailBanner.tsx' });
       setMessage('Could not send the email right now. Please try again later.');
     }
   };

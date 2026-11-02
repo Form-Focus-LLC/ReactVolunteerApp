@@ -1,3 +1,4 @@
+import { observedTask } from '../lib/operationalError';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { runtimeConfig } from '../generatedConfig';
@@ -12,7 +13,7 @@ import { newsletterSuppressionScope } from '../../../shared/src/mailingPolicy';
 
 const options = { region: runtimeConfig.region, serviceAccount: runtimeIdentity.notify, maxInstances: 2, timeoutSeconds: 60 };
 
-export const unsubscribeNewsletter = onRequest({ ...options, cors: callableOptions.cors, secrets: newsletterSecrets }, async (req, res) => {
+export const unsubscribeNewsletter = onRequest({ ...options, cors: callableOptions.cors, secrets: newsletterSecrets }, observedTask('unsubscribeNewsletter', 'functions/src/callables/newsletterLifecycle.ts', async (req, res) => {
   res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
   if (req.method !== 'POST') { res.set('Allow', 'POST').status(405).end(); return; }
   try {
@@ -23,11 +24,11 @@ export const unsubscribeNewsletter = onRequest({ ...options, cors: callableOptio
     const code = (error as { code?: string }).code;
     if (code === 'invalid-argument' || code === 'not-found') res.status(400).json({ error: 'Use the unsubscribe link in your newsletter.' });
     else if (code === 'resource-exhausted') res.status(429).json({ error: 'Please try again later.' });
-    else { reportNewsletterFailure('unsubscribe'); res.status(503).json({ error: 'Unable to save your preference. Please try again.' }); }
+    else { await reportNewsletterFailure('unsubscribe', error); res.status(503).json({ error: 'Unable to save your preference. Please try again.' }); }
   }
-});
+}));
 
-export const brevoNewsletterWebhook = onRequest({ ...options, cors: false }, async (req, res) => {
+export const brevoNewsletterWebhook = onRequest({ ...options, cors: false }, observedTask('brevoNewsletterWebhook', 'functions/src/callables/newsletterLifecycle.ts', async (req, res) => {
   if (req.method !== 'POST') { res.status(405).end(); return; }
   try {
     const settings = (await deliverySettings().get()).data();
@@ -38,23 +39,26 @@ export const brevoNewsletterWebhook = onRequest({ ...options, cors: false }, asy
     // Replayed events only reinforce a block. Analytics are deliberately ignored.
     if (newsletterSuppressionScope(event)) await suppressNewsletterAddress(email, event);
     res.status(204).end();
-  } catch { reportNewsletterFailure('webhook'); res.status(503).end(); }
-});
+  } catch (error) { await reportNewsletterFailure('webhook', error); res.status(503).end(); }
+}));
 
 export const reconcileNewsletterContacts = onSchedule({
   schedule: 'every 15 minutes', timeZone: 'America/Chicago', region: runtimeConfig.region,
   serviceAccount: runtimeIdentity.notify, secrets: newsletterSecrets, timeoutSeconds: 540,
   maxInstances: 1, concurrency: 1, retryCount: 0,
-}, async () => {
+}, observedTask('reconcileNewsletterContacts', 'functions/src/callables/newsletterLifecycle.ts', async () => {
   if (!newsletterConfigured()) return;
   const ref = deliverySettings();
-  const settings = (await ref.get()).data();
-  if (!Number.isSafeInteger(settings?.listId) || settings!.listId <= 0) return;
+  let stage = 'load-settings', processed = 0;
   try {
+    const settings = (await ref.get()).data();
+    if (!Number.isSafeInteger(settings?.listId) || settings!.listId <= 0) return;
+    stage = 'page-address-index';
     let query = db.collection('mailingAddressIndex').orderBy('__name__').limit(25);
     if (typeof settings?.cursor === 'string' && settings.cursor) query = query.startAfter(settings.cursor);
     const page = await query.get();
     for (const index of page.docs) {
+      stage = 'load-local-contact';
       const id = index.data()?.contactIds?.[0];
       if (typeof id !== 'string' || id.includes('/')) continue;
       const contact = (await db.doc(`mailingList/${id}`).get()).data();
@@ -63,13 +67,20 @@ export const reconcileNewsletterContacts = onSchedule({
         // A local deletion retains only its digest index and provider ID, not
         // a raw address. Still propagate that deletion's suppression to Brevo.
         if (index.data().brevoContactId && (await db.doc(`mailingSuppressions/${index.id}`).get()).exists) {
+          stage = 'suppress-deleted-provider-contact';
           await blockDeletedBrevoContact(index.data().brevoContactId);
         }
         continue;
       }
-      if (await addressEligible(email)) await syncNewsletterContact(email, settings!.listId);
-      else await blockBrevoNewsletterAddress(email);
+      stage = 'check-local-consent';
+      if (await addressEligible(email)) { stage = 'sync-provider-contact'; await syncNewsletterContact(email, settings!.listId); }
+      else { stage = 'suppress-provider-contact'; await blockBrevoNewsletterAddress(email); }
+      processed++;
     }
+    stage = 'save-progress';
     await ref.set({ cursor: page.size === 25 ? page.docs.at(-1)!.id : '', lastReconciledAt: new Date().toISOString() }, { merge: true });
-  } catch { reportNewsletterFailure('reconciliation'); throw new Error('Newsletter reconciliation failed; see operational alert.'); }
-});
+  } catch (error) {
+    await reportNewsletterFailure('reconciliation', error, { source: 'functions/src/callables/newsletterLifecycle.ts', stage, count: processed });
+    throw new Error('Newsletter reconciliation failed; original cause recorded in operational diagnostics.', { cause: error });
+  }
+}));

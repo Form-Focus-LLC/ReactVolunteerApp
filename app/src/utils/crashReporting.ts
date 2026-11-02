@@ -11,7 +11,7 @@ export type CrashContext = Record<string, unknown>;
 
 export function recordCrash(error: unknown, context: string, extra: CrashContext = {}): void {
   // logError never throws; it is safe to fire-and-forget from UI handlers.
-  void logError(error, context, {
+  void logError(error, context, { source: 'app/src/utils/crashReporting.ts',
     feature: 'crash',
     ...extra,
   });

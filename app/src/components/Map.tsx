@@ -1,3 +1,4 @@
+import { logError } from '../utils/logError';
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -220,7 +221,7 @@ export default function Map({
         try {
           const layer = featureToLayer(f, svg);
           if (layer) { lg.addLayer(layer); features.push({ layer, feature: f }); }
-        } catch (err) { console.warn('overlay feature error', err); }
+        } catch (err) { void logError(err, 'Map-action', { operation: 'Map.action', source: 'app/src/components/Map.tsx' }); console.warn('overlay feature error', err); }
       });
       ex[group.id] = { source: group, layer: lg, features };
     });

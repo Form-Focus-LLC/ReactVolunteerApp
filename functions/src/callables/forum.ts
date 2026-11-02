@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { requireVerifiedEmail } from '../lib/guards';
@@ -39,7 +40,7 @@ function anonymousChoice(value: unknown): boolean {
   return value === true;
 }
 
-export const submitForumPost = onCall(callableOptions, async (request) => {
+export const submitForumPost = observedOnCall('submitForumPost', 'functions/src/callables/forum.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `forumPost:${uid}`, max: 10, windowSeconds: 3600 });
 
@@ -83,7 +84,7 @@ export const submitForumPost = onCall(callableOptions, async (request) => {
   return { id: ref.id, status: moderated ? 'pending' : 'approved' };
 });
 
-export const submitReply = onCall(callableOptions, async (request) => {
+export const submitReply = observedOnCall('submitReply', 'functions/src/callables/forum.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `reply:${uid}`, max: 30, windowSeconds: 3600 });
 
@@ -146,7 +147,7 @@ export const submitReply = onCall(callableOptions, async (request) => {
   return { reply: { ...publishedReply, status: moderated ? 'pending' : 'approved' }, status: moderated ? 'pending' : 'approved' };
 });
 
-export const castVote = onCall(callableOptions, async (request) => {
+export const castVote = observedOnCall('castVote', 'functions/src/callables/forum.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `vote:${uid}`, max: 120, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
@@ -204,7 +205,7 @@ export const castVote = onCall(callableOptions, async (request) => {
   return { votes };
 });
 
-export const flagContent = onCall(callableOptions, async (request) => {
+export const flagContent = observedOnCall('flagContent', 'functions/src/callables/forum.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `flag:${uid}`, max: 30, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);

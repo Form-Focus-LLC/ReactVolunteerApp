@@ -1,3 +1,4 @@
+import { logError } from '../utils/logError';
 import { useEffect, useState } from 'react';
 import { buildCsv, parseCsv } from '@watershed/shared';
 import { downloadCsv } from '../services/mailingListExport';
@@ -9,7 +10,7 @@ export default function CsvPreview({ blob, title }: { blob: Blob; title: string 
     let active = true;
     setRows(null); setError('');
     blob.text().then(text => { const parsed = parseCsv(text); if (active) setRows(parsed); })
-      .catch(() => { if (active) setError('This CSV could not be read.'); });
+      .catch((failure) => { void logError(failure, 'CsvPreview-action', { operation: 'CsvPreview.action', source: 'app/src/components/CsvPreview.tsx' }); if (active) setError('This CSV could not be read.'); });
     return () => { active = false; };
   }, [blob]);
   if (error) return <p role="alert">{error}</p>;

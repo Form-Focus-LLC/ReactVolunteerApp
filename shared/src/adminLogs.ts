@@ -1,4 +1,5 @@
 import { buildCsv } from './csvSafe';
+import type { ErrorDiagnostics } from './telemetry';
 
 export type AdminLogSource = 'adminAuditLogs' | 'errorLogs';
 
@@ -22,6 +23,10 @@ export type AdminLogEntry = {
   details: unknown;
   stack: string;
   url: string;
+  diagnostics?: ErrorDiagnostics;
+  userAgent?: string;
+  count?: number;
+  lastSeenIso?: string;
 };
 
 export function countOpenEventReports(
@@ -66,6 +71,8 @@ function inferredErrorTag(context: string): string {
     ['overlay', 'overlay'],
     ['auth', 'authentication'],
     ['mail', 'mailing-list'],
+    ['newsletter', 'mailing-list'],
+    ['digest', 'notifications'],
     ['volunteer', 'volunteer'],
   ] as const;
   return categories.find(([needle]) => context.includes(needle))?.[1] || '';
@@ -117,6 +124,10 @@ export function normalizeAdminLog(source: AdminLogSource, id: string, data: Reco
     details: data.details ?? data.extra ?? '',
     stack: text(data.stack),
     url: text(data.url),
+    diagnostics: data.diagnostics,
+    userAgent: text(data.userAgent),
+    count: typeof data.count === 'number' ? data.count : 1,
+    lastSeenIso: adminLogTimestampMillis(data.lastSeenAt) ? new Date(adminLogTimestampMillis(data.lastSeenAt)).toISOString() : '',
   };
 }
 
@@ -133,7 +144,7 @@ export function normalizeAdminLogs(
 export const ADMIN_LOG_CSV_HEADERS = [
   'Timestamp', 'Type', 'Tags', 'Actor Name', 'Actor Email', 'Actor UID', 'Surface',
   'Action', 'Summary', 'Context', 'Resource Type', 'Resource ID', 'Status',
-  'Details', 'Stack', 'URL',
+  'Details', 'Stack', 'URL', 'Diagnostics', 'User Agent', 'Occurrences', 'Last Seen',
 ] as const;
 
 export function buildAdminLogsCsv(logs: readonly AdminLogEntry[]): string {
@@ -154,6 +165,7 @@ export function buildAdminLogsCsv(logs: readonly AdminLogEntry[]): string {
     json(log.details),
     log.stack,
     log.url,
+    json(log.diagnostics), log.userAgent || '', log.count || 1, log.lastSeenIso || '',
   ]));
 }
 

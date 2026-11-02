@@ -1,4 +1,5 @@
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { observedOnCall, reportOperationalError } from '../lib/operationalError';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { callableOptions } from '../lib/options';
 import { requireAdmin, requireAuth, requireVerifiedEmail } from '../lib/guards';
@@ -25,7 +26,7 @@ function requirePushToken(value: unknown): string {
   return value;
 }
 
-export const getNotificationSettings = onCall(callableOptions, async (request) => {
+export const getNotificationSettings = observedOnCall('getNotificationSettings', 'functions/src/callables/notifications.ts', callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   const [settings, config, devices] = await Promise.all([
     db.collection(SETTINGS).doc(uid).get(),
@@ -39,7 +40,7 @@ export const getNotificationSettings = onCall(callableOptions, async (request) =
   };
 });
 
-export const saveNotificationSettings = onCall(callableOptions, async (request) => {
+export const saveNotificationSettings = observedOnCall('saveNotificationSettings', 'functions/src/callables/notifications.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `notificationSettings:${uid}`, max: 30, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
@@ -50,7 +51,7 @@ export const saveNotificationSettings = onCall(callableOptions, async (request) 
 
 // One document per browser registration, keyed by a hash of the token so the
 // token itself never appears in a document path or log line.
-export const registerPushToken = onCall(callableOptions, async (request) => {
+export const registerPushToken = observedOnCall('registerPushToken', 'functions/src/callables/notifications.ts', callableOptions, async (request) => {
   const { uid } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `pushToken:${uid}`, max: 20, windowSeconds: 3600 });
   await requireActiveUserProfile(uid);
@@ -79,7 +80,7 @@ export const registerPushToken = onCall(callableOptions, async (request) => {
   return { ok: true };
 });
 
-export const unregisterPushToken = onCall(callableOptions, async (request) => {
+export const unregisterPushToken = observedOnCall('unregisterPushToken', 'functions/src/callables/notifications.ts', callableOptions, async (request) => {
   const { uid } = requireAuth(request);
   await enforceRateLimit({ key: `pushToken:${uid}`, max: 20, windowSeconds: 3600 });
   const ref = db.collection(TOKENS).doc(pushTokenId(requirePushToken(request.data?.token)));
@@ -92,13 +93,13 @@ export const unregisterPushToken = onCall(callableOptions, async (request) => {
 
 // Administrators manage the sender address and the digest switch here. The
 // The Brevo SMTP key is never accepted or returned: it lives in Secret Manager.
-export const getEmailDeliverySettings = onCall(emailSecretCallableOptions, async (request) => {
+export const getEmailDeliverySettings = observedOnCall('getEmailDeliverySettings', 'functions/src/callables/notifications.ts', emailSecretCallableOptions, async (request) => {
   requireAdmin(request);
   const config = await loadEmailConfig();
   return { ...config, smtpConfigured: smtpConfigured() };
 });
 
-export const saveEmailDeliverySettings = onCall(notifyCallableOptions, async (request) => {
+export const saveEmailDeliverySettings = observedOnCall('saveEmailDeliverySettings', 'functions/src/callables/notifications.ts', notifyCallableOptions, async (request) => {
   const { uid } = requireAdmin(request);
   await enforceRateLimit({ key: `emailDeliverySettings:${uid}`, max: 30, windowSeconds: 3600 });
   const rawAddress = typeof request.data?.senderAddress === 'string' ? request.data.senderAddress.trim() : '';
@@ -118,7 +119,7 @@ export const saveEmailDeliverySettings = onCall(notifyCallableOptions, async (re
   return { senderAddress, senderName, digestEnabled };
 });
 
-export const sendTestEmail = onCall(emailSecretCallableOptions, async (request) => {
+export const sendTestEmail = observedOnCall('sendTestEmail', 'functions/src/callables/notifications.ts', emailSecretCallableOptions, async (request) => {
   const { uid, token } = requireAdmin(request);
   await enforceRateLimit({ key: `testEmail:${uid}`, max: 5, windowSeconds: 3600 });
   const to = sanitizeEmail(token.email);
@@ -131,6 +132,7 @@ export const sendTestEmail = onCall(emailSecretCallableOptions, async (request) 
   try {
     await createMailer(config, smtpKey()).send(to, buildTestEmail(siteUrl));
   } catch (error) {
+    await reportOperationalError(error, 'email.test-send', { source: 'functions/src/callables/notifications.ts', stage: 'smtp-send' });
     throw mailFailure(error);
   }
   await recordAdminAction(request, {

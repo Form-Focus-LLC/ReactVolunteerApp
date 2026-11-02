@@ -38,7 +38,7 @@ export default function DeleteAccountModal({ open, onClose }) {
       } else {
         setErrorMsg(err instanceof AccountError ? err.message : 'Account deletion failed.');
       }
-      logError(err, 'DeleteAccountModal');
+      logError(err, 'DeleteAccountModal', { source: 'app/src/components/modals/DeleteAccountModal.tsx' });
     }
   };
 

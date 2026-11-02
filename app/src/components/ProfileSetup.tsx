@@ -21,7 +21,7 @@ export default function ProfileSetup() {
       await refreshUserProfile();
     } catch (cause) {
       setError(callableErrorMessage(cause, cause instanceof Error ? cause.message : 'Could not complete your profile. Please try again.'));
-      logError(cause, 'ProfileSetup-saveProfile');
+      logError(cause, 'ProfileSetup-saveProfile', { source: 'app/src/components/ProfileSetup.tsx' });
     } finally { setBusy(false); }
   };
 
