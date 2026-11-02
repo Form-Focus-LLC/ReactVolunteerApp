@@ -85,9 +85,18 @@ export function changesBetween(base, head, cwd = process.cwd()) {
 
 export function fullyTestedRun(run, payload) {
   if (!shaPattern.test(run.head_sha) || run.status !== 'completed' || run.conclusion !== 'success'
+    || !Number.isInteger(run.run_attempt) || run.run_attempt < 1
     || !Array.isArray(payload.jobs) || payload.total_count !== payload.jobs.length) return false;
-  const succeeded = name => payload.jobs.filter(job => job.name === name && job.status === 'completed'
-    && job.conclusion === 'success' && job.head_sha === run.head_sha && job.run_attempt === run.run_attempt).length === 1;
+  const succeeded = name => {
+    const matches = payload.jobs.filter(job => job.name === name);
+    if (!matches.length || matches.some(job => job.head_sha !== run.head_sha
+      || !Number.isInteger(job.run_attempt) || job.run_attempt < 1 || job.run_attempt > run.run_attempt)) return false;
+    // A partial rerun retains earlier successful jobs for the same commit.
+    // Always use the newest execution of each job, including skipped/failed ones.
+    const attempt = Math.max(...matches.map(job => job.run_attempt));
+    const latest = matches.filter(job => job.run_attempt === attempt);
+    return latest.length === 1 && latest[0].status === 'completed' && latest[0].conclusion === 'success';
+  };
   return ['Build and checks', 'Quality gate', ...[
     'accessibility', 'callable-functions', 'email-scheduling', 'forum-admin-delete',
     'forum-live-thread', 'notification-delivery', 'volunteer-journey',
@@ -113,7 +122,7 @@ export async function detectChanges(env = process.env, cwd = process.cwd(), fetc
     let delta;
     for (const run of list.workflow_runs || []) {
       if (String(run.id) === env.GITHUB_RUN_ID) continue;
-      const jobs = await api(`runs/${run.id}/jobs`, { filter: 'latest', per_page: '100' });
+      const jobs = await api(`runs/${run.id}/jobs`, { filter: 'all', per_page: '100' });
       if (!fullyTestedRun(run, jobs)) continue;
       try { delta = changesBetween(run.head_sha, env.GITHUB_SHA, cwd); break; } catch { /* Non-ancestor/force-pushed history is not a baseline. */ }
     }
@@ -124,7 +133,7 @@ export async function detectChanges(env = process.env, cwd = process.cwd(), fetc
     const exact = await api('workflows/ci.yml/runs', { head_sha: env.GITHUB_SHA, event: 'push', status: 'success', per_page: '10' });
     for (const run of exact.workflow_runs || []) {
       if (String(run.id) === env.GITHUB_RUN_ID || run.head_sha !== env.GITHUB_SHA) continue;
-      if (fullyTestedRun(run, await api(`runs/${run.id}/jobs`, { filter: 'latest', per_page: '100' }))) {
+      if (fullyTestedRun(run, await api(`runs/${run.id}/jobs`, { filter: 'all', per_page: '100' }))) {
         return { run_full: false, deploy: delta.deploy, reason: `Exact commit already fully tested in run ${run.id}; ${detail}` };
       }
     }

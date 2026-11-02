@@ -103,6 +103,20 @@ test('only successful complete required suites establish a tested baseline', () 
   ]) { const payload = jobs(r); mutate(payload); assert.equal(fullyTestedRun(r, payload), false); }
 });
 
+test('partial reruns reuse earlier successful jobs but never hide a newer failed or skipped execution', () => {
+  const original = run(1, 'a'.repeat(40));
+  const retried = { ...original, run_attempt: 2 };
+  const payload = jobs(original);
+  payload.jobs[2].conclusion = 'failure';
+  payload.jobs.push({ ...payload.jobs[2], run_attempt: 2, conclusion: 'success' });
+  payload.total_count++;
+  assert.equal(fullyTestedRun(retried, payload), true);
+  for (const conclusion of ['failure', 'skipped', 'cancelled']) {
+    payload.jobs.at(-1).conclusion = conclusion;
+    assert.equal(fullyTestedRun(retried, payload), false, conclusion);
+  }
+});
+
 test('formatting after failed code still runs full CI; proven source equivalence skips it', async t => {
   const repo = repository(t);
   repo.write('app/src/a.ts', 'const x=1;'); const base = repo.commit();
