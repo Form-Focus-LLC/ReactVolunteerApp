@@ -12,6 +12,18 @@ For a server failure, copy its operation correlation value into Cloud Logging:
 `jsonPayload.diagnostics.correlationId="THE_VALUE_FROM_THE_ROW"`.
 The service/revision and source module identify the deployed code to inspect.
 
+Admin actions and authenticated failures snapshot a human-readable actor label
+from the verified UID's server profile: username first, then display name, with
+verified token name/email alias as a fallback. Markup, controls and bidirectional
+override characters are removed. Rows show the name and short account ID;
+expanded details retain the full ID and verified email for disambiguation.
+Administrator status comes from verified Auth claims, never profile roles or
+submitted actor fields. Background jobs remain labelled as services. Profile
+lookups are bounded to 750 ms and cannot block the operation when unavailable.
+Older entries without a recorded name can display the UID-linked profile already
+loaded by the admin panel. These are explicitly marked “current profile”; the
+original stored event and historical CSV are not rewritten.
+
 ## Reporting contract
 
 - `app/src/utils/logError.ts` is the never-throwing client transport. It retains
@@ -68,10 +80,11 @@ The subsequent 15:22, 15:37, 15:52 and 16:07 UTC scheduled requests all returned
 HTTP 200 (approximately six seconds each). No manual invocation, email send,
 consent change, IAM change or production deployment was performed to investigate.
 
-The supplied `incorrect Metadata-Flavor` stack was not found in either production
-or dev logs queried from October 31 through this investigation. Its timestamp
-and service are therefore unconfirmed; it must not be presented as the proven
-cause of this reconciliation failure. Metadata header validation remains enabled.
+The owner subsequently confirmed that the supplied `incorrect Metadata-Flavor`
+entries were dated October 15 (5:54 and 6:04 PM local time). These historical
+entries are separate from the November 2 reconciliation failure. No matching
+stack was found in the recent production/dev logs inspected. Metadata header
+validation remains enabled.
 
 New reconciliation failures retain the original cause, exact phase, processed
 count, provider status/definiteness, redacted provider operation and runtime

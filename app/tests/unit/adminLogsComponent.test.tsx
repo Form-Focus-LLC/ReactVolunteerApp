@@ -32,6 +32,25 @@ beforeEach(() => {
 });
 
 describe('AdminLogs', () => {
+  it('identifies older nameless entries by UID without presenting a current name as a historical snapshot', async () => {
+    h.ctx.adminAuditLogs[0].actorUid = 'legacy-admin';
+    h.ctx.allUsers = [{ id: 'legacy-admin', userName: 'river-admin' }];
+    render(<AdminLogs />);
+    const summary = screen.getByText('Deleted forum post').closest('summary')!;
+    expect(summary).toHaveTextContent('@river-admin (current profile)');
+    await userEvent.click(summary);
+    expect(screen.getByText(/this older record did not retain a name/)).toBeVisible();
+  });
+  it('names the administrator on the row and preserves account identification in its details', async () => {
+    Object.assign(h.ctx.adminAuditLogs[0], { actorUid: 'unique-admin-account', actorName: '@river-admin' });
+    render(<AdminLogs />);
+    const summary = screen.getByText('Deleted forum post').closest('summary')!;
+    expect(summary).toHaveTextContent('Admin: @river-admin · ID unique-a');
+    expect(summary).not.toHaveTextContent('admin@example.test');
+    await userEvent.click(summary);
+    expect(screen.getByText('unique-admin-account')).toBeVisible();
+    expect(screen.getByText('admin@example.test')).toBeVisible();
+  });
   it('searches new diagnostic fields and tolerates legacy records without them', async () => {
     h.ctx.errorLogs[0].diagnostics = { operation: 'saveNewsletterDraft' };
     render(<AdminLogs />);

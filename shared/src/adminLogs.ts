@@ -1,5 +1,15 @@
 import { buildCsv } from './csvSafe';
 import type { ErrorDiagnostics } from './telemetry';
+import { sanitizeText } from './sanitize';
+
+/** Human-readable account labels, never markup, control codes or email domains. */
+export function sanitizeLogActorName(value: unknown): string {
+  return sanitizeText(value)
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\b([A-Z0-9._%+-]+)@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '$1')
+    .replace(/\s+/g, ' ').trim().slice(0, 120);
+}
 
 export type AdminLogSource = 'adminAuditLogs' | 'errorLogs';
 
@@ -13,6 +23,7 @@ export type AdminLogEntry = {
   actorUid: string;
   actorEmail: string;
   actorName: string;
+  actorIsAdmin?: boolean;
   surface: string;
   resourceType: string;
   resourceId: string;
@@ -113,7 +124,8 @@ export function normalizeAdminLog(source: AdminLogSource, id: string, data: Reco
     context,
     actorUid: text(data.actorUid ?? data.uid),
     actorEmail: text(data.actorEmail),
-    actorName: text(data.actorName),
+    actorName: sanitizeLogActorName(data.actorName),
+    actorIsAdmin: source === 'adminAuditLogs' || data.actorIsAdmin === true,
     surface: tag(data.surface),
     resourceType,
     resourceId: text(data.resourceId),
@@ -144,7 +156,7 @@ export function normalizeAdminLogs(
 export const ADMIN_LOG_CSV_HEADERS = [
   'Timestamp', 'Type', 'Tags', 'Actor Name', 'Actor Email', 'Actor UID', 'Surface',
   'Action', 'Summary', 'Context', 'Resource Type', 'Resource ID', 'Status',
-  'Details', 'Stack', 'URL', 'Diagnostics', 'User Agent', 'Occurrences', 'Last Seen',
+  'Details', 'Stack', 'URL', 'Diagnostics', 'User Agent', 'Occurrences', 'Last Seen', 'Admin Account',
 ] as const;
 
 export function buildAdminLogsCsv(logs: readonly AdminLogEntry[]): string {
@@ -166,6 +178,7 @@ export function buildAdminLogsCsv(logs: readonly AdminLogEntry[]): string {
     log.stack,
     log.url,
     json(log.diagnostics), log.userAgent || '', log.count || 1, log.lastSeenIso || '',
+    log.actorIsAdmin === true,
   ]));
 }
 

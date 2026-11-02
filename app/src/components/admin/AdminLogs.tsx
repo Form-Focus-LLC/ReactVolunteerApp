@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronDown, Download, RefreshCw, Search, ScrollText } from 'lucide-react';
 import { logError } from '../../utils/logError';
-import { normalizeAdminLogs, type AdminLogEntry } from '@watershed/shared';
+import { normalizeAdminLogs, sanitizeLogActorName, sanitizeUserName, type AdminLogEntry } from '@watershed/shared';
 import { useApp } from '@runtime/app-context';
 import { exportAllAdminLogs, fetchAllAdminLogs } from '../../services/adminLogs';
 
 function actorLabel(log: AdminLogEntry): string {
   if (log.surface === 'server' && !log.actorUid) return 'Background service';
-  return log.actorName || log.actorEmail || log.actorUid || (log.type === 'error' ? 'Anonymous visitor' : 'Unknown administrator');
+  return log.actorName || sanitizeLogActorName(log.actorEmail.split('@')[0]) || (log.actorUid ? `Account ${log.actorUid.slice(0, 8)}` : log.type === 'error' ? 'Anonymous visitor' : 'Unknown administrator');
 }
 
 function dateLabel(log: AdminLogEntry): string {
@@ -19,10 +19,14 @@ function formatData(value: unknown) {
   if (typeof value === 'string') return value;
   try { return JSON.stringify(value, null, 2) || ''; } catch { return '[Unable to display recorded data]'; }
 }
-function LogDetails({ log }: { log: AdminLogEntry }) {
+type DisplayLog = AdminLogEntry & { actorNameFromProfile?: boolean };
+function LogDetails({ log }: { log: DisplayLog }) {
   const diagnostics = log.diagnostics;
   const rows = [
     ['Record', log.id], ['Source', log.source], ['Status', log.status], ['Context', log.context],
+    ['Performed by', actorLabel(log)], ['Account ID', log.actorUid], ['Verified account email', log.actorEmail],
+    ['Name source', log.actorNameFromProfile ? 'Current account profile; this older record did not retain a name' : log.actorName ? 'Recorded with this event' : ''],
+    ['Administrator account', log.actorIsAdmin ? 'Yes, at the time of this event' : ''],
     ['Operation attempted', diagnostics?.operation], ['Code location', diagnostics?.source],
     ['Error type / code', [diagnostics?.error?.name, diagnostics?.error?.code].filter(Boolean).join(' · ')],
     ['Session / operation correlation', diagnostics?.correlationId],
@@ -42,7 +46,7 @@ function LogDetails({ log }: { log: AdminLogEntry }) {
 }
 
 export default function AdminLogs() {
-  const { adminAuditLogs = [], errorLogs = [] } = useApp();
+  const { adminAuditLogs = [], errorLogs = [], allUsers = [] } = useApp();
   const recent = useMemo(() => normalizeAdminLogs(adminAuditLogs, errorLogs), [adminAuditLogs, errorLogs]);
   const [allLogs, setAllLogs] = useState<AdminLogEntry[] | null>(null);
   const [selectedTag, setSelectedTag] = useState('');
@@ -51,12 +55,18 @@ export default function AdminLogs() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   // Loading history must not freeze out new live errors/actions.
-  const logs = useMemo(() => {
-    if (!allLogs) return recent;
-    const merged = new Map(allLogs.map(log => [log.id, log]));
+  const logs = useMemo<DisplayLog[]>(() => {
+    const merged = new Map((allLogs || []).map(log => [log.id, log]));
     recent.forEach(log => merged.set(log.id, log));
-    return [...merged.values()].sort((a, b) => b.timestampMs - a.timestampMs || a.id.localeCompare(b.id));
-  }, [allLogs, recent]);
+    const profiles = new Map<string, { userName?: unknown; name?: unknown }>(allUsers.map(user => [String(user.id), user]));
+    return [...merged.values()].map(log => {
+      if (log.actorName || !log.actorUid) return log;
+      const profile = profiles.get(log.actorUid);
+      const username = sanitizeUserName(profile?.userName);
+      const name = username ? `@${username}` : sanitizeLogActorName(profile?.name);
+      return name ? { ...log, actorName: name, actorNameFromProfile: true } : log;
+    }).sort((a, b) => b.timestampMs - a.timestampMs || a.id.localeCompare(b.id));
+  }, [allLogs, recent, allUsers]);
 
   const tags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -171,8 +181,10 @@ export default function AdminLogs() {
                       <span className="text-sm font-medium text-gray-900">{log.summary || 'No summary recorded'}</span>
                     </div>
                     <p className="mt-1 break-words text-xs text-gray-600">
+                      {log.actorIsAdmin && <span className="font-semibold">Admin: </span>}
                       {actorLabel(log)}
-                      {log.actorEmail && log.actorName ? ` · ${log.actorEmail}` : ''}
+                      {log.actorNameFromProfile ? ' (current profile)' : ''}
+                      {log.actorUid ? ` · ID ${log.actorUid.slice(0, 8)}` : ''}
                       {log.resourceType ? ` · ${log.resourceType}${log.resourceId ? ` ${log.resourceId}` : ''}` : ''}
                       {log.surface ? ` · ${log.surface}` : ''}
                     </p>

@@ -341,6 +341,7 @@ test('admin diagnostic logs expand with original causes, breadcrumbs and keyboar
   const admin = await createSignedInUser({ admin: true });
   await callFunction(request, 'logClientError', {
     context: 'AdminNewsletter-save', message: 'Could not save the newsletter draft.', stack: 'Error: offline\n at saveDraft (AdminNewsletter.tsx:75)',
+    actorName: 'Impostor', actorUid: 'some-other-admin', actorIsAdmin: false,
     url: `${appOrigin}/admin/mailing-list?token=private#secret`,
     extra: { componentStack: 'at AdminNewsletter', body: 'PRIVATE MESSAGE' },
     diagnostics: { operation: 'saveNewsletterDraft', source: 'app/src/components/admin/AdminNewsletter.tsx',
@@ -353,9 +354,12 @@ test('admin diagnostic logs expand with original causes, breadcrumbs and keyboar
   const stored = (await collectionData('errorLogs'))[0];
   expect(JSON.stringify(stored)).not.toMatch(/PRIVATE MESSAGE|private-token|token=private|#secret/);
   expect(stored.actorUid).toBe(admin.uid);
+  expect(stored).toMatchObject({ actorName: '@admin-tester', actorIsAdmin: true });
+  expect(JSON.stringify(stored)).not.toContain('Impostor');
   await page.goto('/admin/logs'); await signInThroughUi(page, admin); await page.goto('/admin/logs');
   const summary = page.locator('summary').filter({ hasText: 'Could not save the newsletter draft.' });
   await expect(summary).toBeVisible();
+  await expect(summary).toContainText('Admin: @admin-tester');
   await summary.focus(); await page.keyboard.press('Enter');
   const row = summary.locator('..');
   await expect(row.getByRole('heading', { name: 'Stack trace' })).toBeVisible();
@@ -1927,9 +1931,9 @@ test('administrator audit logs distinguish the verified account that performed e
 
   const creates = (await collectionData('adminAuditLogs')).filter(log => log.action === 'event.create');
   expect(creates).toHaveLength(2);
-  expect(creates.map(log => ({ uid: log.actorUid, email: log.actorEmail }))).toEqual(expect.arrayContaining([
-    { uid: first.uid, email: first.email },
-    { uid: second.uid, email: second.email },
+  expect(creates.map(log => ({ uid: log.actorUid, email: log.actorEmail, name: log.actorName, admin: log.actorIsAdmin }))).toEqual(expect.arrayContaining([
+    { uid: first.uid, email: first.email, name: '@first-admin', admin: true },
+    { uid: second.uid, email: second.email, name: '@second-admin', admin: true },
   ]));
 });
 

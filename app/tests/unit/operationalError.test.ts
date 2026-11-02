@@ -20,8 +20,9 @@ it('records original server cause and stage while preserving scheduled-job rejec
 it('captures unexpected callable errors even when Firebase will mask them as INTERNAL', async () => {
   const error = Object.assign(new Error('network failure'), { code: 'ETIMEDOUT' });
   const callable = observedOnCall('saveEvent', 'functions/src/callables/events.ts', {}, async () => { throw error; });
-  await expect(callable.run({ data: {}, auth: { uid: 'verified-user', token: {} } } as any)).rejects.toBe(error);
+  await expect(callable.run({ data: { actorName: 'Impostor' }, auth: { uid: 'verified-user', token: { admin: true, name: 'Real Admin' } } } as any)).rejects.toBe(error);
   expect(h.add.mock.calls[0][0].actorUid).toBe('verified-user');
+  expect(h.add.mock.calls[0][0]).toMatchObject({ actorName: 'Real Admin', actorIsAdmin: true });
   h.add.mockRejectedValue(new Error('Firestore unavailable'));
   await expect(callable.run({ data: {} } as any)).rejects.toBe(error);
 });

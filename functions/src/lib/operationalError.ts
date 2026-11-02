@@ -4,9 +4,10 @@ import { logger } from 'firebase-functions';
 import { HttpsError, onCall, type CallableRequest, type CallableOptions } from 'firebase-functions/v2/https';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { db } from './firebaseAdmin';
+import { resolveLogActor } from './logActor';
 import { clientErrorTags, errorDiagnostics, sanitizeTelemetryExtras, sanitizeTelemetryText } from '../shared';
 
-type Scope = { operation: string; source: string; correlationId: string; uid: string | null; reported: WeakSet<object>; startedAt: string };
+type Scope = { operation: string; source: string; correlationId: string; uid: string | null; auth?: CallableRequest['auth']; reported: WeakSet<object>; startedAt: string };
 const scope = new AsyncLocalStorage<Scope>();
 
 export function observedTask<T extends any[], R>(name: string, source: string, handler: (...args: T) => Promise<R>) {
@@ -39,10 +40,11 @@ export async function reportOperationalError(error: unknown, context: string, ex
   const message = diagnostics.error.message || 'Unknown operational failure';
   logger.error(message, { operationalFailure: true, newsletterDeliveryFailure: context.startsWith('newsletter.'), context, diagnostics, extra: safeExtra });
   try {
+    const actor = await resolveLogActor(current?.auth);
     const write = db.collection('errorLogs').add({
       type: 'error', context, message, stack: diagnostics.error.stack, diagnostics,
       extra: safeExtra, surface: 'server', status: 'failed', uid: current?.uid || null,
-      actorUid: current?.uid || '', tags: [...clientErrorTags(context), 'server'], count: 1,
+      ...actor, tags: [...clientErrorTags(context), 'server'], count: 1,
       createdAt: FieldValue.serverTimestamp(), lastSeenAt: FieldValue.serverTimestamp(),
       expireAt: Timestamp.fromMillis(Date.now() + 90 * 86400000),
     });
@@ -64,7 +66,7 @@ export async function reportOperationalError(error: unknown, context: string, ex
 export function observedOnCall<T = any, R = any>(name: string, source: string, options: CallableOptions<T>, handler: (request: CallableRequest<T>) => R | Promise<R>) {
   return onCall(options, request => scope.run({
     operation: name, source, correlationId: randomUUID(),
-    uid: request.auth?.uid || null, reported: new WeakSet(), startedAt: new Date().toISOString(),
+    uid: request.auth?.uid || null, auth: request.auth, reported: new WeakSet(), startedAt: new Date().toISOString(),
   }, async () => {
     try { return await handler(request); }
     catch (error) {

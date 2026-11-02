@@ -3,6 +3,7 @@ import { reportOperationalError } from './operationalError';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebaseAdmin';
 import { requireAdmin } from './guards';
+import { resolveLogActor } from './logActor';
 
 type AuditDetail = string | number | boolean | null;
 
@@ -52,7 +53,7 @@ function cleanDetails(details: AdminAuditEvent['details']): Record<string, Audit
  * or other non-idempotent admin work.
  */
 export async function recordAdminAction(request: CallableRequest, event: AdminAuditEvent): Promise<void> {
-  const { uid, token } = requireAdmin(request);
+  const { token } = requireAdmin(request);
   const action = auditTag(event.action);
   const resourceType = auditTag(event.resourceType);
   const surface = token.desktop_admin_mfa === true ? 'desktop' : 'web';
@@ -66,15 +67,14 @@ export async function recordAdminAction(request: CallableRequest, event: AdminAu
   ].filter(Boolean))).slice(0, 12);
 
   try {
+    const actor = await resolveLogActor(request.auth);
     await db.collection('adminAuditLogs').add({
       type: 'admin-action',
       action,
       summary: boundedText(event.summary, 200),
       resourceType,
       resourceId: boundedText(event.resourceId, 200),
-      actorUid: uid,
-      actorEmail: boundedText(token.email, 320),
-      actorName: boundedText(token.name, 120),
+      ...actor,
       surface,
       tags,
       details: cleanDetails(event.details),

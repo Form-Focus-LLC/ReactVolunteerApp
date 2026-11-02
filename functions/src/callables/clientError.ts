@@ -5,6 +5,7 @@ import { callableOptions } from '../lib/options';
 import { clientIp } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db } from '../lib/firebaseAdmin';
+import { resolveLogActor } from '../lib/logActor';
 import {
   sanitizeTelemetryExtras,
   sanitizeTelemetryText,
@@ -38,6 +39,7 @@ export const logClientError = onCall(callableOptions, async (request) => {
     .update(JSON.stringify([caller, surface, context, message, stack.slice(0, 500), bucket]))
     .digest('hex');
   const ref = db.collection('errorLogs').doc(id);
+  const actor = await resolveLogActor(request.auth);
   const record = {
     type: 'error',
     context,
@@ -46,9 +48,8 @@ export const logClientError = onCall(callableOptions, async (request) => {
     url,
     userAgent: sanitizeTelemetryText(request.data?.userAgent, 500),
     uid,
+    ...actor,
     actorUid: uid,
-    actorEmail: sanitizeText(token?.email).slice(0, 320),
-    actorName: sanitizeText(token?.name).slice(0, 120),
     surface,
     tags: [...clientErrorTags(context), surface],
     extra: sanitizeTelemetryExtras(request.data?.extra),
@@ -65,6 +66,9 @@ export const logClientError = onCall(callableOptions, async (request) => {
         // Keep the most recent situation while retaining firstSeen and count.
         diagnostics: record.diagnostics,
         extra: record.extra,
+        actorName: record.actorName,
+        actorEmail: record.actorEmail,
+        actorIsAdmin: record.actorIsAdmin,
       });
     } else {
       tx.create(ref, {
