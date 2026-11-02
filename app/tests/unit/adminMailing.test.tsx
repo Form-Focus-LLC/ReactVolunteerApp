@@ -9,6 +9,8 @@ vi.mock('../../src/components/admin/AdminNewsletter', () => ({ default: () => nu
 vi.mock('../../src/components/admin/AdminEmailSettings', () => ({ default: () => null }));
 vi.mock('../../src/components/admin/ContactCsvImport', () => ({ default: () => null }));
 vi.mock('../../src/components/admin/MailingContactHistory', () => ({ default: ({ contact }: any) => <div>History for {contact.email}</div> }));
+vi.mock('../../src/components/admin/AdminNewsletterTemplates', () => ({ default: () => <p>Template library</p> }));
+vi.mock('../../src/components/admin/AdminNewsletterHistory', () => ({ default: () => <p>Newsletter send records</p> }));
 import AdminMailing from '../../src/components/admin/AdminMailing';
 beforeEach(() => {
   h.change.mockReset().mockImplementation(async (input: any) => ({ data: input.action === 'listGroups' ? { groups: [] } : input.action === 'delete' ? { deleted: 1 } : { archived: 1 } })); h.profile.mockReset();
@@ -19,6 +21,7 @@ beforeEach(() => {
 });
 it('requires confirmation for a bounded selected archive and can cancel it', async () => {
   render(<AdminMailing />); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Contacts' }));
   expect(screen.queryByText('archived@test.org')).not.toBeInTheDocument();
   await user.click(screen.getByLabelText('Select a@test.org'));
   await user.click(screen.getByRole('button', { name: 'Archive selected (1)' }));
@@ -32,6 +35,7 @@ it('requires confirmation for a bounded selected archive and can cancel it', asy
 });
 it('requires explicit destructive confirmation and can cancel permanent removal', async () => {
   render(<AdminMailing />); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Contacts' }));
   await user.click(screen.getByLabelText('Delete a@test.org'));
   expect(screen.getByRole('button', { name: 'Confirm selected contacts' })).toBeDisabled();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -44,6 +48,7 @@ it('requires explicit destructive confirmation and can cancel permanent removal'
 });
 it('shows upload dates, canonical IDs, linked profiles and retained archived history', async () => {
   render(<AdminMailing />); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Contacts' }));
   expect(screen.getByText('user-id')).toBeInTheDocument();
   expect(screen.getAllByText(new Date('2026-10-31T12:00:00Z').toLocaleString())).toHaveLength(2);
   await user.click(screen.getByRole('button', { name: 'View linked profile' }));
@@ -52,4 +57,14 @@ it('shows upload dates, canonical IDs, linked profiles and retained archived his
   expect(screen.getByText('archived@test.org')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Email history' }));
   expect(screen.getByText('History for archived@test.org')).toBeInTheDocument();
+});
+
+it('gives groups, templates and sent history dedicated places', async () => {
+  render(<AdminMailing />); const user=userEvent.setup();
+  await user.click(screen.getByRole('button', { name:'Groups' }));
+  expect(screen.getByLabelText('Create a mailing group')).toBeVisible();
+  await user.click(screen.getByRole('button', { name:'Sent history' }));
+  expect(screen.getByText('Newsletter send records')).toBeVisible();
+  await user.click(screen.getByRole('button', { name:'Templates' }));
+  expect(screen.getByText('Template library')).toBeVisible();
 });

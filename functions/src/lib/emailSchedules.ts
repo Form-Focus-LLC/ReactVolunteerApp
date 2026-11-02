@@ -88,7 +88,7 @@ export async function processEmailSchedule(ref: FirebaseFirestore.DocumentRefere
   try {
     await checkNewsletterSender();
     if (claimed.kind === 'newsletter-test') {
-      campaignId = await createNewsletterTest({ subject: claimed.subject, body: claimed.body, richDoc: claimed.richDoc || null }, ref.id);
+      campaignId = await createNewsletterTest({ subject: claimed.subject, body: claimed.body, richDoc: claimed.richDoc || null, fieldNotes: claimed.fieldNotes || null, previewText: claimed.previewText || '' }, ref.id);
       await ref.update({ campaignId });
       await sendNewsletterTestCampaign(campaignId, claimed.to);
     } else if (claimed.kind === 'event-reminder') {

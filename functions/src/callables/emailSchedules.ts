@@ -57,6 +57,7 @@ export const manageEmailSchedule = onCall({ ...callableOptions, serviceAccount: 
         }
         if (old.revision !== request.data?.revision) throw new HttpsError('aborted', 'This schedule changed. Refresh the list before editing.');
         if (old.richDoc && request.data?.richDoc === undefined) throw new HttpsError('failed-precondition', 'Refresh or restart the editor before changing a formatted schedule.');
+        if (old.fieldNotes && request.data?.fieldNotes === undefined) throw new HttpsError('failed-precondition', 'Refresh or restart the editor before changing a Field Notes schedule.');
         content = newsletterContent(request.data);
       }
       tx.set(ref, { ...content, kind: 'newsletter-test', ownerUid: uid, to, dueAt, scheduledFor: dueAt,

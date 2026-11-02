@@ -1,0 +1,117 @@
+// Starting content supplied in docs/design/newsletter/newsletter-editor.html.
+export const fieldNotesStarter = {
+  "organization": "Friends of Tillery Fields",
+  "publication": "FIELD NOTES",
+  "tagline": "Neighbors caring for the place we share.",
+  "issue": "[Month Year] · Vol. [#], Issue [#]",
+  "subject": "Tillery Field Notes: [main update] + [next opportunity]",
+  "preheader": "[A short preview of what’s inside and why it matters.]",
+  "website": "https://tillerystreetvolunteers.org/",
+  "logo": "",
+  "logoAlt": "",
+  "headline": "A little care.\nA lasting difference.",
+  "deck": "Community news, shared progress, and ways to lend a hand.",
+  "greeting": "Hi neighbors,",
+  "intro": "[Open with a warm, two-sentence note: what’s happening in your community and the most useful thing to know this issue.]",
+  "closing": "Thank you for caring for the place we share. Every helping hand makes a difference.",
+  "signature": "The Friends of Tillery Fields team",
+  "mailingAddress": "[Organization mailing address]",
+  "subscriptionReason": "You’re receiving this because you signed up for our community newsletter.",
+  "unsubscribe": "[UNSUBSCRIBE_URL]",
+  "preferences": "",
+  "contact": "[CONTACT_URL]",
+  "archive": "",
+  "sections": [
+    {
+      "id": "event-1",
+      "type": "event",
+      "enabled": true,
+      "eyebrow": "COME TOGETHER",
+      "title": "[Next volunteer event]",
+      "body": "[Describe the activity and who can join in two short sentences. Make the invitation welcoming to first-time volunteers.]",
+      "date": "[Day, date · Start–end time · Time zone]",
+      "location": "[Meeting point / address]",
+      "bring": "[What to bring · Accessibility or weather details]",
+      "button": "See details & sign up",
+      "url": "[EVENT_URL]"
+    },
+    {
+      "id": "impact-1",
+      "type": "impact",
+      "enabled": true,
+      "eyebrow": "OUR SHARED IMPACT",
+      "title": "Small actions add up.",
+      "body": "[One sentence connecting this issue’s results to your mission. Use verified figures for the period below.]",
+      "period": "[Reporting period]",
+      "value1": "[#]",
+      "label1": "Neighbors involved",
+      "value2": "[#]",
+      "label2": "Volunteer hours",
+      "value3": "[#]",
+      "label3": "Bags collected"
+    },
+    {
+      "id": "update-1",
+      "type": "update",
+      "enabled": true,
+      "eyebrow": "FROM THE FIELD",
+      "title": "[A story worth sharing]",
+      "body": "[Share a short update on a project, restoration effort, or community decision. Tell readers what changed and why it matters. Keep the full story on your website.]",
+      "button": "Read the update",
+      "url": "[STORY_URL]"
+    },
+    {
+      "id": "spotlight-1",
+      "type": "spotlight",
+      "enabled": true,
+      "eyebrow": "MEET YOUR NEIGHBORS",
+      "title": "A little recognition goes a long way.",
+      "body": "[Introduce a volunteer or community partner by name, describe their contribution, and share a brief quote with their permission.]",
+      "button": "",
+      "url": ""
+    },
+    {
+      "id": "announcement-1",
+      "type": "announcement",
+      "enabled": false,
+      "eyebrow": "GOOD TO KNOW",
+      "title": "[A timely announcement]",
+      "body": "[Share a schedule change, training opportunity, deadline, or decision that affects your readers.]",
+      "button": "Learn more",
+      "url": "[ANNOUNCEMENT_URL]"
+    },
+    {
+      "id": "support-1",
+      "type": "support",
+      "enabled": false,
+      "eyebrow": "LEND A HAND",
+      "title": "There’s a place for you here.",
+      "body": "[Ask for one specific contribution: a volunteer skill, needed supplies, a partner introduction, or support for a project. Explain what it will make possible.]",
+      "button": "See how to help",
+      "url": "[SUPPORT_URL]"
+    },
+    {
+      "id": "photo-1",
+      "type": "photo",
+      "enabled": false,
+      "eyebrow": "A MOMENT FROM THE FIELD",
+      "title": "[Photo story title]",
+      "image": "",
+      "alt": "",
+      "caption": "[A short caption naming the activity, location, and photo credit.]"
+    },
+    {
+      "id": "resources-1",
+      "type": "resources",
+      "enabled": false,
+      "eyebrow": "KEEP EXPLORING",
+      "title": "Useful links",
+      "label1": "[Resource or training title]",
+      "url1": "[RESOURCE_URL]",
+      "label2": "[Community meeting details]",
+      "url2": "[MEETING_URL]",
+      "label3": "",
+      "url3": ""
+    }
+  ]
+};

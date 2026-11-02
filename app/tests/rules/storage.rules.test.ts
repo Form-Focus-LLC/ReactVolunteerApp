@@ -366,3 +366,36 @@ describe('background storage rules', () => {
     await assertFails(anonStorage().ref('backgrounds/readme.txt').getMetadata());
   });
 });
+
+describe('private newsletter template library', () => {
+  const template = new TextEncoder().encode('{"version":1}');
+  const metadata = { contentType: 'application/json', customMetadata: { name: 'Field Notes', subject: 'An update', createdBy: 'admin1' } };
+  const path = (n: number) => `newsletterTemplates/1234567890123-00000000-0000-4000-8000-${String(n).padStart(12, '0')}.json`;
+  it('permits MFA administrators to create, list, read and delete immutable JSON templates', async () => {
+    const object = adminStorage().ref(path(1));
+    await assertSucceeds(object.put(template, metadata));
+    await assertSucceeds(adminStorage().ref('newsletterTemplates').listAll());
+    await assertSucceeds(object.getMetadata());
+    await assertFails(object.put(template, metadata));
+    await assertSucceeds(object.delete());
+  });
+  it('denies anonymous, ordinary, unverified and non-MFA clients every library operation', async () => {
+    await assertSucceeds(adminStorage().ref(path(2)).put(template, metadata));
+    const clients = [anonStorage(), userStorage(), unverifiedStorage(), env.authenticatedContext('no-mfa', { admin: true, email_verified: true }).storage()];
+    for (const client of clients) {
+      await assertFails(client.ref('newsletterTemplates').listAll());
+      await assertFails(client.ref(path(2)).getMetadata());
+      await assertFails(client.ref(path(2)).delete());
+      await assertFails(client.ref(path(3)).put(template, metadata));
+    }
+  });
+  it('rejects HTML, oversize, malformed paths, missing metadata and forged ownership', async () => {
+    const object = adminStorage().ref(path(4));
+    await assertFails(object.put(template, { ...metadata, contentType: 'text/html' }));
+    await assertFails(object.put(new Uint8Array(160 * 1024 + 1), metadata));
+    await assertFails(object.put(template, { contentType: 'application/json' }));
+    await assertFails(object.put(template, { ...metadata, customMetadata: { ...metadata.customMetadata, createdBy: 'someone-else' } }));
+    await assertFails(adminStorage().ref('newsletterTemplates/raw.html').put(template, metadata));
+    await assertFails(adminStorage().ref('newsletterTemplates/nested/file.json').put(template, metadata));
+  });
+});

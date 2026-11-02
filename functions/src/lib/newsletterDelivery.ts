@@ -1,3 +1,4 @@
+import { fieldNotesEmail } from '../../../shared/src/fieldNotesEmail';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { error as logError } from 'firebase-functions/logger';
@@ -128,6 +129,7 @@ export async function addressEligible(email: string): Promise<boolean> {
 }
 
 export function subscriberNewsletterHtml(content: NewsletterContent): string {
+  if (content.fieldNotes) return fieldNotesEmail(content.fieldNotes, content.subject, content.previewText || '', true);
   return newsletterHtml(content)
     .replace('<p>TEST PREVIEW — not sent to subscribers</p>', '')
     .replace('<p>This preview was requested by the administrator receiving it.</p>',

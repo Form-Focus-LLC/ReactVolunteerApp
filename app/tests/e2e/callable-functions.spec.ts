@@ -337,6 +337,53 @@ function sampleGeojson(): string {
 
 test.describe.configure({ mode: 'serial' });
 
+test('newsletter workflow imports Field Notes into private Storage and browses sent history', async ({ page }, testInfo) => {
+  test.slow();
+  const admin = await createSignedInUser({ admin: true });
+  await setDoc('newsletterSendAttempts/recorded-issue', { subject: 'Recorded issue', revision: 1, status: 'simulated', count: 2, at: '2026-11-01T12:00:00.000Z', content: { subject: 'Recorded issue', body: 'The original recorded newsletter.' } });
+  await page.goto('/admin/mailing-list'); await signInThroughUi(page, admin); await page.goto('/admin/mailing-list');
+  await expect(page.getByRole('heading', { name: 'Newsletter editor' })).toBeVisible();
+  const sections = page.getByRole('navigation', { name: 'Mailing sections' });
+  await sections.getByRole('button', { name: 'Templates', exact: true }).click();
+  await page.getByRole('button', { name: 'Use Field Notes starter' }).click();
+  await page.getByRole('dialog', { name: 'Use newsletter template' }).getByRole('button', { name: 'Replace draft content' }).click();
+  await expect(page.getByText('Your sections', { exact: true })).toBeVisible();
+  await expect(page.getByTitle('Field Notes email preview')).toHaveAttribute('sandbox', '');
+  await expect(page.frameLocator('iframe[title="Field Notes email preview"]').getByRole('heading', { name: /A little care/ })).toBeVisible();
+  await page.getByTitle('Field Notes email preview').screenshot({ path: testInfo.outputPath('newsletter-email-preview.png') });
+  await page.screenshot({ path: testInfo.outputPath('newsletter-field-notes-desktop.png'), fullPage: true });
+  await page.getByRole('button', { name: /^1\. Details/ }).click();
+  await page.getByLabel('Newsletter subject').fill('Neighborhood Field Notes');
+  await page.getByLabel('Preview text', { exact: true }).fill('Updates from the creek');
+  await page.getByRole('button', { name: 'Save newsletter draft' }).click();
+  await expect(page.getByText('Draft saved. No email was sent.')).toBeVisible();
+  await page.getByRole('button', { name: /^2\. Content/ }).click();
+  await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Save newsletter template' }).getByLabel('Template name').fill('Our first Field Notes');
+  await page.getByRole('dialog', { name: 'Save newsletter template' }).getByRole('button', { name: 'Save template', exact: true }).click();
+  await expect(page.getByText('Template saved in Templates. No email was sent.')).toBeVisible();
+  await sections.getByRole('button', { name: 'Templates', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Use template Our first Field Notes', exact: true })).toBeVisible();
+  await page.getByLabel('Template file', { exact: true }).setInputFiles(new URL('../../../docs/design/newsletter/newsletter-editor.html', import.meta.url).pathname);
+  await page.getByLabel('Imported template name').fill('Imported Field Notes');
+  await page.getByRole('button', { name: 'Import template', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Use template Imported Field Notes', exact: true })).toBeVisible();
+  await page.reload();
+  await sections.getByRole('button', { name: 'Templates', exact: true }).click();
+  await page.getByRole('button', { name: 'Use template Our first Field Notes', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Use newsletter template' }).getByRole('button', { name: 'Replace draft content' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Phone', exact: true }).click();
+  await page.screenshot({ path: testInfo.outputPath('newsletter-field-notes-mobile.png'), fullPage: true });
+  await sections.getByRole('button', { name: 'Sent history', exact: true }).click();
+  await page.getByRole('button', { name: 'View newsletter Recorded issue', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Newsletter history details' })).toContainText('The original recorded newsletter.');
+  await page.getByRole('dialog', { name: 'Newsletter history details' }).getByRole('button', { name: 'Close', exact: true }).click();
+  await sections.getByRole('button', { name: 'Groups', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Mailing groups', exact: true })).toBeVisible();
+});
+
+
 test('newsletter drafts and tests enforce MFA, revisions and recipient isolation', async ({ request }) => {
   const admin = await createSignedInUser({ admin: true, userName: 'newsletter-admin' });
   const noMfa = await createSignedInUser({ admin: true, adminMfa: false, userName: 'newsletter-no-mfa' });
@@ -398,6 +445,30 @@ test('newsletter subscriber send is gated, idempotent and preserves topic opt-ou
   expect(await callFunction(request, 'sendNewsletter', attempt, admin.token)).toMatchObject(first);
   await expectCallableError(request, 'sendNewsletter', { ...attempt, requestId: randomUUID() }, admin.token, /already submitted/i);
   expect(await collectionData('newsletterSendAttempts')).toHaveLength(1);
+  const detail = await callFunction<any>(request, 'getNewsletterDraft', { view: 'history-detail', kind: 'newsletters', id: attempt.requestId }, admin.token);
+  expect(detail.content).toMatchObject({ subject: 'Cleanup', body: 'Details' });
+});
+
+test('newsletter history paginates tied dates and retains immutable sent copies', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const member = await createSignedInUser({});
+  const at = '2026-11-01T12:00:00.000Z';
+  for (let i = 0; i < 21; i++) await setDoc(`newsletterSendAttempts/history-${String(i).padStart(2, '0')}`, {
+    at, status: 'accepted', revision: i + 1, count: 2, campaignId: i + 1,
+    content: { subject: `Issue ${i}`, body: `Original message ${i}`, previewText: 'Original preview' },
+  });
+  await setDoc('newsletterSendAttempts/legacy', { at: '2025-01-01T00:00:00.000Z', status: 'failed', revision: 1 });
+  await expectCallableError(request, 'getNewsletterDraft', { view: 'history', kind: 'newsletters' }, member.token, /admin access/i);
+  const first = await callFunction<any>(request, 'getNewsletterDraft', { view: 'history', kind: 'newsletters' }, admin.token);
+  expect(first.items).toHaveLength(20);
+  const second = await callFunction<any>(request, 'getNewsletterDraft', { view: 'history', kind: 'newsletters', cursor: first.nextCursor }, admin.token);
+  expect(second.items).toHaveLength(2); expect(second.nextCursor).toBeNull();
+  expect(new Set([...first.items, ...second.items].map(item => item.id)).size).toBe(22);
+  await callFunction(request, 'saveNewsletterDraft', { subject: 'A new draft', body: 'Current text', revision: 0 }, admin.token);
+  expect(await callFunction(request, 'getNewsletterDraft', { view: 'history-detail', kind: 'newsletters', id: 'history-20' }, admin.token)).toMatchObject({ content: { subject: 'Issue 20', body: 'Original message 20' } });
+  expect(await callFunction(request, 'getNewsletterDraft', { view: 'history-detail', kind: 'newsletters', id: 'legacy' }, admin.token)).toMatchObject({ content: null });
+  await expectCallableError(request, 'getNewsletterDraft', { view: 'history', kind: 'otherCollection' }, admin.token, /choose/i);
+  await expectCallableError(request, 'getNewsletterDraft', { view: 'history', kind: 'newsletters', cursor: { at, id: '../private' } }, admin.token, /invalid history/i);
 });
 
 test('newsletter unsubscribe and authenticated webhooks are replay-safe and keep reminders', async ({ request, page }) => {
@@ -1205,6 +1276,7 @@ test('mailing admin UI selects recipients, manages groups, and confirms deletion
   await signInThroughUi(page, admin);
   await page.goto('/admin/mailing-list');
   await expect(page.getByRole('heading', { name: 'Newsletter editor' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Mailing sections' }).getByRole('button', { name: 'Groups', exact: true }).click();
   await page.getByLabel('Create a mailing group').fill('Creek team');
   const [createdGroup] = await Promise.all([
     page.waitForResponse(response => response.url() === `${callableBaseUrl}/manageMailingContacts`
@@ -1222,11 +1294,15 @@ test('mailing admin UI selects recipients, manages groups, and confirms deletion
   await settings.getByLabel('Apply this group change to all selected contacts.').check();
   await settings.getByRole('button', { name: 'Save contact settings' }).click();
   await expect(settings).not.toBeVisible();
+  await page.getByRole('navigation', { name: 'Mailing sections' }).getByRole('button', { name: 'Newsletter', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview & test', exact: true }).click();
   await page.getByText('Add people or groups', { exact: true }).click();
   await page.getByLabel('Creek team', { exact: true }).check();
   await page.getByRole('button', { name: 'Review recipient count' }).click();
   await expect(page.getByText(/1 eligible unique addresses/)).toBeVisible();
+  await page.getByRole('button', { name: /^1\. Details/ }).click();
   await page.getByLabel('Newsletter subject').fill('Cleanup plans');
+  await page.getByRole('button', { name: /^2\. Content/ }).click();
   await page.getByRole('textbox', { name: 'Newsletter message', exact: true }).fill('Meet us Saturday.');
   await page.getByRole('textbox', { name: 'Newsletter message', exact: true }).press('ControlOrMeta+a');
   await page.getByRole('button', { name: 'Underline', exact: true }).click();
@@ -1244,14 +1320,17 @@ test('mailing admin UI selects recipients, manages groups, and confirms deletion
   await expect(page.getByText('Draft saved. No email was sent.')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Newsletter subject')).toHaveValue('Cleanup plans');
+  await page.getByRole('button', { name: /^2\. Content/ }).click();
   await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('u')).toHaveText('Meet us Saturday.');
   await expect(page.getByRole('textbox', { name: 'Newsletter message', exact: true }).locator('ul')).toHaveCount(1);
   await expect(page.getByAltText('Volunteers caring for the creek').first()).toBeVisible();
   await expect(page.getByText('Unsaved changes. Save before sending a test.')).not.toBeVisible();
+  await page.getByRole('button', { name: 'Preview & test', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Remove group Creek team' })).toBeVisible();
   const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(audit.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => ({ target: n.target, summary: n.failureSummary })) }))).toEqual([]);
   await page.screenshot({ path: 'test-results/mailing-editor.png', fullPage: true });
+  await page.getByRole('navigation', { name: 'Mailing sections' }).getByRole('button', { name: 'Contacts', exact: true }).click();
   await page.getByLabel('Delete ui-contact@example.test', { exact: true }).click();
   const deletion = page.getByRole('dialog', { name: 'Confirm permanent mailing deletion' });
   await expect(deletion.getByRole('button', { name: 'Confirm selected contacts' })).toBeDisabled();

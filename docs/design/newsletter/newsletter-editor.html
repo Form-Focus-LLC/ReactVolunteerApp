@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field Notes · Newsletter editor</title>
+<style>
+:root{color-scheme:light;--paper:#fffdf9;--linen:#f4f0e8;--ink:#2f2a26;--muted:#5d5449;--green:#2f5137;--line:#d6ccbb}*{box-sizing:border-box}body{margin:0;background:var(--linen);color:var(--ink);font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5}button,input,textarea,select{font:inherit}button{cursor:pointer;border:1px solid var(--line);background:var(--paper);color:var(--green);padding:9px 12px;border-radius:7px;font-weight:600}button:hover{background:#eef4ec}button:disabled{cursor:default;opacity:.45}button.primary{color:#fffdf9;background:var(--green);border-color:var(--green)}button.primary:hover{background:#24402c}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #47708a;outline-offset:3px}a{color:#2e4959}header.app-header{padding:22px 28px;background:var(--paper);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.app-header h1{font-size:23px;letter-spacing:-.7px;line-height:1.2;margin:0}.app-header p{font-size:13px;color:var(--muted);margin:5px 0 0}.actions{display:flex;gap:8px;flex-wrap:wrap}main{max-width:1420px;margin:0 auto;padding:24px;display:grid;grid-template-columns:350px minmax(0,1fr);gap:28px}.intro{margin:0 0 16px;font-size:14px;color:var(--muted)}.intro strong{color:var(--green)}details{background:var(--paper);border:1px solid var(--line);border-radius:10px;margin-bottom:12px;overflow:hidden}summary{cursor:pointer;padding:15px 16px;font-weight:700;color:var(--green);overflow-wrap:anywhere}details[open]>summary{border-bottom:1px solid #e8e1d5}.fields{padding:16px;display:grid;gap:14px}.field{display:block;font-size:13px;font-weight:600;color:var(--muted)}input:not([type=checkbox]),textarea,select{display:block;width:100%;margin:5px 0 0;border:1px solid var(--line);border-radius:5px;background:#fffdf9;color:var(--ink);padding:10px;font-size:16px;min-width:0}textarea{resize:vertical;min-height:88px}input[type=checkbox]{width:18px;height:18px;accent-color:var(--green)}.section-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:12px 16px 0}.section-tools button{padding:6px 9px;font-size:12px;min-height:34px}.section-tools label{display:flex;align-items:center;gap:7px;font-size:13px;margin-right:auto}.section-heading{display:flex;align-items:center;justify-content:space-between;margin:24px 0 12px}.section-heading h2{font-size:18px;margin:0}.section-heading span{font-size:12px;color:var(--muted)}.add-section{display:flex;align-items:end;gap:8px;margin:16px 0 24px}.add-section label{flex:1}.add-section button{flex:none}.small{font-size:12px;color:var(--muted)}.preview-panel{min-width:0;position:sticky;top:18px;align-self:start}.preview-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.preview-top h2{font-size:15px;margin:0}.view-switch{display:flex;gap:4px}.view-switch button{font-size:12px;padding:6px 12px}.view-switch button[aria-pressed=true]{background:var(--green);color:var(--paper);border-color:var(--green)}.envelope{background:var(--paper);border:1px solid var(--line);border-radius:10px 10px 0 0;padding:15px 20px;overflow-wrap:anywhere}.envelope p{margin:2px 0;font-size:13px}.envelope b{color:var(--muted);display:inline-block;width:65px}.frame-wrap{background:#e8e1d5;padding:18px;display:flex;justify-content:center;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;overflow:hidden}iframe{width:100%;height:calc(100vh - 260px);min-height:480px;border:0;display:block;background:#f4f0e8}iframe.mobile{max-width:375px}.note{font-size:12px;line-height:1.6;margin:12px 0;color:var(--muted)}#status{margin:8px 0 0;font-size:13px;min-height:20px;color:var(--green)}.sources{border-top:1px solid var(--line);padding-top:15px}.sources a{display:inline-block;margin:3px 8px 3px 0}dialog{width:min(700px,94vw);max-height:85vh;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);padding:24px}dialog::backdrop{background:#1a2f2180}dialog h2{margin:0 0 12px}dialog textarea{height:35vh;font-family:monospace;font-size:13px}dialog .actions{margin-top:16px}.empty{padding:24px;color:var(--muted);border:1px dashed var(--line);border-radius:8px}@media(max-width:850px){main{grid-template-columns:1fr;padding:16px;gap:22px}.preview-panel{position:static}.app-header{padding:18px!important}iframe{height:720px;min-height:0}.frame-wrap{padding:8px}.preview-panel{grid-row:1}.editor{grid-row:2}.actions button{font-size:13px}.envelope{padding:12px}}@media(pointer:coarse){button,.section-tools button{min-height:44px}}
+</style>
+</head>
+<body>
+<header class="app-header"><div><h1>Field Notes</h1><p>A newsletter that grows with your community.</p></div><div class="actions"><button id="save">Save editable copy</button><button id="plain">Download text</button><button id="code">Copy email HTML</button><button class="primary" id="export">Download email HTML</button></div></header>
+<main>
+<section class="editor" aria-label="Newsletter settings">
+<p class="intro"><strong>Make this issue yours.</strong> Edit the fields, choose your sections, and export the email. Save an editable copy to keep your changes for next time.</p>
+<details open><summary>Organization &amp; issue</summary><div class="fields" id="identity"></div></details>
+<details><summary>Opening &amp; closing</summary><div class="fields" id="opening"></div></details>
+<details><summary>Footer &amp; subscription links</summary><div class="fields" id="footer-fields"></div></details>
+<div class="section-heading"><h2>Your sections</h2><span id="count"></span></div>
+<p class="small">Aim for 3–5 sections. Uncheck a section to keep it for a later issue. Duplicate a section for another event or story.</p>
+<div id="sections"></div>
+<div class="add-section"><label class="field" for="new-type">Add a section<select id="new-type"></select></label><button id="add">Add section</button></div>
+<p class="small sources">Design references:<br><a href="https://www.mycreativeshop.com/templates/newsletters/non-profit" target="_blank" rel="noopener noreferrer">MyCreativeShop</a><a href="https://volpro.net/volunteer-newsletter-template/" target="_blank" rel="noopener noreferrer">VolunteerPro</a></p>
+</section>
+<section class="preview-panel" aria-label="Email preview">
+<div class="preview-top"><h2>Live preview</h2><div class="view-switch" aria-label="Preview width"><button id="desktop-view" aria-pressed="true">Desktop</button><button id="mobile-view" aria-pressed="false">Phone</button></div></div>
+<div class="envelope"><p><b>Subject</b><span id="subject-preview"></span></p><p><b>Preview</b><span id="preheader-preview"></span></p></div>
+<div class="frame-wrap"><iframe id="email-preview" sandbox="" title="Newsletter preview"></iframe></div>
+<p class="note">Bracketed text is a placeholder. Add real dates, links, impact figures, and your mailing address; connect your sending tool’s unsubscribe link. The browser preview is an approximation—send yourself a test email before distributing.</p>
+<p id="status" role="status" aria-live="polite"></p>
+</section>
+</main>
+<dialog id="copy-dialog"><h2>Copy the email HTML</h2><p>Paste this into your email service’s HTML editor. Its regular text composer may not accept HTML source.</p><textarea id="html-source" aria-label="Email HTML source" readonly></textarea><div class="actions"><button id="copy-source" class="primary">Copy to clipboard</button><button id="close-dialog">Close</button></div><p id="copy-status" role="status"></p></dialog>
+<script type="application/json" id="newsletter-data">
+{
+  "organization":"Friends of Tillery Fields",
+  "publication":"FIELD NOTES",
+  "tagline":"Neighbors caring for the place we share.",
+  "issue":"[Month Year] · Vol. [#], Issue [#]",
+  "subject":"Tillery Field Notes: [main update] + [next opportunity]",
+  "preheader":"[A short preview of what’s inside and why it matters.]",
+  "website":"https://tillerystreetvolunteers.org/",
+  "logo":"",
+  "logoAlt":"",
+  "headline":"A little care.\nA lasting difference.",
+  "deck":"Community news, shared progress, and ways to lend a hand.",
+  "greeting":"Hi neighbors,",
+  "intro":"[Open with a warm, two-sentence note: what’s happening in your community and the most useful thing to know this issue.]",
+  "closing":"Thank you for caring for the place we share. Every helping hand makes a difference.",
+  "signature":"The Friends of Tillery Fields team",
+  "mailingAddress":"[Organization mailing address]",
+  "subscriptionReason":"You’re receiving this because you signed up for our community newsletter.",
+  "unsubscribe":"[UNSUBSCRIBE_URL]",
+  "preferences":"",
+  "contact":"[CONTACT_URL]",
+  "archive":"",
+  "sections":[
+    {"id":"event-1","type":"event","enabled":true,"eyebrow":"COME TOGETHER","title":"[Next volunteer event]","body":"[Describe the activity and who can join in two short sentences. Make the invitation welcoming to first-time volunteers.]","date":"[Day, date · Start–end time · Time zone]","location":"[Meeting point / address]","bring":"[What to bring · Accessibility or weather details]","button":"See details & sign up","url":"[EVENT_URL]"},
+    {"id":"impact-1","type":"impact","enabled":true,"eyebrow":"OUR SHARED IMPACT","title":"Small actions add up.","body":"[One sentence connecting this issue’s results to your mission. Use verified figures for the period below.]","period":"[Reporting period]","value1":"[#]","label1":"Neighbors involved","value2":"[#]","label2":"Volunteer hours","value3":"[#]","label3":"Bags collected"},
+    {"id":"update-1","type":"update","enabled":true,"eyebrow":"FROM THE FIELD","title":"[A story worth sharing]","body":"[Share a short update on a project, restoration effort, or community decision. Tell readers what changed and why it matters. Keep the full story on your website.]","button":"Read the update","url":"[STORY_URL]"},
+    {"id":"spotlight-1","type":"spotlight","enabled":true,"eyebrow":"MEET YOUR NEIGHBORS","title":"A little recognition goes a long way.","body":"[Introduce a volunteer or community partner by name, describe their contribution, and share a brief quote with their permission.]","button":"","url":""},
+    {"id":"announcement-1","type":"announcement","enabled":false,"eyebrow":"GOOD TO KNOW","title":"[A timely announcement]","body":"[Share a schedule change, training opportunity, deadline, or decision that affects your readers.]","button":"Learn more","url":"[ANNOUNCEMENT_URL]"},
+    {"id":"support-1","type":"support","enabled":false,"eyebrow":"LEND A HAND","title":"There’s a place for you here.","body":"[Ask for one specific contribution: a volunteer skill, needed supplies, a partner introduction, or support for a project. Explain what it will make possible.]","button":"See how to help","url":"[SUPPORT_URL]"},
+    {"id":"photo-1","type":"photo","enabled":false,"eyebrow":"A MOMENT FROM THE FIELD","title":"[Photo story title]","image":"","alt":"","caption":"[A short caption naming the activity, location, and photo credit.]"},
+    {"id":"resources-1","type":"resources","enabled":false,"eyebrow":"KEEP EXPLORING","title":"Useful links","label1":"[Resource or training title]","url1":"[RESOURCE_URL]","label2":"[Community meeting details]","url2":"[MEETING_URL]","label3":"","url3":""}
+  ]
+}
+</script>
+<script id="email-renderer">
+const labels={event:'Event invitation',impact:'Impact snapshot',update:'Project update',spotlight:'Volunteer / partner spotlight',announcement:'Announcement / training',support:'Ways to help',photo:'Photo story',resources:'Resources & links'};
+const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const lineBreaks=value=>escapeHTML(value).replace(/\n/g,'<br>');
+function isURL(value,image=false){if(!value)return false;try{const u=new URL(value);return(u.protocol==='https:'||(!image&&u.protocol==='mailto:'))&&!u.username&&!u.password;}catch{return false;}}
+function isPlaceholder(value){return /^\[[A-Z][A-Z0-9_]*\]$/.test(value||'');}
+function linkURL(value,preview){if(isURL(value))return escapeHTML(value);if(!preview&&isPlaceholder(value))return escapeHTML(value);return '#';}
+function paragraphs(value,color='#47403a'){return String(value||'').split(/\n\s*\n/).filter(Boolean).map(p=>`<p style="margin:0 0 14px;color:${color};font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:25px;mso-line-height-rule:at-least;overflow-wrap:anywhere;">${lineBreaks(p)}</p>`).join('');}
+function button(label,url,preview){if(!label||!url)return '';return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin-top:20px;"><tr><td bgcolor="#2f5137" style="background-color:#2f5137;border-radius:7px;mso-padding-alt:13px 20px;"><a href="${linkURL(url,preview)}" target="_blank" style="display:inline-block;background-color:#2f5137;color:#fffdf9;border:1px solid #2f5137;border-radius:7px;padding:13px 20px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;line-height:20px;text-decoration:none;mso-padding-alt:0;">${escapeHTML(label)}</a></td></tr></table>`;}
+function sectionHTML(s,preview){
+ const bg=s.type==='event'?'#eef4ec':s.type==='support'?'#fbf5e6':'#fffdf9';
+ const accent=s.type==='update'?'#395b71':s.type==='spotlight'?'#7f3f26':s.type==='announcement'?'#745514':'#2f5137';
+ let content=`<p style="margin:0 0 10px;font-size:11px;line-height:17px;font-weight:bold;letter-spacing:1.6px;color:${accent};">${escapeHTML(s.eyebrow||labels[s.type])}</p><h2 style="margin:0 0 14px;font-family:Arial,Helvetica,sans-serif;font-size:25px;line-height:31px;letter-spacing:-.5px;font-weight:bold;color:#2f2a26;overflow-wrap:anywhere;">${escapeHTML(s.title)}</h2>`;
+ if(s.type==='event'){
+  content+=paragraphs(s.body);
+  content+=`<p style="margin:18px 0 6px;color:#24402c;font-size:15px;line-height:23px;"><strong>When</strong><br>${lineBreaks(s.date)}</p><p style="margin:0 0 8px;color:#24402c;font-size:15px;line-height:23px;"><strong>Where</strong><br>${lineBreaks(s.location)}</p>`;
+  if(s.bring)content+=`<p style="margin:12px 0 0;color:#47403a;font-size:14px;line-height:22px;">${lineBreaks(s.bring)}</p>`;
+  content+=button(s.button,s.url,preview);
+ }else if(s.type==='impact'){
+  content+=paragraphs(s.body);
+  if(s.period)content+=`<p style="margin:0 0 14px;color:#5d5449;font-size:12px;line-height:18px;">${escapeHTML(s.period)}</p>`;
+  content+='<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">';
+  for(let i=1;i<=3;i++)if(s['label'+i]||s['value'+i])content+=`<tr><td width="27%" valign="top" style="padding:12px 12px 12px 0;border-top:1px solid #e8e1d5;font-size:27px;line-height:32px;letter-spacing:-.6px;font-weight:bold;color:#2f5137;overflow-wrap:anywhere;">${escapeHTML(s['value'+i])}</td><td valign="middle" style="padding:12px 0;border-top:1px solid #e8e1d5;font-size:15px;line-height:22px;color:#47403a;overflow-wrap:anywhere;">${escapeHTML(s['label'+i])}</td></tr>`;
+  content+='</table>';
+ }else if(s.type==='photo'){
+  if(isURL(s.image,true)&&s.alt?.trim())content+=`<img src="${escapeHTML(s.image)}" width="528" alt="${escapeHTML(s.alt)}" style="display:block;width:100%;max-width:528px;height:auto;border:0;border-radius:6px;background-color:#eef4ec;">`;
+  else content+='<p style="margin:0;padding:40px 20px;text-align:center;background-color:#eef4ec;color:#2f5137;font-size:15px;line-height:24px;">[Add a public HTTPS photo URL and descriptive alt text, or hide this section.]</p>';
+  if(s.caption)content+=`<p style="margin:12px 0 0;color:#5d5449;font-size:13px;line-height:21px;">${lineBreaks(s.caption)}</p>`;
+ }else if(s.type==='resources'){
+  for(let i=1;i<=3;i++)if(s['label'+i])content+=`<p style="margin:0 0 12px;font-size:16px;line-height:24px;"><a href="${linkURL(s['url'+i],preview)}" style="color:#2e4959;text-decoration:underline;">${escapeHTML(s['label'+i])}</a></p>`;
+ }else{content+=paragraphs(s.body);content+=button(s.button,s.url,preview);}
+ return `<!-- BEGIN OPTIONAL SECTION: ${labels[s.type]} -->\n<tr><td class="outer-pad" style="padding:0 24px 16px;"><table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0"><tr><td class="card-pad" bgcolor="${bg}" style="padding:28px 32px;background-color:${bg};border:1px solid #e8e1d5;border-radius:12px;">${content}</td></tr></table></td></tr>\n<!-- END OPTIONAL SECTION -->`;
+}
+function renderEmail(d,preview=false){
+ const brand=isURL(d.logo,true)&&d.logoAlt?.trim()?`<img src="${escapeHTML(d.logo)}" width="144" alt="${escapeHTML(d.logoAlt)}" style="display:block;width:144px;max-width:100%;height:auto;border:0;margin:0 0 14px;">`:'';
+ const optionalLinks=[d.contact?`<a href="${linkURL(d.contact,preview)}" style="color:#2f5137;text-decoration:underline;">Contact us</a>`:'',d.preferences?`<a href="${linkURL(d.preferences,preview)}" style="color:#2f5137;text-decoration:underline;">Email preferences</a>`:'',d.archive?`<a href="${linkURL(d.archive,preview)}" style="color:#2f5137;text-decoration:underline;">Past issues</a>`:''].filter(Boolean);
+ return `<!doctype html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="x-apple-disable-message-reformatting"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><title>${escapeHTML(d.subject)}</title>
+<!--[if mso]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+<style>body{margin:0!important;padding:0!important;width:100%!important}table{mso-table-lspace:0pt;mso-table-rspace:0pt}td{overflow-wrap:anywhere}a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important}@media screen and (max-width:620px){.email-wrap{width:100%!important}.outer-pad{padding-left:12px!important;padding-right:12px!important}.card-pad{padding:24px 20px!important}.hero-pad{padding:30px 24px!important}.hero-title{font-size:34px!important;line-height:38px!important}.intro-pad{padding:28px 28px 14px!important}.brand-pad{padding:24px 28px!important}.footer-pad{padding:24px 28px 32px!important}}</style></head>
+<body style="margin:0;padding:0;background-color:#f4f0e8;color:#2f2a26;font-family:Arial,Helvetica,sans-serif;">
+<!-- Replace bracketed fields and provider-specific subscription URLs before sending. -->
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${escapeHTML(d.preheader)}${'&#847; &zwnj; &nbsp; '.repeat(20)}</div>
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f4f0e8" style="background-color:#f4f0e8;"><tr><td align="center" style="padding:24px 0;">
+<!--[if mso]><table role="presentation" width="640" border="0" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+<table role="presentation" class="email-wrap" width="100%" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;border-collapse:separate;background-color:#faf8f4;" bgcolor="#faf8f4">
+<!-- BEGIN MASTHEAD -->
+<tr><td class="brand-pad" style="padding:28px 40px 22px;">${brand}<p style="margin:0 0 4px;font-size:17px;line-height:24px;font-weight:bold;color:#2f5137;">${escapeHTML(d.organization)}</p><p style="margin:0;font-size:12px;line-height:19px;color:#5d5449;">${escapeHTML(d.tagline)}</p></td></tr>
+<tr><td class="hero-pad" bgcolor="#24402c" style="padding:36px 40px 38px;background-color:#24402c;background-image:linear-gradient(115deg,#1f2e25 0%,#2f5137 65%,#574010 100%);"><p style="margin:0 0 9px;font-size:12px;line-height:18px;font-weight:bold;letter-spacing:3px;color:#f6e9c6;">${escapeHTML(d.publication)}</p><p style="margin:0 0 25px;font-size:12px;line-height:18px;color:#dbe8d6;">${escapeHTML(d.issue)}</p><h1 class="hero-title" style="margin:0 0 18px;font-family:Arial,Helvetica,sans-serif;font-size:43px;line-height:47px;letter-spacing:-1.7px;font-weight:bold;color:#fffdf9;">${lineBreaks(d.headline)}</h1><p style="margin:0;max-width:440px;font-size:16px;line-height:25px;color:#eef4ec;">${lineBreaks(d.deck)}</p></td></tr>
+<tr><td height="5" bgcolor="#cfa232" style="height:5px;font-size:0;line-height:5px;background-color:#cfa232;">&nbsp;</td></tr>
+<!-- END MASTHEAD -->
+<tr><td class="intro-pad" style="padding:32px 40px 18px;"><p style="margin:0 0 12px;font-size:17px;line-height:25px;font-weight:bold;color:#2f2a26;">${escapeHTML(d.greeting)}</p>${paragraphs(d.intro)}</td></tr>
+${d.sections.filter(s=>s.enabled).map(s=>sectionHTML(s,preview)).join('\n')}
+<tr><td class="intro-pad" style="padding:14px 40px 26px;">${paragraphs(d.closing)}<p style="margin:0;font-size:15px;line-height:24px;font-weight:bold;color:#2f5137;">${lineBreaks(d.signature)}</p></td></tr>
+<!-- KEEP FOOTER: organization details and unsubscribe -->
+<tr><td class="footer-pad" bgcolor="#e8e1d5" style="padding:28px 40px 32px;background-color:#e8e1d5;"><p style="margin:0 0 8px;font-size:14px;line-height:22px;font-weight:bold;color:#2f5137;">${escapeHTML(d.organization)}</p><p style="margin:0 0 12px;font-size:12px;line-height:20px;color:#47403a;">${lineBreaks(d.mailingAddress)}</p><p style="margin:0 0 12px;font-size:13px;line-height:22px;"><a href="${linkURL(d.website,preview)}" style="color:#2f5137;text-decoration:underline;">Visit our website</a>${optionalLinks.length?' &nbsp;·&nbsp; '+optionalLinks.join(' &nbsp;·&nbsp; '):''}</p><p style="margin:0 0 10px;font-size:12px;line-height:20px;color:#47403a;">${escapeHTML(d.subscriptionReason)}</p><p style="margin:0;font-size:12px;line-height:20px;"><a href="${linkURL(d.unsubscribe,preview)}" style="color:#2f5137;text-decoration:underline;">Unsubscribe from this newsletter</a></p></td></tr>
+</table><!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table></body></html>`;
+}
+function renderText(d){
+ const parts=[d.organization,d.publication+' | '+d.issue,d.headline,d.deck,d.greeting,d.intro];
+ for(const s of d.sections.filter(s=>s.enabled)){
+  parts.push('— '+s.eyebrow+' —',s.title);
+  if(s.body)parts.push(s.body);
+  if(s.type==='event')parts.push('When: '+s.date,'Where: '+s.location,s.bring);
+  if(s.type==='impact'){parts.push(s.period);for(let i=1;i<=3;i++)if(s['label'+i]||s['value'+i])parts.push(s['value'+i]+' — '+s['label'+i]);}
+  if(s.type==='photo')parts.push('[Photo: '+(s.alt||'Add descriptive alt text')+']',s.image,s.caption);
+  if(s.type==='resources')for(let i=1;i<=3;i++)if(s['label'+i])parts.push(s['label'+i]+': '+s['url'+i]);
+  if(s.button&&s.url)parts.push(s.button+': '+s.url);
+ }
+ parts.push(d.closing,d.signature,d.organization,d.mailingAddress,'Website: '+d.website,d.contact?'Contact: '+d.contact:'',d.archive?'Past issues: '+d.archive:'',d.subscriptionReason,d.preferences?'Email preferences: '+d.preferences:'','Unsubscribe: '+d.unsubscribe);
+ return parts.filter(Boolean).join('\n\n')+'\n';
+}
+</script>
+<script id="editor-code">
+const data=JSON.parse(document.getElementById('newsletter-data').textContent);
+const templates=JSON.parse(JSON.stringify(data.sections));
+let modified=false;
+const $=id=>document.getElementById(id);
+const identityFields=[['organization','Organization name'],['publication','Newsletter name'],['tagline','Organization tagline'],['issue','Issue date / volume / number'],['subject','Email subject'],['preheader','Inbox preview text'],['website','Website URL'],['logo','Logo URL (optional, public HTTPS)'],['logoAlt','Logo alt text (required with a logo)']];
+const openingFields=[['headline','Main headline','area'],['deck','Header description','area'],['greeting','Greeting'],['intro','Opening note','area'],['closing','Closing note','area'],['signature','Sign-off']];
+const footerFields=[['mailingAddress','Organization mailing address','area'],['subscriptionReason','Why the reader is receiving this','area'],['unsubscribe','Unsubscribe URL / placeholder'],['preferences','Email preferences URL (optional)'],['contact','Contact URL (HTTPS or mailto:)'],['archive','Past issues URL (optional)']];
+const basicFields=[['eyebrow','Small section label'],['title','Section heading']];
+function fieldsFor(type){
+ if(type==='impact')return [...basicFields,['body','Short explanation','area'],['period','Reporting period'],['value1','Figure 1'],['label1','Figure 1 label'],['value2','Figure 2'],['label2','Figure 2 label'],['value3','Figure 3 (optional)'],['label3','Figure 3 label']];
+ if(type==='photo')return [...basicFields,['image','Photo URL (public HTTPS)'],['alt','Describe the photo for readers who cannot see it'],['caption','Photo caption / credit','area']];
+ if(type==='resources')return [...basicFields,['label1','Link 1 text'],['url1','Link 1 URL'],['label2','Link 2 text (optional)'],['url2','Link 2 URL'],['label3','Link 3 text (optional)'],['url3','Link 3 URL']];
+ return [...basicFields,['body','Section text','area'],...(type==='event'?[['date','Date / time / time zone'],['location','Meeting location'],['bring','What to bring / other details','area']]:[]),['button','Button text (leave blank to omit)'],['url','Button URL']];
+}
+function drawFields(container,object,fields){
+ container.replaceChildren();
+ for(const [key,label,type] of fields){
+  const wrap=document.createElement('label');wrap.className='field';wrap.textContent=label;
+  const input=document.createElement(type==='area'?'textarea':'input');if(type!=='area')input.type='text';input.value=object[key]||'';
+  input.addEventListener('input',()=>{object[key]=input.value;modified=true;refresh();});wrap.append(input);container.append(wrap);
+ }
+}
+function showStatus(message){$('status').textContent=message;}
+function refresh(){
+ $('subject-preview').textContent=data.subject;$('preheader-preview').textContent=data.preheader;
+ $('email-preview').srcdoc=renderEmail(data,true);
+ $('count').textContent=data.sections.filter(s=>s.enabled).length+' included';
+ if(modified)showStatus('Unsaved changes · Use “Save editable copy” to keep your work.');
+}
+function drawSections(openId){
+ const previousOpen=new Set(Array.from($('sections').querySelectorAll('details[open]')).map(el=>el.dataset.id));
+ $('sections').replaceChildren();
+ data.sections.forEach((s,index)=>{
+  const details=document.createElement('details');details.dataset.id=s.id;details.open=s.id===openId||previousOpen.has(s.id);
+  const summary=document.createElement('summary');summary.textContent=labels[s.type];details.append(summary);
+  const toolbar=document.createElement('div');toolbar.className='section-tools';
+  const visible=document.createElement('label');const check=document.createElement('input');check.type='checkbox';check.checked=s.enabled;check.setAttribute('aria-label','Include '+labels[s.type]);check.addEventListener('change',()=>{s.enabled=check.checked;modified=true;refresh();});visible.append(check,document.createTextNode('Include'));toolbar.append(visible);
+  function tool(text,title,action,disabled=false){const b=document.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',title+' '+labels[s.type]);b.disabled=disabled;b.addEventListener('click',()=>{action();modified=true;drawSections();refresh();});toolbar.append(b);}
+  tool('↑','Move up',()=>{[data.sections[index-1],data.sections[index]]=[s,data.sections[index-1]];},index===0);
+  tool('↓','Move down',()=>{[data.sections[index+1],data.sections[index]]=[s,data.sections[index+1]];},index===data.sections.length-1);
+  tool('Duplicate','Duplicate',()=>{const copy=JSON.parse(JSON.stringify(s));copy.id='s-'+Date.now()+'-'+Math.random().toString(16).slice(2);data.sections.splice(index+1,0,copy);});
+  details.append(toolbar);const fields=document.createElement('div');fields.className='fields';drawFields(fields,s,fieldsFor(s.type));details.append(fields);$('sections').append(details);
+ });
+}
+function download(name,text,type){const blob=new Blob([text],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);}
+function validationIssues(){
+ const warnings=[];
+ if(!data.organization.trim())warnings.push('Add your organization name.');
+ if(!data.subject.trim())warnings.push('Add an email subject.');
+ if(!data.mailingAddress.trim())warnings.push('Add your mailing address.');
+ if(!data.unsubscribe.trim())warnings.push('Add an unsubscribe URL or [UNSUBSCRIBE_URL] placeholder.');
+ for(const [value,label] of [[data.website,'Website'],[data.unsubscribe,'Unsubscribe'],[data.preferences,'Preferences'],[data.contact,'Contact'],[data.archive,'Archive']])if(value&&!isURL(value)&&!isPlaceholder(value))warnings.push(label+': use HTTPS, mailto:, or a bracketed URL placeholder.');
+ if(data.logo&&(!isURL(data.logo,true)||!data.logoAlt.trim()))warnings.push('The logo needs an HTTPS URL and alt text.');
+ for(const s of data.sections.filter(s=>s.enabled)){
+  if(s.type==='photo'&&(!isURL(s.image,true)||!s.alt.trim()))warnings.push('Add a photo URL and alt text, or uncheck the photo section.');
+  if(s.button&&!s.url)warnings.push(labels[s.type]+': add a button URL or clear the button text.');
+  for(const key of ['url','url1','url2','url3'])if(s[key]&&!isURL(s[key])&&!isPlaceholder(s[key]))warnings.push(labels[s.type]+': check '+key+'.');
+ }
+ return warnings;
+}
+function exportAllowed(){const issues=validationIssues();if(issues.length){showStatus(issues.join(' '));return false;}return true;}
+drawFields($('identity'),data,identityFields);drawFields($('opening'),data,openingFields);drawFields($('footer-fields'),data,footerFields);
+for(const [type,label] of Object.entries(labels)){const option=document.createElement('option');option.value=type;option.textContent=label;$('new-type').append(option);}
+$('add').addEventListener('click',()=>{const type=$('new-type').value;const s=JSON.parse(JSON.stringify(templates.find(s=>s.type===type)||{type,eyebrow:labels[type],title:'[Section heading]',body:'[Your text]',button:'',url:''}));s.id='s-'+Date.now()+'-'+Math.random().toString(16).slice(2);s.enabled=true;data.sections.push(s);modified=true;drawSections(s.id);refresh();});
+$('desktop-view').addEventListener('click',()=>{$('email-preview').classList.remove('mobile');$('desktop-view').setAttribute('aria-pressed','true');$('mobile-view').setAttribute('aria-pressed','false');});
+$('mobile-view').addEventListener('click',()=>{$('email-preview').classList.add('mobile');$('desktop-view').setAttribute('aria-pressed','false');$('mobile-view').setAttribute('aria-pressed','true');});
+$('export').addEventListener('click',()=>{if(!exportAllowed())return;download('newsletter-email.html',renderEmail(data),'text/html;charset=utf-8');showStatus('Email HTML downloaded. Replace bracketed fields and connect subscription links in your sending tool.');});
+$('plain').addEventListener('click',()=>{if(!exportAllowed())return;download('newsletter-plain-text.txt',renderText(data),'text/plain;charset=utf-8');showStatus('Plain-text email downloaded. Use the subject shown above in your sending tool.');});
+$('save').addEventListener('click',()=>{
+ const clone=document.documentElement.cloneNode(true);clone.querySelector('#newsletter-data').textContent=JSON.stringify(data,null,2).replace(/</g,'\\u003c');
+ for(const id of ['identity','opening','footer-fields','sections','new-type'])clone.querySelector('#'+id).replaceChildren();
+ clone.querySelector('#email-preview').removeAttribute('srcdoc');clone.querySelector('#status').textContent='';clone.querySelector('#html-source').value='';clone.querySelector('#html-source').textContent='';clone.querySelector('#copy-dialog').removeAttribute('open');
+ download('newsletter-editable-copy.html','<!doctype html>\n'+clone.outerHTML,'text/html;charset=utf-8');modified=false;showStatus('Editable copy downloaded. Open that copy next time to continue with these changes.');
+});
+$('code').addEventListener('click',()=>{if(!exportAllowed())return;$('html-source').value=renderEmail(data);$('copy-status').textContent='';$('copy-dialog').showModal();$('html-source').focus();$('html-source').select();});
+$('close-dialog').addEventListener('click',()=>$('copy-dialog').close());
+$('copy-source').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('html-source').value);$('copy-status').textContent='Copied.';}catch{$('html-source').focus();$('html-source').select();$('copy-status').textContent='Press Ctrl+C (or Command+C) to copy the selected HTML.';}});
+window.addEventListener('beforeunload',event=>{if(modified){event.preventDefault();event.returnValue='';}});
+drawSections();refresh();
+</script>
+</body>
+</html>

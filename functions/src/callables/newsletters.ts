@@ -10,6 +10,8 @@ import { scheduleTestingAvailable } from '../lib/emailSchedules';
 import { parseMailingAudience, previewMailingAudience, resolveMailingAudience } from '../lib/mailingAudience';
 import { createSubscriberCampaign, deliverySettings, newsletterDeliveryReady, reportNewsletterFailure, sendSubscriberCampaign } from '../lib/newsletterDelivery';
 import { mailingRecordId } from '../lib/mailingContacts';
+import { readNewsletterHistory } from '../lib/newsletterHistory';
+import { validateFieldNotes } from '../../../shared/src/fieldNotes';
 import {
   newsletterContent, newsletterSender, newsletterConfigured, newsletterSecrets,
   newsletterEmulated, checkNewsletterSender, createNewsletterTest, sendNewsletterTestCampaign, BrevoFailure,
@@ -28,10 +30,14 @@ function revision(value: unknown): number {
 export const getNewsletterDraft = onCall(secretOptions, async request => {
   const { uid, token } = requireAdmin(request);
   await enforceRateLimit({ key: `newsletterRead:${uid}`, max: 120, windowSeconds: 3600 });
+  if (request.data?.view === 'history' || request.data?.view === 'history-detail') return readNewsletterHistory(request.data);
+  if (request.data?.view !== undefined) throw new HttpsError('invalid-argument', 'Unknown newsletter view.');
   const data = (await draftRef().get()).data();
   return {
     subject: data?.subject || '', body: data?.body || '', revision: data?.revision || 0,
     richDoc: data?.richDoc || null,
+    previewText: data?.previewText || '',
+    fieldNotes: data?.fieldNotes || null,
     lastTest: data?.lastTest || null, sender: newsletterSender,
     testRecipient: sanitizeEmail(token.email), configured: newsletterConfigured(),
     subscriberSendingEnabled: await newsletterDeliveryReady(), lastSend: data?.lastSend || null, schedulingEnabled: scheduleTestingAvailable(),
@@ -51,6 +57,8 @@ export const saveNewsletterDraft = onCall(options, async request => {
     const data = (await tx.get(ref)).data();
     if ((data?.revision || 0) !== expected) throw new HttpsError('aborted', 'Another administrator changed this draft. Reload before saving.');
     if (data?.richDoc && request.data?.richDoc === undefined) throw new HttpsError('failed-precondition', 'Refresh or restart the editor before changing a formatted draft.');
+    if (data?.fieldNotes && request.data?.fieldNotes === undefined) throw new HttpsError('failed-precondition', 'Refresh or restart the editor before changing a Field Notes draft.');
+    if (data?.previewText && request.data?.previewText === undefined) throw new HttpsError('failed-precondition', 'Refresh or restart the editor before changing a draft with preview text.');
     const selected = audience || parseMailingAudience(data?.audience);
     tx.set(ref, { ...content, audience: selected, revision: expected + 1, updatedBy: uid, updatedAt: new Date().toISOString() }, { merge: true });
     return { revision: expected + 1, audience: selected };
@@ -88,7 +96,7 @@ export const sendNewsletterTest = onCall(secretOptions, async request => {
     }
     const content = newsletterContent(data);
     const attempt = { requestId: id, revision: expected, uid, to, subject: content.subject, status: 'pending', at: new Date().toISOString(), campaignId: null, message: '' };
-    tx.create(attemptRef(id), attempt);
+    tx.create(attemptRef(id), { ...attempt, content, sender: newsletterSender });
     tx.set(ref, { lastTest: attempt }, { merge: true });
     return { previous: null, content };
   });
@@ -140,7 +148,13 @@ export const sendNewsletter = onCall({ ...secretOptions, timeoutSeconds: 540 }, 
     if (audience.topic !== 'newsletters') throw new HttpsError('invalid-argument', 'Choose Newsletter as the message type.');
     const content = newsletterContent(data);
     const pending = { requestId: id, uid, revision: expected, status: 'pending', campaignId: null, count: 0, at: new Date().toISOString(), message: 'Preparing newsletter delivery.' };
-    tx.create(attempt, pending); tx.set(draftRef(), { lastSend: pending }, { merge: true });
+    if (content.fieldNotes) {
+      try {
+        validateFieldNotes(content.fieldNotes, true);
+        if (/\[[^\]]*\]/.test(content.subject + content.previewText)) throw new Error('Replace bracketed subject and preview text prompts before sending.');
+      } catch (error) { throw new HttpsError('failed-precondition', (error as Error).message); }
+    }
+    tx.create(attempt, { ...pending, content, sender: newsletterSender }); tx.set(draftRef(), { lastSend: pending }, { merge: true });
     return { previous: null, draft: { content, audience } };
   });
   if (claim.previous) return claim.previous;

@@ -180,6 +180,25 @@ service firebase.storage {
       allow delete: if isAdmin() && isProfileImage(fileName);
     }
 
+    // Shared private library: canonical JSON only; raw HTML is never served.
+    match /newsletterTemplates/{allPaths=**} {
+      allow read: if isAdmin();
+    }
+    match /newsletterTemplates/{fileName} {
+      allow create: if isAdmin()
+        && resource == null
+        && fileName.matches('[0-9]{13}-[a-f0-9-]{36}[.]json')
+        && request.resource.contentType == 'application/json'
+        && request.resource.size > 0 && request.resource.size <= 160 * 1024
+        && request.resource.metadata.keys().hasAll(['createdBy', 'name', 'subject'])
+        && request.resource.metadata.createdBy == request.auth.uid
+        && request.resource.metadata.name is string
+        && request.resource.metadata.name.size() > 0 && request.resource.metadata.name.size() <= 100
+        && request.resource.metadata.subject is string && request.resource.metadata.subject.size() <= 150;
+      allow delete: if isAdmin();
+      allow update: if false;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

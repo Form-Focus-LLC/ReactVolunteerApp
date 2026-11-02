@@ -3,11 +3,11 @@ import AccessibleDialog from '../shared/AccessibleDialog';
 import { callableErrorMessage, manageMailingContactsFn } from '../../libs/callables';
 import type { MailingGroup } from '../../../../shared/src/mailingAudience';
 
-export default function MailingContactSettings({ contacts, groups, onClose, onSaved }: {
-  contacts: any[]; groups: MailingGroup[]; onClose: () => void; onSaved: (message: string) => void;
+export default function MailingContactSettings({ contacts, groups, onClose, onSaved, initialGroupId }: {
+  contacts: any[]; groups: MailingGroup[]; initialGroupId?: string; onClose: () => void; onSaved: (message: string) => void;
 }) {
   const [mode, setMode] = useState<'membership' | 'preferences'>('membership');
-  const [groupId, setGroupId] = useState(groups[0]?.id || '');
+  const [groupId, setGroupId] = useState(initialGroupId || groups[0]?.id || '');
   const [operation, setOperation] = useState('add');
   const [preferences, setPreferences] = useState({ newsletters: contacts.length === 1 && contacts[0].preferences?.newsletters === true,
     reminders: contacts.length === 1 && contacts[0].preferences?.reminders === true });

@@ -440,3 +440,31 @@ production and subscriber sending remain disabled.
 - **"Brevo rejected the SMTP login or key"**: use the SMTP login and SMTP key from Brevo's SMTP & API page, not the sender address or an API key. Check whether Brevo has activated transactional sending.
 - **The admin panel says Brevo SMTP is not configured**: the deployed Functions are missing `BREVO_SMTP_LOGIN` or a nonempty `BREVO_SMTP_KEY`. Correct the missing setting and redeploy the three Functions that bind the secret.
 - **Push button missing**: `VITE_FIREBASE_VAPID_KEY` was not set when Hosting was built, or the browser blocks notifications for the site.
+
+### Newsletter workspace and template library (dev review)
+
+Mailing now has Newsletter, Templates, Sent history, Contacts, Groups, and Email
+settings sections. Newsletter uses Details, Content, and Review & send steps.
+The current draft stays mounted when switching Mailing sections. Preview text
+is persisted and included as an inbox preheader in outgoing email.
+
+The Field Notes starter adapts the owner-supplied designs under
+`docs/design/newsletter/`. It supports section visibility, ordering, duplication,
+events, impact figures, stories, photos, resource links, and phone/desktop
+preview. Unfinished starter prompts block subscriber sending. Test emails stay
+restricted to the verified MFA administrator's address.
+
+Templates can be imported from HTML or newsletter JSON and saved to a private
+Storage library. Editable Field Notes HTML imports preserve its structured data;
+other HTML is reduced to supported formatting. Scripts are never executed.
+Templates are copied into drafts only after explicit replacement confirmation;
+recipient selection is preserved. Image URLs retain the existing first-party
+hosting and description requirements.
+
+Sent history pages through server-recorded newsletter attempts and immediate
+tests. It distinguishes provider acceptance from delivery and includes failed,
+pending, and unknown outcomes. New attempts retain immutable content snapshots;
+older records without snapshots show that limitation instead of borrowing the
+current draft. Individual delivery reports remain under each contact's history.
+All history calls use the existing MFA-admin newsletter callable; clients retain
+no direct Firestore access to these server-only records.

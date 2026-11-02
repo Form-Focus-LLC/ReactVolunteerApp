@@ -3,6 +3,8 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { projectId } from './environment';
 import { validateEmailDocument, emailDocumentHtml, emailDocumentText, type EmailNode } from '../../../shared/src/newsletterDocument';
 import { isDeliveryEvent } from '../../../shared/src/mailingPolicy';
+import { validateFieldNotes, fieldNotesText, type FieldNotesDocument } from '../../../shared/src/fieldNotes';
+import { fieldNotesEmail } from '../../../shared/src/fieldNotesEmail';
 
 // Separate from the SMTP digest credential. Never bind a production key to dev.
 export const brevoApiKey = process.env.WATERSHED_NEWSLETTERS_ENABLED === 'true'
@@ -14,22 +16,30 @@ export const newsletterSender = {
 export const newsletterEmulated = () => process.env.FUNCTIONS_EMULATOR === 'true';
 export const newsletterConfigured = () => newsletterEmulated() || !!brevoApiKey?.value().trim();
 
-export type NewsletterContent = { subject: string; body: string; richDoc?: EmailNode | null };
+export type NewsletterContent = { subject: string; body: string; richDoc?: EmailNode | null; previewText?: string; fieldNotes?: FieldNotesDocument | null };
 export function newsletterContent(data: unknown): NewsletterContent {
   const input = data as Partial<NewsletterContent> | null;
   if (typeof input?.subject !== 'string' || typeof input?.body !== 'string') {
     throw new HttpsError('invalid-argument', 'Enter a subject and message.');
   }
   const subject = input.subject.trim();
+  const previewText = typeof input.previewText === 'string' ? input.previewText.trim() : '';
+  if (input.previewText != null && typeof input.previewText !== 'string'
+    || previewText.length > 160 || /[\x00-\x1f\x7f]/.test(previewText)) {
+    throw new HttpsError('invalid-argument', 'Use preview text of at most 160 characters without control characters.');
+  }
   let richDoc: EmailNode | null = null;
+  let fieldNotes: FieldNotesDocument | null = null;
+  try { if (input.fieldNotes != null) fieldNotes = validateFieldNotes(input.fieldNotes); }
+  catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
   try { if (input.richDoc != null) richDoc = validateEmailDocument(input.richDoc); }
   catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
-  const body = (richDoc ? emailDocumentText(richDoc) : input.body).replace(/\r\n?/g, '\n').trim();
+  const body = (fieldNotes ? fieldNotesText(fieldNotes) : richDoc ? emailDocumentText(richDoc) : input.body).replace(/\r\n?/g, '\n').trim();
   if (!subject || subject.length > 150 || /[\x00-\x1f\x7f]/.test(subject)
     || !body || body.length > 20000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(body)) {
     throw new HttpsError('invalid-argument', 'Use a subject of 1–150 characters and a message of 1–20,000 characters without control characters.');
   }
-  return { subject, body, richDoc };
+  return { subject, body, richDoc, previewText, fieldNotes };
 }
 
 function escapeHtml(value: string): string {
@@ -37,11 +47,13 @@ function escapeHtml(value: string): string {
 }
 
 export function newsletterHtml(content: NewsletterContent): string {
+  if (content.fieldNotes) return fieldNotesEmail(content.fieldNotes, content.subject, content.previewText || '').replace(/(<body[^>]*>)/, '$1<p style="padding:12px;text-align:center;font:12px Arial,sans-serif">TEST PREVIEW — not sent to subscribers</p>');
   // Only a bounded validated document is rendered. Legacy plain text remains
   // escaped; arbitrary HTML, CSS and template variables are never accepted.
   const escape = (value: string) => escapeHtml(value).replaceAll('{', '&#123;').replaceAll('}', '&#125;');
   const body = content.richDoc ? emailDocumentHtml(content.richDoc) : escape(content.body).replaceAll('\n', '<br>');
-  return `<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#243b2b;line-height:1.6;max-width:640px;margin:24px auto;padding:16px"><p>TEST PREVIEW — not sent to subscribers</p><h1>${escape(content.subject)}</h1><div>${body}</div><hr><p>${newsletterSender.name}</p><p>This preview was requested by the administrator receiving it.</p></body></html>`;
+  const preheader = content.previewText ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all" aria-hidden="true">${escape(content.previewText)}</div>` : '';
+  return `<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#243b2b;line-height:1.6;max-width:640px;margin:24px auto;padding:16px">${preheader}<p>TEST PREVIEW — not sent to subscribers</p><h1>${escape(content.subject)}</h1><div>${body}</div><hr><p>${newsletterSender.name}</p><p>This preview was requested by the administrator receiving it.</p></body></html>`;
 }
 
 export class BrevoFailure extends Error {

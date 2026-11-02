@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn(), send: vi.fn(), s
 vi.mock('@runtime/app-context', () => ({ useApp: () => ({ isAdmin: mocks.admin }) }));
 vi.mock('../../src/services/newsletters', () => ({ loadNewsletterDraft: mocks.load, saveNewsletterDraft: mocks.save, sendNewsletterTest: mocks.send, sendNewsletter: mocks.subscribers }));
 vi.mock('../../src/libs/callables', () => ({ manageMailingContactsFn: vi.fn(), callableErrorMessage: (_e: unknown, fallback: string) => fallback }));
+vi.mock('../../src/services/newsletterTemplates', () => ({ saveNewsletterTemplate: vi.fn() }));
 import AdminNewsletter from '../../src/components/admin/AdminNewsletter';
 const draft = { subject: 'Creek cleanup', body: 'Join us Saturday.', revision: 1, lastTest: null, sender: { name: 'Friends of Tillery Street', email: 'no-reply@tillerystreetvolunteers.org' }, testRecipient: 'admin@example.test', configured: true, subscriberSendingEnabled: false };
 beforeEach(() => { mocks.admin = true; mocks.load.mockReset().mockResolvedValue(draft); mocks.save.mockReset(); mocks.send.mockReset(); });
@@ -13,6 +14,8 @@ describe('AdminNewsletter', () => {
     mocks.load.mockResolvedValue({ ...draft, subscriberSendingEnabled: true, audience: { topic: 'newsletters', contactIds: ['one'], groupIds: [] } });
     mocks.subscribers.mockResolvedValue({ revision: 1, count: 1, status: 'accepted', message: 'Accepted for subscribers.' });
     render(<AdminNewsletter />);
+    await screen.findByLabelText('Newsletter subject');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview & test' }));
     const button = await screen.findByRole('button', { name: 'Send newsletter to selected subscribers' });
     expect(button).toBeDisabled();
     const user = userEvent.setup();
@@ -25,7 +28,9 @@ describe('AdminNewsletter', () => {
     mocks.send.mockResolvedValue({ status: 'accepted', revision: 1, campaignId: 5, to: draft.testRecipient, message: 'Brevo accepted the test.' });
     render(<AdminNewsletter />);
     expect(await screen.findByLabelText('Newsletter subject')).toHaveValue(draft.subject);
+    await userEvent.click(screen.getByRole('button', { name: /^2\. Content/ }));
     expect(screen.getByLabelText('Newsletter message')).toHaveTextContent(draft.body);
+    await userEvent.click(screen.getByRole('button', { name: 'Preview & test' }));
     const send = screen.getByRole('button', { name: 'Send test to my email' });
     expect(send).toBeDisabled();
     const user = userEvent.setup();
@@ -38,14 +43,17 @@ describe('AdminNewsletter', () => {
   it('invalidates confirmation on edit and saves before testing', async () => {
     mocks.save.mockResolvedValue({ ...draft, subject: 'Creek cleanup!', revision: 2 });
     render(<AdminNewsletter />);
-    const subject = await screen.findByLabelText('Newsletter subject');
+    await screen.findByLabelText('Newsletter subject');
     const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Preview & test' }));
     await user.click(screen.getByRole('checkbox'));
-    await user.type(subject, '!');
+    await user.click(screen.getByRole('button', { name: /^1\. Details/ }));
+    await user.type(screen.getByLabelText('Newsletter subject'), '!');
+    await user.click(screen.getByRole('button', { name: 'Preview & test' }));
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Send test to my email' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Save newsletter draft' }));
-    expect(mocks.save).toHaveBeenCalledWith({ subject: 'Creek cleanup!', body: draft.body, revision: 1, audience: { topic: 'newsletters', contactIds: [], groupIds: [] }, richDoc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: draft.body }] }] } });
+    expect(mocks.save).toHaveBeenCalledWith({ subject: 'Creek cleanup!', previewText: '', fieldNotes: null, body: draft.body, revision: 1, audience: { topic: 'newsletters', contactIds: [], groupIds: [] }, richDoc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: draft.body }] }] } });
     expect(await screen.findByText('Draft saved. No email was sent.')).toBeInTheDocument();
   });
   it('renders HTML as text and blocks unresolved sends', async () => {
@@ -53,6 +61,7 @@ describe('AdminNewsletter', () => {
     const { container } = render(<AdminNewsletter />);
     await screen.findByLabelText('Newsletter subject');
     expect(container.querySelector('img')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Preview & test' }));
     expect(screen.getByRole('checkbox')).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('automatic resending is blocked');
   });
