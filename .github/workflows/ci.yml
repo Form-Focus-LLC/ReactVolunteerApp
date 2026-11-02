@@ -3,15 +3,81 @@ name: CI
 on:
   pull_request:
     branches: [dev, staging, main]
+    paths-ignore:
+      - 'docs/**'
+      - 'doc/**'
+      - '*.md'
+      - '*.MD'
+      - '**/README.md'
+      - '**/TODO.md'
+      - '**/TODO.txt'
+      - '**/CHANGELOG.md'
+      - '.agents/**'
+      - '.claude/**'
+      - '.vscode/**'
+      - '.editorconfig'
+      - '.github/**/*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE/**'
   push:
     branches: [dev, staging, main]
+    paths-ignore:
+      - 'docs/**'
+      - 'doc/**'
+      - '*.md'
+      - '*.MD'
+      - '**/README.md'
+      - '**/TODO.md'
+      - '**/TODO.txt'
+      - '**/CHANGELOG.md'
+      - '.agents/**'
+      - '.claude/**'
+      - '.vscode/**'
+      - '.editorconfig'
+      - '.github/**/*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE/**'
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect meaningful changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run_full: ${{ steps.detect.outputs.run_full }}
+      deploy: ${{ steps.detect.outputs.deploy }}
+    steps:
+      - name: Check out history for comparison
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22.23.1
+          cache: npm
+          cache-dependency-path: .github/ci-tools/package-lock.json
+
+      - name: Install only the change detector
+        run: npm ci --prefix .github/ci-tools --workspaces=false --ignore-scripts --no-audit
+
+      - name: Compare with previously tested source
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-changes.mjs
+
   checks:
     name: Build and checks
+    needs: changes
+    if: needs.changes.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Share one queue across push, PR, and tagged-release emulator suites.
@@ -57,7 +123,7 @@ jobs:
 
       - name: Verify Firebase/runtime configuration
         run: |
-          node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs scripts/tests/e2e-build.test.mjs
+          node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs scripts/tests/e2e-build.test.mjs scripts/tests/ci-changes.test.mjs
           npm run verify:config
           npm run verify:preview-domains
 
@@ -116,7 +182,8 @@ jobs:
 
   browser:
     name: Browser / ${{ matrix.suite }}
-    needs: checks
+    needs: [changes, checks]
+    if: needs.changes.outputs.run_full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -203,20 +270,30 @@ jobs:
 
   quality-gate:
     name: Quality gate
-    needs: [checks, browser]
+    needs: [changes, checks, browser]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Require successful checks and every browser suite
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUN_FULL: ${{ needs.changes.outputs.run_full }}
           CHECKS_RESULT: ${{ needs.checks.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
-        run: test "$CHECKS_RESULT" = success && test "$BROWSER_RESULT" = success
+        run: |
+          test "$CHANGES_RESULT" = success || exit 1
+          case "$RUN_FULL" in
+            true) test "$CHECKS_RESULT" = success && test "$BROWSER_RESULT" = success ;;
+            false) test "$CHECKS_RESULT" = skipped && test "$BROWSER_RESULT" = skipped ;;
+            *) exit 1 ;;
+          esac
 
   deploy-preview:
     name: Deploy ${{ github.ref_name }} preview
-    needs: quality-gate
+    needs: [changes, quality-gate]
     if: >-
+      always() && needs.quality-gate.result == 'success' &&
+      needs.changes.outputs.deploy == 'true' &&
       github.event_name == 'push' &&
       (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/staging')
     runs-on: ubuntu-latest

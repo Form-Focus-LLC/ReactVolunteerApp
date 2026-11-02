@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { isNonCodePath } from './ci-change-policy.mjs';
 
 // Deliberately narrow: dependencies, shared code, rules, configuration, and
 // workflow changes always take the full deployment path.
 export function isFrontendOnly(files) {
   return files.length > 0 && files.every(file =>
-    ['app/src/', 'app/public/', 'app/tests/unit/', 'app/tests/integration/'].some(prefix => file.startsWith(prefix))
+    isNonCodePath(file) || ['app/src/', 'app/public/', 'app/tests/unit/', 'app/tests/integration/'].some(prefix => file.startsWith(prefix))
     || file === 'app/index.html');
 }
 
@@ -55,7 +56,8 @@ async function hasSuccessfulBackendDeployment(env, run) {
 
 export async function selectScope(env = process.env, diff = changesSince) {
   // Comparing to the previous push would miss backend work from failed runs.
-  // A successful push CI run includes its completed dev deployment.
+  // A successful push CI either completed its dev deployment or proved there
+  // were no deployment inputs changed since a fully tested successful ancestor.
   if (env.GITHUB_REF !== 'refs/heads/dev') return false;
   const url = new URL(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs`);
   url.search = new URLSearchParams({branch:'dev', event:'push', status:'success', per_page:'100'}).toString();

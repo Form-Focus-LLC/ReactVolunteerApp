@@ -16,9 +16,19 @@ React components are bundled together, so this builds a coherent website release
 
 ## Automatic dev deployments
 
-Normal CI retains its full quality gate. Its dev deployment now compares the commit against the most recent successful ancestral **CI push run on dev**, whose deploy job completed successfully. Only changes confined to `app/src/`, `app/public/`, `app/tests/unit/`, `app/tests/integration/`, or `app/index.html` select Hosting-only deployment.
+For changes that require deployment, CI compares the commit against the most recent successful ancestral **CI push run on dev**. That run either completed its deployment or proved that deployment inputs had not changed since a fully tested successful ancestor. Changes confined to `app/src/`, `app/public/`, `app/tests/unit/`, `app/tests/integration/`, or `app/index.html`, together with project notes, select Hosting-only deployment.
 
-Shared/backend code, dependencies, workflow/config changes, unknown paths, missing history, or failed history lookups take the existing full deployment path. Renames are treated as deletion plus addition. Comparing against successful deployment history, rather than the previous commit, prevents a failed backend release from being silently skipped by a later frontend edit. This workflow change itself takes the full path on its first dev release.
+Shared/backend code, dependencies, workflow/config changes mixed with runtime changes, unknown paths, missing history, or failed history lookups take the existing full deployment path. Renames are treated as deletion plus addition. Comparing against successful history, rather than the previous commit, prevents a failed backend release from being silently skipped by a later frontend edit.
+
+## Skipping non-code updates
+
+Push and pull-request CI does not start when every changed path is project documentation (`docs/`, `doc/`, root Markdown, nested README/TODO/CHANGELOG files), agent notes, editor settings, or GitHub issue/PR templates. Mixed documentation and code updates still run. Markdown under application source/public directories remains an application input. Both trigger filters and the detector use the policy in `scripts/ci-change-policy.mjs`, with a test keeping them synchronized.
+
+Source reformatting starts only a small change-detection job, installing a separate locked TypeScript parser rather than the app/Firebase toolchain. It compares parsed JavaScript/TypeScript/TSX and strict JSON against a successful fully tested ancestor. If only formatting and notes changed, builds, emulators, browser tests, and deployment are skipped. Strings, templates, JSX text, automatic semicolons, types, comments and compilation pragmas are preserved conservatively. Unknown formats (including CSS/YAML/HTML), additions/deletions, file mode changes, parsing failures, or unavailable history require full checks. There is no commit-message bypass.
+
+The baseline must have successful build/checks and all seven required browser suites. Earlier formatting-only runs cannot become a substitute for that proof. Formatting after a failed code push therefore still tests the pending code. When the exact commit already passed full CI on another branch, the checks may be reused when synchronizing branches. Explicit reruns request full checks. CI/test-only changes still validate but do not trigger an automatic Firebase deployment. The quality gate fails if detection or required suites fail/cancel.
+
+Explicit `v*.*.*` release tags and manual deployment workflows remain deliberate requests and run normally. GitHub path filters only understand filenames, so formatting changes require the small comparison job; see [GitHub's trigger filtering rules](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore). If required branch checks are introduced later, account for GitHub leaving an entirely path-skipped workflow pending.
 
 Push, pull-request, and tagged-release quality gates share one non-cancelling concurrency group, so only one emulator suite runs at a time across branches and workflows. Its `queue: max` setting keeps up to 100 waiting checks in order instead of replacing the previous pending check. Deployments use separate groups so they can finish independently of these checks.
 

@@ -271,13 +271,13 @@ test('browser files run serially from a reusable build and all gate deployment',
   for (const job of [checks, browser]) {
     assert.deepEqual(job.concurrency, {group:'ci-emulator-checks', queue:'max', 'cancel-in-progress':false});
   }
-  assert.equal(browser.needs, 'checks');
+  assert.deepEqual(browser.needs, ['changes', 'checks']);
   assert.equal(browser.strategy['max-parallel'], 1);
   assert.equal(browser.strategy['fail-fast'], false);
   const files = readdirSync(new URL('../../app/tests/e2e/', import.meta.url))
     .filter(name => name.endsWith('.spec.ts')).map(name => name.replace('.spec.ts', '')).sort();
   assert.deepEqual([...browser.strategy.matrix.suite].sort(), files);
-  assert.deepEqual(gate.needs, ['checks', 'browser']);
+  assert.deepEqual(gate.needs, ['changes', 'checks', 'browser']);
   assert.match(gate.if, /always\(\)/);
   assert.match(gate.steps[0].run, /CHECKS_RESULT.*success.*BROWSER_RESULT.*success/);
   const upload = checks.steps.find(step => step.name === 'Save browser build for retries');
@@ -285,6 +285,6 @@ test('browser files run serially from a reusable build and all gate deployment',
   assert.equal(upload.with.name, download.with.name);
   assert.match(upload.with.name, /github.sha/);
   assert.match(upload.with.path, /functions\/src\/generatedConfig.ts/);
-  assert.equal(workflow.jobs['deploy-preview'].needs, 'quality-gate');
+  assert.deepEqual(workflow.jobs['deploy-preview'].needs, ['changes', 'quality-gate']);
   assert.doesNotMatch(browser.steps.map(step => step.run || '').join('\n'), /npm run (build|lint|typecheck|test:coverage|test:rules)/);
 });

@@ -1,0 +1,7 @@
+{
+  "name": "watershed-ci-change-tools",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": { "typescript": "6.0.3" }
+}
