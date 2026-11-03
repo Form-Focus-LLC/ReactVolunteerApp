@@ -172,7 +172,7 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   const authPort = Number(process.env.E2E_AUTH_PORT || 9099);
   const uid = (await getAdminAuth(adminApp).getUserByEmail(email)).uid;
   await testEnv.withSecurityRulesDisabled(async context => {
-    expect((await context.firestore().doc(`users/${uid}`).get()).data()).toMatchObject({ userName: `e2e_${suffix}`, name: `e2e_${suffix}` });
+    expect((await context.firestore().doc(`users/${uid}`).get()).exists).toBe(false);
   });
   const verification = await page.request.post(`http://127.0.0.1:${authPort}/identitytoolkit.googleapis.com/v1/accounts:update?key=demo-api-key`, {
     headers: { Authorization: 'Bearer owner' },
@@ -181,6 +181,12 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   expect(verification.ok()).toBe(true);
   await page.getByRole('button', { name: /i verified my email/i }).click();
   await expect(page.getByText(/verify your email address before posting/i)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Complete your public profile' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save profile and continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Complete your public profile' })).toHaveCount(0);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().doc(`users/${uid}`).get()).data()).toMatchObject({ userName: `e2e_${suffix}`, name: `e2e_${suffix}` });
+  });
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await page.getByRole('button', { name: /rsvp/i }).click();
