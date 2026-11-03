@@ -20,7 +20,7 @@ import { completeAccountProfile } from '../../src/services/accountService';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.currentUser = { uid: 'member', email: 'private@example.test', emailVerified: true, name: '', userName: '' };
+  h.currentUser = { uid: 'member', email: 'private@example.test', emailVerified: true, name: '', userName: '', getIdToken: vi.fn().mockResolvedValue('fresh-token') };
   h.read.mockResolvedValue({ exists: () => false, data: () => undefined });
   h.initialize.mockResolvedValue({ data: { uid: 'member' } });
   h.update.mockResolvedValue({ data: {} });

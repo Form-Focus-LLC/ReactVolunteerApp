@@ -17,12 +17,18 @@ import { AccountError } from '../../src/services/accountErrors';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.currentUser = { id: 'member', name: 'Legacy Private Name', userName: 'river-friend', email: 'private@example.test' };
+  h.currentUser = { id: 'member', name: 'Legacy Private Name', userName: 'river-friend', email: 'private@example.test', emailVerified: true };
   h.save.mockResolvedValue({ name: 'new-username', userName: 'new-username' });
   h.setUser.mockImplementation(user => { h.currentUser = user; });
 });
 
 describe('username-only account settings', () => {
+  it('keeps username editing locked until the account email is verified', () => {
+    h.currentUser.emailVerified = false;
+    render(<AccountSettings />);
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  });
+
   it('edits and displays only the username, including existing accounts with a separate name', async () => {
     render(<AccountSettings />);
     expect(screen.getByText('@river-friend')).toBeInTheDocument();
