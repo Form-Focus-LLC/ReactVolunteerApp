@@ -97,6 +97,7 @@ export async function updateMailingMembership(ids: string[], data: any, uid: str
         preferenceSource: source, preferenceUpdatedBy: uid, preferenceUpdatedAt: FieldValue.serverTimestamp() });
       else tx.update(doc.ref, { groupIds: data.operation === 'add' ? FieldValue.arrayUnion(data.groupId) : FieldValue.arrayRemove(data.groupId) });
     }
+    tx.set(db.doc('systemState/newsletterDelivery'), { suppressionGeneration: FieldValue.increment(1) }, { merge: true });
     return docs.length;
   });
 }

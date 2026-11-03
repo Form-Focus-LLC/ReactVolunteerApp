@@ -26,7 +26,15 @@ export async function reportNewsletterFailure(operation: string, error: unknown,
 export async function newsletterDeliveryReady(): Promise<boolean> {
   if (!newsletterConfigured()) return false;
   const settings = (await deliverySettings().get()).data();
+  return deliveryStateReady(settings);
+}
+
+function deliveryStateReady(settings: FirebaseFirestore.DocumentData | undefined): boolean {
+  const pending = settings?.pendingSuppressionCount ?? 0;
+  const generation = settings?.suppressionGeneration ?? 0;
   return settings?.enabled === true && settings.trackingDisabledVerified === true
+    && Number.isSafeInteger(pending) && pending === 0
+    && Number.isSafeInteger(generation) && generation >= 0
     && Number.isSafeInteger(settings.folderId) && settings.folderId > 0
     && Number.isSafeInteger(settings.listId) && settings.listId > 0
     && typeof settings.webhookTokenHash === 'string' && /^[a-f0-9]{64}$/.test(settings.webhookTokenHash);
@@ -43,9 +51,21 @@ export async function suppressNewsletterAddress(email: string, event: string): P
     if (!Array.isArray(ids) || ids.length > 200 || ids.some(id => typeof id !== 'string' || id.includes('/'))) throw new Error('Invalid mailing index');
     const marker = db.doc(`mailingSuppressions/${mailingRecordId(email)}`);
     const old = await tx.get(marker);
+    const settings = await tx.get(deliverySettings());
     const docs = ids.length ? await tx.getAll(...ids.map(id => db.doc(`mailingList/${id}`))) : [];
     const effectiveScope = old.exists && old.data()?.scope !== 'newsletters' ? 'all' : scope;
-    tx.set(marker, { scope: effectiveScope, reason: event, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    const incrementable = (value: unknown) => {
+      const current = value ?? 0;
+      if (!Number.isSafeInteger(current) || Number(current) < 0 || Number(current) >= Number.MAX_SAFE_INTEGER) throw new Error('Invalid newsletter suppression state');
+      return Number(current);
+    };
+    tx.set(marker, { scope: effectiveScope, reason: event, providerSyncPending: true,
+      suppressionGeneration: incrementable(old.data()?.suppressionGeneration) + 1,
+      updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    tx.set(deliverySettings(), {
+      suppressionGeneration: incrementable(settings.data()?.suppressionGeneration) + 1,
+      pendingSuppressionCount: incrementable(settings.data()?.pendingSuppressionCount) + (old.data()?.providerSyncPending === true ? 0 : 1),
+    }, { merge: true });
     for (const doc of docs) if (doc.exists && sanitizeEmail(doc.data()?.email) === email) {
       tx.update(doc.ref, { 'preferences.newsletters': false, newsletterUnsubscribedAt: FieldValue.serverTimestamp(),
         ...(effectiveScope === 'all' ? { 'preferences.reminders': false } : {}) });
@@ -53,17 +73,34 @@ export async function suppressNewsletterAddress(email: string, event: string): P
   });
 }
 
-export async function blockBrevoNewsletterAddress(email: string): Promise<void> {
-  if (newsletterEmulated()) return;
-  try { await brevo(`contacts/${encodeURIComponent(email)}`, { emailBlacklisted: true }, 'PUT'); }
-  catch (error) { if (!(error instanceof BrevoFailure) || error.statusCode !== 404) throw error; }
+export async function blockBrevoNewsletterAddress(email: string, suppressionId = mailingRecordId(email)): Promise<void> {
+  const marker = db.doc(`mailingSuppressions/${suppressionId}`);
+  const generation = (await marker.get()).data()?.suppressionGeneration;
+  if (!newsletterEmulated()) {
+    try {
+      await brevo(`contacts/${encodeURIComponent(email)}`, { emailBlacklisted: true }, 'PUT');
+      const verified = await brevo<{ id: number; email: string; emailBlacklisted: boolean }>(`contacts/${encodeURIComponent(email)}`);
+      if (verified.emailBlacklisted !== true || (/^[0-9]+$/.test(email) ? verified.id !== Number(email) : sanitizeEmail(verified.email) !== email)) {
+        throw new BrevoFailure(true, 'Provider suppression is not verified; delivery remains blocked.');
+      }
+    }
+    catch (error) { if (!(error instanceof BrevoFailure) || error.statusCode !== 404) throw error; }
+  }
+  await db.runTransaction(async tx => {
+    const [current, state] = await Promise.all([tx.get(marker), tx.get(deliverySettings())]);
+    if (current.data()?.providerSyncPending !== true || current.data()?.suppressionGeneration !== generation) return;
+    const pending = state.data()?.pendingSuppressionCount;
+    if (!Number.isSafeInteger(pending) || pending < 1) throw new Error('Invalid newsletter suppression synchronization state');
+    tx.update(marker, { providerSyncPending: false, providerSyncedAt: FieldValue.serverTimestamp() });
+    tx.update(deliverySettings(), { pendingSuppressionCount: pending - 1 });
+  });
 }
 
-export async function blockDeletedBrevoContact(id: unknown): Promise<void> {
+export async function blockDeletedBrevoContact(id: unknown, suppressionId: string): Promise<void> {
   if (!Number.isSafeInteger(id) || Number(id) <= 0) throw new Error('Invalid provider contact ID');
   // The numeric provider ID lets deletion reconciliation avoid retaining the
   // raw email address after its local contact/token records are erased.
-  await blockBrevoNewsletterAddress(String(id));
+  await blockBrevoNewsletterAddress(String(id), suppressionId);
 }
 
 export async function newsletterUnsubscribeUrl(email: string): Promise<string> {
@@ -136,8 +173,8 @@ export function subscriberNewsletterHtml(content: NewsletterContent): string {
       '<p><a href="{{ contact.NEWSLETTER_UNSUBSCRIBE_URL }}">Unsubscribe from newsletters</a></p>');
 }
 
-export async function createSubscriberCampaign(content: NewsletterContent, id: string, emails: string[], folderId: number): Promise<{ campaignId: number; count: number }> {
-  if (newsletterEmulated()) return { campaignId: 1, count: emails.length };
+export async function createSubscriberCampaign(content: NewsletterContent, id: string, emails: string[], folderId: number): Promise<{ campaignId: number; listId: number; count: number }> {
+  if (newsletterEmulated()) return { campaignId: 1, listId: 1, count: emails.length };
   const list = await brevo<{ id: number }>('contacts/lists', { name: `Newsletter ${id}`, folderId });
   if (!Number.isSafeInteger(list.id) || list.id <= 0) throw new Error('Invalid provider list');
   let count = 0;
@@ -162,7 +199,73 @@ export async function createSubscriberCampaign(content: NewsletterContent, id: s
     mirrorActive: false,
   });
   if (!Number.isSafeInteger(campaign.id) || campaign.id <= 0) throw new Error('Invalid provider campaign');
-  return { campaignId: campaign.id, count };
+  return { campaignId: campaign.id, listId: list.id, count };
+}
+
+/** One dispatch may prepare its final audience at a time. All suppression
+ * transactions invalidate its generation, including an unsuccessful provider
+ * sync. Never perform provider requests inside a retryable Firestore callback. */
+export async function prepareNewsletterDispatch(id: string, listId: number, emails: string[]): Promise<{ generation: number; count: number }> {
+  const generation = await db.runTransaction(async tx => {
+    const state = (await tx.get(deliverySettings())).data();
+    if (!newsletterConfigured() || !deliveryStateReady(state)
+      || (state?.dispatchLease && state.dispatchLease.expiresAt > Date.now())) {
+      throw new BrevoFailure(true, 'Newsletter delivery is paused or another dispatch is in progress.');
+    }
+    const version = state?.suppressionGeneration ?? 0;
+    if (!Number.isSafeInteger(version) || version < 0) throw new Error('Invalid suppression generation');
+    tx.set(deliverySettings(), { dispatchLease: { id, expiresAt: Date.now() + 10 * 60000, stage: 'preparing' } }, { merge: true });
+    return version;
+  });
+  if (newsletterEmulated()) {
+    const eligible = await Promise.all(emails.map(addressEligible));
+    const count = eligible.filter(Boolean).length;
+    if (!count) throw new BrevoFailure(true, 'No eligible newsletter recipients remain.');
+    return { generation, count };
+  }
+  const wanted = new Set(emails);
+  const members = async () => {
+    const page = await brevo<{ contacts?: { email: string; emailBlacklisted: boolean }[]; count: number }>(`contacts/lists/${listId}/contacts?limit=500`);
+    const actual = page.contacts || [];
+    const addresses = actual.map(contact => sanitizeEmail(contact.email));
+    if (actual.length !== page.count || actual.length > 200 || new Set(addresses).size !== addresses.length
+      || actual.some((contact, index) => !addresses[index] || !wanted.has(addresses[index]) || typeof contact.emailBlacklisted !== 'boolean')) {
+      throw new BrevoFailure(true, 'Provider audience changed; review the campaign before another send.');
+    }
+    return actual;
+  };
+  for (const contact of await members()) {
+    const email = sanitizeEmail(contact.email);
+    if (contact.emailBlacklisted || !await addressEligible(email)) {
+      await brevo(`contacts/lists/${listId}/contacts/remove`, { emails: [email] });
+    }
+  }
+  const final = await members();
+  for (const contact of final) if (contact.emailBlacklisted || !await addressEligible(sanitizeEmail(contact.email))) {
+    throw new BrevoFailure(true, 'A recipient opted out while preparing delivery. No send was submitted.');
+  }
+  if (!final.length) throw new BrevoFailure(true, 'No eligible newsletter recipients remain.');
+  return { generation, count: final.length };
+}
+
+export async function authorizeNewsletterDispatch(id: string, generation: number): Promise<void> {
+  await db.runTransaction(async tx => {
+    const state = (await tx.get(deliverySettings())).data();
+    if (!newsletterConfigured() || !deliveryStateReady(state) || state?.dispatchLease?.id !== id
+      || state.dispatchLease.stage !== 'preparing' || state.dispatchLease.expiresAt <= Date.now()
+      || (state.suppressionGeneration ?? 0) !== generation) {
+      throw new BrevoFailure(true, 'Delivery was paused or consent changed before dispatch. No send was submitted.');
+    }
+    tx.update(deliverySettings(), { 'dispatchLease.stage': 'dispatching' });
+    tx.update(db.doc(`newsletterSendAttempts/${id}`), { dispatchStartedAt: new Date().toISOString() });
+  });
+}
+
+export async function releaseNewsletterDispatch(id: string): Promise<void> {
+  await db.runTransaction(async tx => {
+    const state = (await tx.get(deliverySettings())).data();
+    if (state?.dispatchLease?.id === id) tx.update(deliverySettings(), { dispatchLease: FieldValue.delete() });
+  });
 }
 
 export async function sendSubscriberCampaign(campaignId: number): Promise<void> {

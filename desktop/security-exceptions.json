@@ -1,0 +1,12 @@
+{
+  "reviewedAt": "2026-11-02",
+  "expiresAt": "2026-12-02T00:00:00Z",
+  "advisories": [
+    {
+      "package": "minimatch",
+      "severity": "moderate",
+      "url": "https://github.com/advisories/GHSA-g3hv-75wg-m249",
+      "reason": "Electron Builder packaging graph; glob patterns come from reviewed repository configuration. Never accept user-supplied patterns. Keep stable parent tools and review compatible upstream updates before expiry."
+    }
+  ]
+}

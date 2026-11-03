@@ -131,9 +131,11 @@ Read, everything else None. Dev reminder-send tests additionally need
 Transactional email All. Never paste keys into source or logs.
 
 `WATERSHED_NEWSLETTERS_ENABLED=true` binds the API secret but does **not** enable
-subscriber sending. The server-only `systemState/newsletterDelivery` record also
+newsletter sending. The server-only `systemState/newsletterDelivery` record also
 requires `enabled=true`, verified tracking settings, provider folder/list IDs,
-and a hashed webhook secret. Deployment has 98 Functions; the API key is bound to
+and a hashed webhook secret. The switch applies to both subscriber sends and
+immediate/scheduled newsletter test emails. Unresolved suppression synchronization
+also blocks delivery. Deployment has 98 Functions; the API key is bound to
 `getNewsletterDraft`, `sendNewsletterTest`, `dispatchScheduledEmails`,
 `getMailingContactHistory`, `sendNewsletter`, `unsubscribeNewsletter`, and
 `reconcileNewsletterContacts`. Only the notify identity receives secret access.
@@ -168,6 +170,27 @@ server-only; mailing/account deletion removes their local mappings. Newsletter
 unsubscribes preserve reminders; hard-bounce blocks apply to both. Legacy/global
 suppression always takes precedence. The authenticated webhook is replay-safe;
 reconciliation checks up to 25 address-index records every 15 minutes.
+It first retries up to 25 pending suppressions and clears their delivery block
+only after a provider readback verifies the block (or the contact is absent).
+Repeated or concurrent opt-outs cannot clear a newer pending synchronization.
+
+Subscriber dispatch takes an exclusive preparation lease, rechecks/removes
+ineligible provider-list members, then atomically authorizes dispatch only if the
+suppression generation and delivery settings have not changed. Opt-outs committed
+before that authorization invalidate the prepared campaign. An opt-out after the
+dispatch authorization cannot recall mail already being submitted to the provider;
+there is no distributed transaction with Brevo and no automatic resend after an
+ambiguous result.
+
+Completed test-attempt records are kept for 90 days. Completed subscriber-attempt
+message copies and subjects are removed after 90 days, actor UIDs after 365 days;
+minimal request/campaign outcome records remain to prevent replay. Pending/unknown
+attempts retain reconciliation evidence until an operator resolves them. A bounded
+50-record scan per history collection runs with reconciliation, including legacy
+records. Administrator audit records expire after 365 days using Firestore TTL;
+existing records need the reviewed `scripts/backfill-admin-audit-expiry.mjs` migration.
+Reusable private templates remain until an administrator deletes them because
+they are active reusable assets, not delivery logs.
 
 Release gates: focused mailing unit/browser/emulator tests, runtime-identity and
 development-isolation checks, full GitHub CI, production backend deployment, then
@@ -181,9 +204,11 @@ checks the live HTTP boundaries, webhook, recent synchronization, no-tracking
 attributes, unsubscribe links, and alert policy before enabling the send button.
 It does not send a newsletter.
 
-Owner hold: do not send newsletters or test emails during this rollout. Leave
-`systemState/newsletterDelivery.enabled=false` after deployment and live checks;
-do not run `--enable` until the owner explicitly asks to enable sending.
+The owner authorized production newsletter delivery on November 2, 2026. Keep
+`systemState/newsletterDelivery.enabled=false` through the backend and Hosting
+deployments and live checks, then enable it through `--verify-live --enable`.
+Enabling the switch does not itself send a newsletter or test email; those
+remain deliberate administrator actions.
 
 Local validation before CI: 473 application tests, 14 focused mailing browser/
 emulator tests, and 27 desktop tests passed. The Linux AppImage was rebuilt with

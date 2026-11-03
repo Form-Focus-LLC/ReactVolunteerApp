@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ brevo: vi.fn(), get: vi.fn(), set: vi.fn(), create: vi.fn() }));
 vi.mock('../../../functions/src/lib/firebaseAdmin', () => ({ db: {
-  doc: (path: string) => ({ path }), collection: (name: string) => ({ doc: (id: string) => ({ path: `${name}/${id}`, set: mocks.set }) }),
+  doc: (path: string) => ({ path, get: mocks.get }), collection: (name: string) => ({ doc: (id: string) => ({ path: `${name}/${id}`, set: mocks.set }) }),
   runTransaction: (fn: (tx: unknown) => unknown) => fn({ get: mocks.get, set: mocks.set, create: mocks.create }),
 } }));
 vi.mock('../../../functions/src/lib/brevoCampaigns', async importOriginal => ({
@@ -42,10 +42,12 @@ describe('Newsletter delivery safeguards', () => {
     expect(mocks.set).toHaveBeenCalledWith({ brevoContactId: 7 }, { merge: true });
   });
   it('propagates deleted-contact blocks using a provider ID without a retained email', async () => {
-    mocks.brevo.mockResolvedValue(undefined);
-    await blockDeletedBrevoContact(7);
-    expect(mocks.brevo).toHaveBeenCalledExactlyOnceWith('contacts/7', { emailBlacklisted: true }, 'PUT');
-    await expect(blockDeletedBrevoContact('../contacts')).rejects.toThrow('Invalid provider contact ID');
+    mocks.get.mockResolvedValue({ data: () => undefined });
+    mocks.brevo.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ id: 7, emailBlacklisted: true });
+    await blockDeletedBrevoContact(7, 'csv-digest');
+    expect(mocks.brevo).toHaveBeenNthCalledWith(1, 'contacts/7', { emailBlacklisted: true }, 'PUT');
+    expect(mocks.brevo).toHaveBeenNthCalledWith(2, 'contacts/7');
+    await expect(blockDeletedBrevoContact('../contacts', 'csv-digest')).rejects.toThrow('Invalid provider contact ID');
   });
   it('fails closed when the provider ignores the privacy attribute', async () => {
     mocks.get.mockResolvedValue({ data: () => ({ token: 'a'.repeat(64) }) });

@@ -11,7 +11,7 @@ export type NewsletterTest = {
 export type NewsletterDraft = {
   subject: string; body: string; revision: number; lastTest: NewsletterTest | null;
   sender: { name: string; email: string }; testRecipient: string;
-  configured: boolean; subscriberSendingEnabled: boolean;
+  configured: boolean; testSendingEnabled?: boolean; subscriberSendingEnabled: boolean;
   lastSend?: Omit<NewsletterTest, 'to'> & { count: number };
   schedulingEnabled?: boolean;
   audience?: MailingAudience;

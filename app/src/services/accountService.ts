@@ -103,6 +103,7 @@ export function sanitizeAccountProfile(input: { userName?: string }) {
 export async function updateAccountProfile(profile: { userName?: string }): Promise<{ name: string; userName: string }> {
   const user = auth.currentUser;
   if (!user) throw new AccountNotSignedInError();
+  if (!user.emailVerified) throw new AccountError('account/unverified', 'Verify your email before changing your username.');
 
   const clean = sanitizeAccountProfile(profile);
 
@@ -115,6 +116,7 @@ export async function completeAccountProfile(profile?: { userName?: string }): P
   const user = auth.currentUser;
   if (!user) throw new AccountNotSignedInError();
   if (!user.emailVerified) throw new AccountError('account/unverified', 'Verify your email before completing your profile.');
+  await user.getIdToken(true);
   const clean = profile ? sanitizeAccountProfile(profile) : undefined;
   const snap = await getDocFromServer(doc(db, 'users', user.uid));
   if (auth.currentUser?.uid !== user.uid) throw new AccountNotSignedInError();

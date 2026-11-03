@@ -7,9 +7,19 @@ vi.mock('../../src/services/newsletters', () => ({ loadNewsletterDraft: mocks.lo
 vi.mock('../../src/libs/callables', () => ({ manageMailingContactsFn: vi.fn(), callableErrorMessage: (_e: unknown, fallback: string) => fallback }));
 vi.mock('../../src/services/newsletterTemplates', () => ({ saveNewsletterTemplate: vi.fn() }));
 import AdminNewsletter from '../../src/components/admin/AdminNewsletter';
-const draft = { subject: 'Creek cleanup', body: 'Join us Saturday.', revision: 1, lastTest: null, sender: { name: 'Friends of Tillery Street', email: 'no-reply@tillerystreetvolunteers.org' }, testRecipient: 'admin@example.test', configured: true, subscriberSendingEnabled: false };
+const draft = { subject: 'Creek cleanup', body: 'Join us Saturday.', revision: 1, lastTest: null, sender: { name: 'Friends of Tillery Street', email: 'no-reply@tillerystreetvolunteers.org' }, testRecipient: 'admin@example.test', configured: true, testSendingEnabled: true, subscriberSendingEnabled: false };
 beforeEach(() => { mocks.admin = true; mocks.load.mockReset().mockResolvedValue(draft); mocks.save.mockReset(); mocks.send.mockReset(); });
 describe('AdminNewsletter', () => {
+  it('blocks test confirmation when delivery is paused even with a configured provider', async () => {
+    mocks.load.mockResolvedValue({ ...draft, testSendingEnabled: false });
+    render(<AdminNewsletter />);
+    await screen.findByLabelText('Newsletter subject');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview & test' }));
+    expect(screen.getByText('Newsletter delivery is paused, including test emails.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send test to my email' })).toBeDisabled();
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
   it('requires separate subscriber confirmation and blocks a repeated revision', async () => {
     mocks.load.mockResolvedValue({ ...draft, subscriberSendingEnabled: true, audience: { topic: 'newsletters', contactIds: ['one'], groupIds: [] } });
     mocks.subscribers.mockResolvedValue({ revision: 1, count: 1, status: 'accepted', message: 'Accepted for subscribers.' });

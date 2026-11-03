@@ -214,7 +214,7 @@ export async function deleteAccountData(uid: string, fallbackEmail = ''): Promis
       const [privateAddress, draft] = await Promise.all([tx.get(privateRef), tx.get(db.doc('newsletterDrafts/current'))]);
       if (['pending', 'unknown'].includes(draft.data()?.lastSend?.status)) throw new Error('A newsletter send needs reconciliation before account removal.');
       const token = privateAddress.data()?.token;
-      tx.set(db.doc(`mailingSuppressions/${mailingRecordId(address)}`), { reason: 'account-deletion' });
+      tx.set(db.doc(`mailingSuppressions/${mailingRecordId(address)}`), { reason: 'account-deletion', scope: 'all' }, { merge: true });
       if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) tx.delete(db.doc(`newsletterUnsubscribeTokens/${createHash('sha256').update(token).digest('hex')}`));
       tx.delete(privateRef);
     });

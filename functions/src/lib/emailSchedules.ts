@@ -7,6 +7,7 @@ import { mailingRecordId } from './mailingContacts';
 import { mailingSuppressed } from '../../../shared/src/mailingPolicy';
 import { dayBeforeEventReminder } from '../shared';
 import { BrevoFailure, checkNewsletterSender, createNewsletterTest, newsletterEmulated, sendEventReminderTest, sendNewsletterTestCampaign } from './brevoCampaigns';
+import { newsletterDeliveryReady } from './newsletterDelivery';
 
 export const emailSchedules = () => db.collection('emailSchedules');
 export const scheduleTestingAvailable = () => newsletterEmulated() || projectId === 'tillerystreettrail-dev';
@@ -89,8 +90,10 @@ export async function processEmailSchedule(ref: FirebaseFirestore.DocumentRefere
   try {
     await checkNewsletterSender();
     if (claimed.kind === 'newsletter-test') {
+      if (!await newsletterDeliveryReady()) throw new BrevoFailure(true, 'Newsletter delivery is paused, including scheduled tests.');
       campaignId = await createNewsletterTest({ subject: claimed.subject, body: claimed.body, richDoc: claimed.richDoc || null, fieldNotes: claimed.fieldNotes || null, previewText: claimed.previewText || '' }, ref.id);
       await ref.update({ campaignId });
+      if (!await newsletterDeliveryReady()) throw new BrevoFailure(true, 'Newsletter delivery was paused before the scheduled test send.');
       await sendNewsletterTestCampaign(campaignId, claimed.to);
     } else if (claimed.kind === 'event-reminder') {
       const event = claimed.event!;

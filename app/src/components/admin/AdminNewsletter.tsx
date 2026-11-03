@@ -77,7 +77,7 @@ export default function AdminNewsletter({ groups = [], template, onTemplateHandl
     finally { busyRef.current = false; setBusy(false); }
   }
   async function test() {
-    if (!saved || dirty || !confirmed || unresolved || busyRef.current) return;
+    if (!saved || saved.testSendingEnabled !== true || dirty || !confirmed || unresolved || busyRef.current) return;
     busyRef.current = true; setBusy(true); setError(''); setMessage(''); setConfirmed(false);
     try {
       const lastTest = await sendNewsletterTest(saved.revision);
@@ -190,9 +190,10 @@ export default function AdminNewsletter({ groups = [], template, onTemplateHandl
           <section className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6"><h3 className="mb-4 text-lg font-semibold">Recipients</h3>
             <MailingAudiencePicker value={audience} contacts={mailingList} groups={groups} disabled={busy} onChange={value => { setAudience(value); setConfirmed(false); }} /></section>
           <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5 sm:p-6"><h3 className="text-lg font-semibold">Send a test to yourself</h3>
+            {saved.testSendingEnabled !== true && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Newsletter delivery is paused, including test emails.</p>}
             {dirty && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Unsaved changes. Save before sending a test.</p>}
-            <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={confirmed} disabled={busy || dirty || !!unresolved || !saved.configured || !saved.revision} onChange={event => setConfirmed(event.target.checked)} />Send one real test email to my verified admin address: {saved.testRecipient}. No subscribers will receive it.</label>
-            <button type="button" onClick={test} disabled={busy || dirty || !confirmed || !!unresolved || !saved.configured} className={secondary}>Send test to my email</button>
+            <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={confirmed} disabled={busy || dirty || !!unresolved || !saved.configured || saved.testSendingEnabled !== true || !saved.revision} onChange={event => setConfirmed(event.target.checked)} />Send one real test email to my verified admin address: {saved.testRecipient}. No subscribers will receive it.</label>
+            <button type="button" onClick={test} disabled={busy || dirty || !confirmed || !!unresolved || !saved.configured || saved.testSendingEnabled !== true} className={secondary}>Send test to my email</button>
             {saved.lastTest && <div aria-label="Last newsletter test" className="space-y-1 border-t pt-3 text-sm text-stone-600"><p>Last test: {saved.lastTest.status} · draft revision {saved.lastTest.revision} · {saved.lastTest.to}</p>{saved.lastTest.campaignId && <p>Brevo campaign ID: {saved.lastTest.campaignId}</p>}<p>{saved.lastTest.message}</p>{unresolved && <p role="alert">Test result is unconfirmed. Check Brevo before retrying; automatic resending is blocked.</p>}</div>}
           </section>
           <section aria-label="Send newsletter to subscribers" className="space-y-4 rounded-2xl border border-emerald-800 bg-white p-5 sm:p-6"><h3 className="text-lg font-semibold">Send to subscribers</h3>

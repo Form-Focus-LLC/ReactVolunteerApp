@@ -287,14 +287,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const user = existing?.email === cleanEmail && !currentUser?.userName
         ? existing
         : (await createUserWithEmailAndPassword(auth, cleanEmail, authForm.password)).user;
-      const result = await initializeAccountProfileFn({});
-      const cleanUserName = sanitizeUserName((result.data as { userName?: string })?.userName);
-      if (!cleanUserName) throw new Error('Could not finish profile setup. Please try again.');
+      // Firebase needs an Auth account to deliver verification. Public profile
+      // creation and username reservation wait for a verified, refreshed token.
+      let cleanUserName = '';
+      if (user.emailVerified) {
+        await user.getIdToken(true);
+        const result = await initializeAccountProfileFn({});
+        cleanUserName = sanitizeUserName((result.data as { userName?: string })?.userName);
+        if (!cleanUserName) throw new Error('Could not finish profile setup. Please try again.');
+      }
       setCurrentUser({
         id: user.uid, name: cleanUserName, userName: cleanUserName,
         email: cleanEmail, emailVerified: user.emailVerified === true,
         moderated: false, reportedContent: {},
-        profileStatus: 'active',
+        profileStatus: user.emailVerified ? 'active' : 'missing',
       });
       if (!user.emailVerified) {
         try { await sendEmailVerification(user); }

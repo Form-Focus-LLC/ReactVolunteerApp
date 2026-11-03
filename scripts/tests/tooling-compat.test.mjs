@@ -25,4 +25,3 @@ test('Firebase and archive file selection retain nested files and exclusion rule
     assert.deepEqual(file.expand({ cwd: dir }, ['public/*', '!**/*.js']).sort(), ['public/index.html']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-

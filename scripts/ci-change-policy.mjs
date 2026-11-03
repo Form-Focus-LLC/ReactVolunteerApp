@@ -24,5 +24,5 @@ export const isNonCodePath = file => ignored.some(pattern => pattern.test(file))
 export function isDeploymentInput(file) {
   return !isNonCodePath(file) && !file.startsWith('.github/')
     && !file.startsWith('scripts/tests/') && !file.startsWith('app/tests/')
-    && !['scripts/ci-change-policy.mjs', 'scripts/ci-changes.mjs', 'scripts/frontend-release-scope.mjs'].includes(file);
+    && !['scripts/ci-change-policy.mjs', 'scripts/ci-changes.mjs', 'scripts/check-ci-whitespace.mjs', 'scripts/frontend-release-scope.mjs'].includes(file);
 }

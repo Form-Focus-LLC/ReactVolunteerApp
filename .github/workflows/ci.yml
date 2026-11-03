@@ -54,12 +54,12 @@ jobs:
       deploy: ${{ steps.detect.outputs.deploy }}
     steps:
       - name: Check out history for comparison
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.1
           cache: npm
@@ -67,6 +67,9 @@ jobs:
 
       - name: Install only the change detector
         run: npm ci --prefix .github/ci-tools --workspaces=false --ignore-scripts --no-audit
+
+      - name: Check changed-line whitespace
+        run: node scripts/check-ci-whitespace.mjs
 
       - name: Compare with previously tested source
         id: detect
@@ -89,10 +92,10 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.1
           cache: npm
@@ -102,7 +105,7 @@ jobs:
             functions/package-lock.json
 
       - name: Set up Java for Firebase emulators
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: '21'
@@ -123,7 +126,7 @@ jobs:
 
       - name: Verify Firebase/runtime configuration
         run: |
-          node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs scripts/tests/e2e-build.test.mjs scripts/tests/ci-changes.test.mjs
+          node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs scripts/tests/e2e-build.test.mjs scripts/tests/ci-changes.test.mjs scripts/tests/desktop-security-audit.test.mjs
           npm run verify:config
           npm run verify:preview-domains
 
@@ -168,7 +171,7 @@ jobs:
           npm run build:renderer --workspace @watershed/desktop
 
       - name: Save browser build for retries
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-build-${{ github.sha }}
           path: |
@@ -206,10 +209,10 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Check out source
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.1
           cache: npm
@@ -218,7 +221,7 @@ jobs:
             functions/package-lock.json
 
       - name: Set up Java for Firebase emulators
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: '21'
@@ -234,7 +237,7 @@ jobs:
           emulators: 'true'
 
       - name: Restore this run's verified browser build
-        uses: actions/download-artifact@v8.0.2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: e2e-build-${{ github.sha }}
           path: .
@@ -257,7 +260,7 @@ jobs:
 
       - name: Upload browser-test artifacts on failure
         if: ${{ failure() || cancelled() || steps.isolated.outcome == 'failure' }}
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-${{ matrix.suite }}
           path: |
@@ -323,13 +326,13 @@ jobs:
 
     steps:
       - name: Check out the verified commit
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.1
           cache: npm
@@ -365,7 +368,7 @@ jobs:
         run: npm ci --no-audit
 
       - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}

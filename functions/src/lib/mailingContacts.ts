@@ -39,6 +39,7 @@ export async function archiveMailingContacts(ids: string[], actor: string): Prom
         contactId: data.contactId || doc.id });
       changed++;
     }
+    if (changed) tx.set(db.doc('systemState/newsletterDelivery'), { suppressionGeneration: FieldValue.increment(1) }, { merge: true });
     return changed;
   });
 }
@@ -71,7 +72,7 @@ export async function deleteMailingContacts(ids: string[]): Promise<number> {
       }
       // All send claims/imports read this marker. It contains no name, raw
       // address, UID, or history, but its digest is still pseudonymous data.
-      if (email) tx.set(db.doc(`mailingSuppressions/${mailingRecordId(email)}`), { reason: 'admin-deletion' });
+      if (email) tx.set(db.doc(`mailingSuppressions/${mailingRecordId(email)}`), { reason: 'admin-deletion', scope: 'all' }, { merge: true });
       const token = privateAddress.data()?.token;
       if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token)) tx.delete(db.doc(`newsletterUnsubscribeTokens/${createHash('sha256').update(token).digest('hex')}`));
       tx.delete(privateAddress.ref);

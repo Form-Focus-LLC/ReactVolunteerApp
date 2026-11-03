@@ -154,6 +154,12 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "adminAuditLogs",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "errorLogs",
       "fieldPath": "expireAt",
       "ttl": true,

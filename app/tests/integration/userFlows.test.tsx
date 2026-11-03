@@ -583,7 +583,7 @@ describe('authentication flows', () => {
     expect(screen.queryByPlaceholderText('Confirm Password')).not.toBeInTheDocument();
   });
 
-  it('creates an account in Firebase Auth, initializes its profile, and sends verification', async () => {
+  it('creates a pending Auth account and sends verification without reserving a username', async () => {
     renderWithProvider(<AuthHarness mode="signup" />);
     const user = userEvent.setup();
 
@@ -594,10 +594,11 @@ describe('authentication flows', () => {
     await user.type(screen.getByPlaceholderText('Confirm Password'), 'secret123456789');
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
-    await waitFor(() => expect(mocks.initializeAccountProfileFn).toHaveBeenCalledWith({}));
+    await waitFor(() => expect(mocks.sendEmailVerification).toHaveBeenCalledWith(expect.objectContaining({ uid: 'new-user' })));
+    expect(mocks.initializeAccountProfileFn).not.toHaveBeenCalled();
     expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith({}, 'jane@example.com', 'secret123456789');
     expect(mocks.sendEmailVerification).toHaveBeenCalledWith(expect.objectContaining({ uid: 'new-user' }));
-    expect(screen.getByLabelText('Assigned username')).toHaveTextContent('jane-2');
+    expect(screen.getByLabelText('Assigned username')).toBeEmptyDOMElement();
   });
 
   it('keeps the sign-in modal open with a friendly error on auth failure', async () => {

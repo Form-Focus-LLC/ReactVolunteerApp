@@ -26,6 +26,7 @@ test.beforeAll(() => {
 test.beforeEach(async () => {
   expect((await fetch(`http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/demo-watershed/databases/(default)/documents`, { method: 'DELETE' })).ok).toBe(true);
   await backend.db.doc('users/admin').set({ role: 'admin', email: 'admin@example.test' });
+  await backend.db.doc('systemState/newsletterDelivery').set({ enabled: true, trackingDisabledVerified: true, folderId: 1, listId: 2, webhookTokenHash: 'a'.repeat(64) });
   await backend.adminAuth.deleteUser('admin').catch(error => { if (error.code !== 'auth/user-not-found') throw error; });
   await backend.adminAuth.createUser({ uid: 'admin', email: 'admin@example.test', emailVerified: true });
   await backend.adminAuth.setCustomUserClaims('admin', { admin: true });
@@ -52,6 +53,13 @@ test('email scheduling preserves uncertain outcomes without automatic retry', as
   await scheduling.processEmailSchedule(ref); await scheduling.processEmailSchedule(ref);
   expect(sends).toBe(1);
   expect((await ref.get()).data()).toMatchObject({ status: 'unknown' });
+});
+test('scheduled newsletter tests honor the global delivery hold', async () => {
+  await backend.db.doc('systemState/newsletterDelivery').update({ enabled: false });
+  const ref = await seed();
+  await scheduling.processEmailSchedule(ref);
+  expect(sends).toBe(0);
+  expect((await ref.get()).data()?.status).toBe('failed');
 });
 test('email scheduling skips stale work and revoked recipients', async () => {
   const ref = await seed({ dueAt: new Date(Date.now() - 3600000).toISOString() });

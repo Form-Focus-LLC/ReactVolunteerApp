@@ -106,7 +106,7 @@ export default function AccountSettings() {
                 </div>
               </div>
               {!editingProfile && (
-                <button onClick={handleStartEditProfile} className="text-xs text-teal-600 hover:text-teal-700 font-medium">Edit</button>
+                <button onClick={handleStartEditProfile} disabled={!currentUser.emailVerified} className="text-xs text-teal-600 hover:text-teal-700 font-medium disabled:opacity-50">Edit</button>
               )}
             </div>
           </div>

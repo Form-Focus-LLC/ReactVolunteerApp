@@ -1,6 +1,6 @@
 import type { CallableRequest } from 'firebase-functions/v2/https';
 import { reportOperationalError } from './operationalError';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { db } from './firebaseAdmin';
 import { requireAdmin } from './guards';
 import { resolveLogActor } from './logActor';
@@ -80,6 +80,7 @@ export async function recordAdminAction(request: CallableRequest, event: AdminAu
       details: cleanDetails(event.details),
       status: 'succeeded',
       createdAt: FieldValue.serverTimestamp(),
+      expireAt: Timestamp.fromMillis(Date.now() + 365 * 86400000),
     });
   } catch (error) {
     await reportOperationalError(error, 'adminAudit.persist', { source: 'functions/src/lib/adminAudit.ts', operation: action, stage: 'persist-completed-admin-action' });

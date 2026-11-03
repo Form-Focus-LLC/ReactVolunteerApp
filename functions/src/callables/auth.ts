@@ -2,7 +2,7 @@ import { observedOnCall, reportOperationalError } from '../lib/operationalError'
 import { HttpsError } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { identityCallableOptions as callableOptions } from '../lib/options';
-import { requireAuth } from '../lib/guards';
+import { requireAuth, requireVerifiedEmail } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { db, adminAuth } from '../lib/firebaseAdmin';
 import { requireActiveUserProfile } from '../lib/userProfile';
@@ -37,7 +37,7 @@ export const createAccount = observedOnCall('createAccount', 'functions/src/call
 });
 
 export const initializeAccountProfile = observedOnCall('initializeAccountProfile', 'functions/src/callables/auth.ts', callableOptions, async (request) => {
-  const { uid, token } = requireAuth(request);
+  const { uid, token } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `initializeProfile:${uid}`, max: 10, windowSeconds: 3600 });
 
   // Recovery is explicit, not a side effect of posting. A still-valid ID token
@@ -51,6 +51,9 @@ export const initializeAccountProfile = observedOnCall('initializeAccountProfile
   if (authUser.disabled || (authUser.tokensValidAfterTime
     && Number(token.auth_time || 0) * 1000 < Date.parse(authUser.tokensValidAfterTime))) {
     throw new HttpsError('failed-precondition', 'Please sign in again before completing your profile.');
+  }
+  if (!authUser.emailVerified || sanitizeEmail(authUser.email) !== sanitizeEmail(token.email)) {
+    throw new HttpsError('permission-denied', 'Verify your current email and refresh your session before completing your profile.');
   }
 
   const { userName } = request.data ?? {};
@@ -126,8 +129,14 @@ export const initializeAccountProfile = observedOnCall('initializeAccountProfile
 });
 
 export const updateAccountProfile = observedOnCall('updateAccountProfile', 'functions/src/callables/auth.ts', callableOptions, async (request) => {
-  const { uid } = requireAuth(request);
+  const { uid, token } = requireVerifiedEmail(request);
   await enforceRateLimit({ key: `updateProfile:${uid}`, max: 20, windowSeconds: 3600 });
+  const account = await adminAuth.getUser(uid);
+  const accountEmail = sanitizeEmail(account.email);
+  if (account.disabled || !account.emailVerified || !accountEmail || accountEmail !== sanitizeEmail(token.email)
+    || (account.tokensValidAfterTime && Number(token.auth_time || 0) * 1000 < Date.parse(account.tokensValidAfterTime))) {
+    throw new HttpsError('permission-denied', 'Verify your current email and sign in again before updating your profile.');
+  }
   await requireActiveUserProfile(uid);
 
   const cleanUserName = sanitizeUserName(request.data?.userName);

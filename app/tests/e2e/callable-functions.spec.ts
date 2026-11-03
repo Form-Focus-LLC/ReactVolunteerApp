@@ -439,6 +439,9 @@ test('newsletter drafts and tests enforce MFA, revisions and recipient isolation
   await expectCallableError(request, 'saveNewsletterDraft', { ...content, revision: 1, subject: 'bad\nheader' }, admin.token, /control characters/i);
   const attempt = { revision: 1, requestId: randomUUID(), confirmed: true, to: 'someone-else@example.test', recipients: ['someone-else@example.test'] };
   await expectCallableError(request, 'sendNewsletterTest', { ...attempt, confirmed: false }, admin.token, /confirm/i);
+  await expectCallableError(request, 'sendNewsletterTest', attempt, admin.token, /paused/i);
+  expect(await collectionData('newsletterTestAttempts')).toHaveLength(0);
+  await setDoc('systemState/newsletterDelivery', { enabled: true, trackingDisabledVerified: true, folderId: 1, listId: 2, webhookTokenHash: 'a'.repeat(64) });
   await expectCallableError(request, 'sendNewsletterTest', { ...attempt, revision: 0 }, admin.token, /save or reload/i);
   const first = await callFunction<Record<string, unknown>>(request, 'sendNewsletterTest', attempt, admin.token);
   expect(first).toMatchObject({ status: 'simulated', to: admin.email, revision: 1 });
@@ -462,6 +465,7 @@ test('newsletter formatting is validated and preserved in drafts and schedule sn
 
 test('newsletter uncertain send results block further sends even after editing', async ({ request }) => {
   const admin = await createSignedInUser({ admin: true, userName: 'newsletter-uncertain' });
+  await setDoc('systemState/newsletterDelivery', { enabled: true, trackingDisabledVerified: true, folderId: 1, listId: 2, webhookTokenHash: 'a'.repeat(64) });
   await setDoc('newsletterDrafts/current', { subject: 'Cleanup', body: 'Details', revision: 1, lastTest: { status: 'unknown', requestId: randomUUID(), revision: 1 } });
   await callFunction(request, 'saveNewsletterDraft', { subject: 'Edited', body: 'Details', revision: 1 }, admin.token);
   await expectCallableError(request, 'sendNewsletterTest', { revision: 2, requestId: randomUUID(), confirmed: true }, admin.token, /unconfirmed result/i);
@@ -689,7 +693,8 @@ test('email usernames are assigned server-side and stay unique across domains an
   const base = `river.${Date.now()}`;
   const credentials = await Promise.all(['one', 'two', 'three', 'four'].map(domain =>
     createUserWithEmailAndPassword(createClientAuth(), `${base}@${domain}.test`, 'secret123456789')));
-  const tokens = await Promise.all(credentials.map(credential => credential.user.getIdToken()));
+  await Promise.all(credentials.map(credential => setEmailVerified(credential.user.uid)));
+  const tokens = await Promise.all(credentials.map(credential => credential.user.getIdToken(true)));
   const first = await callFunction<{ uid: string; userName: string }>(request, 'initializeAccountProfile', {
     email: 'spoofed@evil.test', name: 'Spoofed', role: 'admin',
   }, tokens[0]);
@@ -716,7 +721,8 @@ test('email usernames are assigned server-side and stay unique across domains an
 test('automatic profile recovery preserves metadata, avoids legacy names, and handles crowded names', async ({ request }) => {
   const base = `legacy-${Date.now()}`;
   const credential = await createUserWithEmailAndPassword(createClientAuth(), `${base}@example.test`, 'secret123456789');
-  const token = await credential.user.getIdToken();
+  await setEmailVerified(credential.user.uid);
+  const token = await credential.user.getIdToken(true);
   await setDoc('users/legacy-owner', { userName: base }); // No reservation: old profile.
   await setDoc(`users/${credential.user.uid}`, { name: 'Old', moderated: true, role: 'user', votes: { kept: 'up' }, accountStatus: 'active' });
   expect(await callFunction(request, 'initializeAccountProfile', {}, token)).toMatchObject({ userName: `${base}-2` });
@@ -732,7 +738,8 @@ test('automatic profile recovery preserves metadata, avoids legacy names, and ha
     await setDoc(`userNames/${crowded.slice(0, 30 - suffix.length)}${suffix}`, { uid: `owner-${index}` });
   }
   const next = await createUserWithEmailAndPassword(createClientAuth(), `${crowded}@example.test`, 'secret123456789');
-  const result = await callFunction<{ userName: string }>(request, 'initializeAccountProfile', {}, await next.user.getIdToken());
+  await setEmailVerified(next.user.uid);
+  const result = await callFunction<{ userName: string }>(request, 'initializeAccountProfile', {}, await next.user.getIdToken(true));
   expect(result.userName).toMatch(/^x{21}-[a-z0-9]{8}$/);
   expect(await getDocData(`userNames/${result.userName}`)).toMatchObject({ uid: next.user.uid });
 });
@@ -743,11 +750,17 @@ test('account callables create, update, sync, and remove owned user data', async
   const clientAuth = createClientAuth();
   const credential = await createUserWithEmailAndPassword(clientAuth, email, password);
   await setDoc('mailingList/pre-account', { email, status: 'unsubscribed', importedAt: '2026-01-01' });
+  const unverifiedToken = await credential.user.getIdToken();
+  await expectCallableError(request, 'initializeAccountProfile', { userName: 'Callable Account' }, unverifiedToken, /verify your email/i);
+  await expectCallableError(request, 'updateAccountProfile', { userName: 'Callable Account' }, unverifiedToken, /verify your email/i);
+  await expectDocExists(`users/${credential.user.uid}`, false);
+  await expectDocExists('userNames/callable-account', false);
+  expect((await getDocData('mailingList/pre-account'))?.userId).toBeUndefined();
+  await setEmailVerified(credential.user.uid);
+  await expectCallableError(request, 'initializeAccountProfile', { userName: 'Callable Account' }, unverifiedToken, /verify your email/i);
   const created = await callFunction<{ uid: string }>(request, 'initializeAccountProfile', {
     userName: 'Callable Account',
-  }, await credential.user.getIdToken());
-  expect((await getDocData('mailingList/pre-account'))?.userId).toBeUndefined();
-  await setEmailVerified(created.uid);
+  }, await credential.user.getIdToken(true));
 
   await tokenFor(email, password);
   await expectDocExists(`users/${created.uid}`, true);
@@ -759,10 +772,11 @@ test('account callables create, update, sync, and remove owned user data', async
   const token = await tokenFor(email, password);
   const duplicateAuth = createClientAuth();
   const duplicateCredential = await createUserWithEmailAndPassword(duplicateAuth, uniqueEmail('duplicate-user-name'), password);
+  await setEmailVerified(duplicateCredential.user.uid);
   await expectCallableError(request, 'initializeAccountProfile', {
     name: 'Duplicate Username',
     userName: 'Callable Account',
-  }, await duplicateCredential.user.getIdToken(), /user name is already taken/i);
+  }, await duplicateCredential.user.getIdToken(true), /user name is already taken/i);
   await expectCallableError(request, 'createAccount', {
     name: 'Old Client', email: uniqueEmail('old-client'), password,
   }, undefined, /update the app/i);
@@ -1501,7 +1515,7 @@ test('mailing permanent deletion removes local history, keeps login accounts and
   finally { await deleteAdminApp(app); }
   const suppressions = await collectionData('mailingSuppressions');
   expect(suppressions).toHaveLength(1);
-  expect(Object.keys(suppressions[0]).sort()).toEqual(['id', 'reason']);
+  expect(Object.keys(suppressions[0]).sort()).toEqual(['id', 'reason', 'scope']);
   await callFunction(request, 'subscribeMailingList', { email: member.email.toUpperCase() });
   expect(await callFunction(request, 'importContactsCsv', { target: 'mailingList', csv: `Email\n${member.email}`, consentConfirmed: true, consentSource: 'Opt-in', requestId: randomUUID() }, admin.token)).toMatchObject({ added: 0, existing: 1 });
   expect(await collectionData('mailingList')).toHaveLength(0);
@@ -1522,6 +1536,7 @@ test('mailing deletion cannot erase in-flight or unknown sends and suppression e
   await callFunction(request, 'manageMailingContacts', payload, admin.token);
   expect(await callFunction(request, 'manageMailingContacts', { action: 'previewAudience', audience: { topic: 'newsletters', contactIds: ['duplicate'], groupIds: [] } }, admin.token)).toMatchObject({ eligible: 0, excluded: 1 });
   await callFunction(request, 'saveNewsletterDraft', { subject: 'No override', body: 'Test', revision: 0 }, admin.token);
+  await setDoc('systemState/newsletterDelivery', { enabled: true, trackingDisabledVerified: true, folderId: 1, listId: 2, webhookTokenHash: 'a'.repeat(64) });
   await expectCallableError(request, 'sendNewsletterTest', { revision: 1, requestId: randomUUID(), confirmed: true }, admin.token, /deleted and suppressed/i);
 });
 

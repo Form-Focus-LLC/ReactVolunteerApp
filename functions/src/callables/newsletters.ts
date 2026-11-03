@@ -9,7 +9,7 @@ import { recordAdminAction } from '../lib/adminAudit';
 import { sanitizeEmail } from '../shared';
 import { scheduleTestingAvailable } from '../lib/emailSchedules';
 import { parseMailingAudience, previewMailingAudience, resolveMailingAudience } from '../lib/mailingAudience';
-import { createSubscriberCampaign, deliverySettings, newsletterDeliveryReady, reportNewsletterFailure, sendSubscriberCampaign } from '../lib/newsletterDelivery';
+import { authorizeNewsletterDispatch, createSubscriberCampaign, deliverySettings, newsletterDeliveryReady, prepareNewsletterDispatch, releaseNewsletterDispatch, reportNewsletterFailure, sendSubscriberCampaign } from '../lib/newsletterDelivery';
 import { mailingRecordId } from '../lib/mailingContacts';
 import { readNewsletterHistory } from '../lib/newsletterHistory';
 import { validateFieldNotes } from '../../../shared/src/fieldNotes';
@@ -34,6 +34,7 @@ export const getNewsletterDraft = observedOnCall('getNewsletterDraft', 'function
   if (request.data?.view === 'history' || request.data?.view === 'history-detail') return readNewsletterHistory(request.data);
   if (request.data?.view !== undefined) throw new HttpsError('invalid-argument', 'Unknown newsletter view.');
   const data = (await draftRef().get()).data();
+  const deliveryReady = await newsletterDeliveryReady();
   return {
     subject: data?.subject || '', body: data?.body || '', revision: data?.revision || 0,
     richDoc: data?.richDoc || null,
@@ -41,7 +42,8 @@ export const getNewsletterDraft = observedOnCall('getNewsletterDraft', 'function
     fieldNotes: data?.fieldNotes || null,
     lastTest: data?.lastTest || null, sender: newsletterSender,
     testRecipient: sanitizeEmail(token.email), configured: newsletterConfigured(),
-    subscriberSendingEnabled: await newsletterDeliveryReady(), lastSend: data?.lastSend || null, schedulingEnabled: scheduleTestingAvailable(),
+    testSendingEnabled: deliveryReady,
+    subscriberSendingEnabled: deliveryReady, lastSend: data?.lastSend || null, schedulingEnabled: scheduleTestingAvailable() && deliveryReady,
     audience: parseMailingAudience(data?.audience),
   };
 });
@@ -78,6 +80,7 @@ export const sendNewsletterTest = observedOnCall('sendNewsletterTest', 'function
     throw new HttpsError('invalid-argument', 'Confirm the test send and supply a request ID.');
   }
   if (!newsletterConfigured()) throw new HttpsError('failed-precondition', 'The Brevo API key is not configured for this backend.');
+  if (!await newsletterDeliveryReady()) throw new HttpsError('failed-precondition', 'Newsletter delivery is paused, including test emails.');
   await enforceRateLimit({ key: `newsletterTest:${uid}`, max: 5, windowSeconds: 3600 });
   // One persisted attempt per click; lost HTTP responses must never resend.
   // Unknown/pending provider outcomes remain blocked for manual reconciliation.
@@ -110,6 +113,7 @@ export const sendNewsletterTest = observedOnCall('sendNewsletterTest', 'function
     campaignId = await createNewsletterTest(claim.content!, id);
     // Persist campaign identity BEFORE contacting the irreversible send endpoint.
     await attemptRef(id).update({ campaignId });
+    if (!await newsletterDeliveryReady()) throw new BrevoFailure(true, 'Newsletter delivery was paused before the test send.');
     await sendNewsletterTestCampaign(campaignId, to);
     status = newsletterEmulated() ? 'simulated' : 'accepted';
     message = newsletterEmulated() ? 'Emulated only: no email was sent.' : 'Brevo accepted the test. Check your inbox and spam folder; delivery is not yet confirmed.';
@@ -168,8 +172,11 @@ export const sendNewsletter = observedOnCall('sendNewsletter', 'functions/src/ca
     const settings = (await deliverySettings().get()).data()!;
     const campaign = await createSubscriberCampaign(claim.draft!.content, id, audience.emails, settings.folderId);
     campaignId = campaign.campaignId; count = campaign.count;
-    await attempt.update({ campaignId, count });
-    if (!await newsletterDeliveryReady()) throw new BrevoFailure(true, 'Newsletter delivery was paused before sending.');
+    await attempt.update({ campaignId, count, listId: campaign.listId });
+    const dispatch = await prepareNewsletterDispatch(id, campaign.listId, audience.emails);
+    count = dispatch.count;
+    await attempt.update({ count });
+    await authorizeNewsletterDispatch(id, dispatch.generation);
     dispatchStarted = true;
     await sendSubscriberCampaign(campaignId);
     status = newsletterEmulated() ? 'simulated' : 'accepted';
@@ -185,6 +192,8 @@ export const sendNewsletter = observedOnCall('sendNewsletter', 'functions/src/ca
     tx.update(attempt, result);
     if (draft?.lastSend?.requestId === id) tx.set(draftRef(), { lastSend: result }, { merge: true });
   });
+  try { await releaseNewsletterDispatch(id); }
+  catch (error) { await reportNewsletterFailure('release-dispatch-lease', error); }
   await recordAdminAction(request, { action: 'newsletter.send', summary: 'Recorded newsletter send outcome', resourceType: 'newsletter', resourceId: id, details: { status, count, campaignId } });
   return result;
 });

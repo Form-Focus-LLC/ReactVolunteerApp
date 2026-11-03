@@ -10,7 +10,7 @@ runs:
     - name: Restore Firebase emulator binaries
       id: firebase
       if: inputs.emulators == 'true'
-      uses: actions/cache/restore@v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/firebase/emulators
         key: ${{ runner.os }}-${{ runner.arch }}-firebase-emulators-v1-${{ hashFiles('node_modules/firebase-tools/lib/emulator/downloadableEmulatorInfo.json') }}
@@ -24,14 +24,14 @@ runs:
 
     - name: Save Firebase emulator binaries before tests
       if: inputs.emulators == 'true' && steps.firebase.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6.1.0
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/firebase/emulators
         key: ${{ steps.firebase.outputs.cache-primary-key }}
 
     - name: Restore Chromium binaries
       id: chromium
-      uses: actions/cache/restore@v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/ms-playwright
         key: ${{ runner.os }}-${{ runner.arch }}-playwright-chromium-v1-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
@@ -44,7 +44,7 @@ runs:
 
     - name: Save Chromium binaries before tests
       if: steps.chromium.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v6.1.0
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/ms-playwright
         key: ${{ steps.chromium.outputs.cache-primary-key }}
