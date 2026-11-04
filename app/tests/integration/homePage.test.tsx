@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 
 // Activity cards have their own integration coverage, including data loading and actions.
 vi.mock('../../src/components/user/HomeActivity', () => ({ default: () => <section aria-label="Home activity" /> }));
+vi.mock('../../src/services/publicUpdates', () => ({
+  listPublicUpdates: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+}));
 
 const mocks = vi.hoisted(() => ({
   state: {
@@ -117,14 +120,14 @@ describe('HomePage landing content', () => {
   it('renders the full public landing page with safe fallback content', async () => {
     render(<HomePage />);
 
-    expect(screen.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Friends of Tillery Fields' })).toBeInTheDocument();
     expect(screen.getByText(/restore tillery fields/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /service area/i })).toBeInTheDocument();
     expect(await screen.findByTestId('map-view')).toHaveAttribute('data-visible-groups', '');
     expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /remove invasive flora/i })).toHaveAttribute('href', '/plants');
     expect(screen.getByRole('heading', { name: /volunteer/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /newsletter/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Newsletter' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /faq/i })).toBeInTheDocument();
   });
 
@@ -133,6 +136,8 @@ describe('HomePage landing content', () => {
     const mission = screen.getByRole('region', { name: 'Our Mission' });
     const activity = screen.getByRole('region', { name: 'Home activity' });
     const join = screen.getByRole('region', { name: 'Join the effort' });
+    const updates = screen.getByRole('region', { name: 'Announcements & newsletters' });
+    const faq = screen.getByRole('heading', { name: 'FAQ' });
     const goals = screen.getByRole('region', { name: 'Our Goals' });
     const area = screen.getByRole('region', { name: 'Service Area' });
 
@@ -140,6 +145,8 @@ describe('HomePage landing content', () => {
     expect(activity.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(area.compareDocumentPosition(goals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(goals.compareDocumentPosition(join) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(join.compareDocumentPosition(updates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(updates.compareDocumentPosition(faq) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(join.querySelectorAll('form')).toHaveLength(2);
     expect(within(join).getByRole('heading', { name: 'Volunteer' })).toBeInTheDocument();
     expect(within(join).getByRole('heading', { name: 'Newsletter' })).toBeInTheDocument();
@@ -231,10 +238,11 @@ describe('HomePage public forms', () => {
     await waitFor(() => expect(mocks.handleMailingList).toHaveBeenCalledWith('updates@example.com'));
   });
 
-  it('surfaces provider success and error states on the landing page', () => {
+  it('surfaces provider success and error states on the landing page', async () => {
     mocks.state.signupError = 'Please enter a valid email address.';
     mocks.state.mailError = 'Something went wrong. Please try again.';
     const { rerender } = render(<HomePage />);
+    expect(await screen.findByText(/No announcements yet/)).toBeInTheDocument();
 
     expect(screen.getByText(/please enter a valid email address/i)).toBeInTheDocument();
     expect(screen.getByText(/something went wrong/i)).toBeInTheDocument();

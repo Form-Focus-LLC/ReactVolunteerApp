@@ -137,6 +137,7 @@ vi.mock('../../src/libs/callables', () => {
   // updating this list for every new callable.
   const stubs = new Map();
   const defined = {
+  listPublicUpdatesFn: vi.fn(() => Promise.resolve({ data: { items: [], nextCursor: null } })),
   initializeAccountProfileFn: mocks.initializeAccountProfileFn,
   submitVolunteerSignupFn: mocks.submitVolunteerSignupFn,
   subscribeMailingListFn: mocks.subscribeMailingListFn,
@@ -421,7 +422,7 @@ describe('visitor navigation and public content', () => {
     expect(screen.getByRole('region', { name: /about me/i }).querySelector('img')).toBeNull();
 
     await user.click(screen.getByRole('link', { name: 'Home' }));
-    expect(screen.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Friends of Tillery Fields' })).toBeInTheDocument();
   });
 
   it('lets visitors move through the primary pages without data loaded', async () => {
