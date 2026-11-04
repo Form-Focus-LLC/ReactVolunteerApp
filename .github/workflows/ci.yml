@@ -197,11 +197,13 @@ jobs:
         # concurrency within each suite, while bounding retained runtime workers.
         include:
           - { suite: accessibility, file: accessibility.spec.ts }
-          # The callable suite is longer than the other browser suites. Give
-          # each half a fresh runner and emulator so runner shutdowns cannot
-          # discard nearly all of the suite's results.
-          - { suite: callable-functions-1, file: callable-functions.spec.ts, shard: '1/2' }
-          - { suite: callable-functions-2, file: callable-functions.spec.ts, shard: '2/2' }
+          # Each callable shard gets a fresh runner and emulator. A failed
+          # shard can be rerun without repeating the other callable tests.
+          - { suite: callable-functions-1, file: callable-functions.spec.ts, shard: '1/5' }
+          - { suite: callable-functions-2, file: callable-functions.spec.ts, shard: '2/5' }
+          - { suite: callable-functions-3, file: callable-functions.spec.ts, shard: '3/5' }
+          - { suite: callable-functions-4, file: callable-functions.spec.ts, shard: '4/5' }
+          - { suite: callable-functions-5, file: callable-functions.spec.ts, shard: '5/5' }
           - { suite: email-scheduling, file: email-scheduling.spec.ts }
           - { suite: forum-admin-delete, file: forum-admin-delete.spec.ts }
           - { suite: forum-live-thread, file: forum-live-thread.spec.ts }

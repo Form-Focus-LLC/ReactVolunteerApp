@@ -53,21 +53,39 @@ test('emulator suites share a non-cancelling queue independent of deployments', 
 });
 
 test('backend deployment reuses exact green main CI and keeps a narrow deploy preflight', () => {
-  const workflow = readFileSync(new URL('../../.github/workflows/deploy-backend.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /if: github\.ref == 'refs\/heads\/main'/);
-  assert.match(workflow, /run: test "\$CONFIRMATION" = deploy-production-backend/);
-  assert.doesNotMatch(workflow, /if:[^\n]*confirmation/);
-  assert.doesNotMatch(workflow, /continue-on-error/);
-  assert.match(workflow, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/);
-  assert.match(workflow, /npm run build --workspace functions/);
-  assert.match(workflow, /npm run verify:runtime-identities/);
-  assert.match(workflow, /node scripts\/deploy-security-functions\.mjs --apply/);
-  assert.match(workflow, /node scripts\/security-cloud\.mjs repair-http-invokers --apply/);
-  assert.ok(workflow.indexOf('node scripts/deploy-security-functions.mjs --apply')
-    < workflow.indexOf('node scripts/security-cloud.mjs repair-http-invokers --apply'));
-  assert.match(workflow, /node scripts\/deploy-production-policy\.mjs --apply/);
-  assert.doesNotMatch(workflow, /npm run test:e2e/);
-  assert.match(workflow, /group: firebase-production-backend\s+cancel-in-progress: false/);
+  const source = readFileSync(new URL('../../.github/workflows/deploy-backend.yml', import.meta.url), 'utf8');
+  const batchSource = readFileSync(new URL('../../.github/workflows/deploy-backend-batch.yml', import.meta.url), 'utf8');
+  const workflow = parse(source);
+  const batchWorkflow = parse(batchSource);
+  assert.equal(workflow.jobs.verify.if, "github.ref == 'refs/heads/main'");
+  assert.equal(workflow.jobs.verify.environment, 'production-backend');
+  assert.deepEqual(workflow.concurrency, {group:'firebase-production-backend', 'cancel-in-progress':false});
+  assert.match(source, /run: test "\$CONFIRMATION" = deploy-production-backend/);
+  assert.doesNotMatch(source, /if:[^\n]*confirmation|continue-on-error/);
+  assert.match(source, /branch=main -f head_sha="\$GITHUB_SHA" -f event=push -f status=success/);
+  assert.match(source, /npm run build --workspace functions/);
+  assert.match(source, /npm run verify:runtime-identities/);
+  for (let batch = 1; batch <= 11; batch++) {
+    const job = workflow.jobs[`batch-${batch}`];
+    assert.equal(job.needs, batch === 1 ? 'verify' : `batch-${batch - 1}`);
+    assert.equal(job.uses, './.github/workflows/deploy-backend-batch.yml');
+    assert.equal(job.with.batch, batch);
+  }
+  assert.equal(workflow.jobs.policy.needs, 'batch-11');
+  assert.equal(workflow.jobs.policy.environment, 'production-backend');
+  assert.equal(workflow.jobs.policy.name, 'Verify and deploy production backend');
+  assert.deepEqual(workflow.jobs.policy.steps.slice(-2).map(step => step.name),
+    ['Verify deployed Functions and HTTP invocation policies', 'Deploy Firestore and Storage policy']);
+  assert.match(source, /node scripts\/security-cloud\.mjs repair-http-invokers --apply/);
+  assert.match(source, /node scripts\/security-cloud\.mjs verify-functions/);
+  assert.match(source, /node scripts\/deploy-production-policy\.mjs --apply/);
+  assert.equal(batchWorkflow.jobs.deploy.environment, 'production-backend');
+  assert.match(batchWorkflow.jobs.deploy.if, /github\.workflow == 'Deploy Firebase Backend'.*github\.event_name == 'workflow_dispatch'.*github\.ref == 'refs\/heads\/main'/);
+  assert.equal(batchWorkflow.on.workflow_call.inputs.batch.type, 'number');
+  assert.match(batchSource, /--start-batch="\$BATCH" --stop-batch="\$BATCH"/);
+  assert.match(batchSource, /git ls-remote origin refs\/heads\/main/);
+  assert.match(batchSource, /google-github-actions\/auth@/);
+  assert.doesNotMatch(source + batchSource, /npm run test:e2e|continue-on-error/);
 });
 
 test('every production frontend entry point requires exact main CI and backend attestation', () => {
@@ -168,9 +186,10 @@ test('successful ancestor comparison preserves backend work left by failed deplo
 test('production requires exact backend attestation or a frontend-only delta from one', async t => {
   const env = {GITHUB_REF:'refs/heads/main', GITHUB_REPOSITORY:'owner/repo', GITHUB_SHA:'c'.repeat(40), GH_TOKEN:'test'};
   const base = 'a'.repeat(40);
-  const successfulJobs = (sha, runAttempt = 1) => ({total_count:1, jobs:[{
+  const successfulJobs = (sha, runAttempt = 1, staged = false) => ({total_count:1, jobs:[{
     name:'Verify and deploy production backend', status:'completed', conclusion:'success', head_sha:sha, run_attempt:runAttempt, steps:[
-      {name:'Deploy Functions in reviewed batches', status:'completed', conclusion:'success'},
+      {name:staged ? 'Verify deployed Functions and HTTP invocation policies' : 'Deploy Functions in reviewed batches',
+        status:'completed', conclusion:'success'},
       {name:'Deploy Firestore and Storage policy', status:'completed', conclusion:'success'},
     ],
   }]});
@@ -191,7 +210,7 @@ test('production requires exact backend attestation or a frontend-only delta fro
 
   globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
     ? {ok:true, json:async () => ({workflow_runs:[{id:11, head_sha:env.GITHUB_SHA, run_attempt:2}]})}
-    : {ok:true, json:async () => successfulJobs(env.GITHUB_SHA, 2)});
+    : {ok:true, json:async () => successfulJobs(env.GITHUB_SHA, 2, true)});
   assert.equal(await verifyProductionRelease(env, () => { throw new Error('Exact attestations need no diff'); }), true);
 
   globalThis.fetch.mock.mockImplementation(async url => url.pathname.endsWith('/deploy-backend.yml/runs')
@@ -281,7 +300,8 @@ test('browser files run serially from a reusable build and all gate deployment',
     .filter(name => name.endsWith('.spec.ts')).map(name => name.replace('.spec.ts', '')).sort();
   const entries = browser.strategy.matrix.include;
   assert.deepEqual([...new Set(entries.map(entry => entry.file.replace('.spec.ts', '')))].sort(), files);
-  assert.deepEqual(entries.filter(entry => entry.file === 'callable-functions.spec.ts').map(entry => entry.shard), ['1/2', '2/2']);
+  assert.deepEqual(entries.filter(entry => entry.file === 'callable-functions.spec.ts').map(entry => entry.shard),
+    ['1/5', '2/5', '3/5', '4/5', '5/5']);
   assert.deepEqual(gate.needs, ['changes', 'checks', 'browser']);
   assert.match(gate.if, /always\(\)/);
   assert.match(gate.steps[0].run, /CHECKS_RESULT.*success.*BROWSER_RESULT.*success/);
