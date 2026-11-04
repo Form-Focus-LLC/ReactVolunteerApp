@@ -77,8 +77,9 @@ test('a reply draft and its thread survive live activity, moderation, and networ
       if (!input) w.__threadGlitches.add('reply box missing');
       else if (input.value !== draft) w.__threadGlitches.add(`draft changed to ${JSON.stringify(input.value)}`);
     };
-    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
-    w.__threadCheck = setInterval(check, 25);
+    w.__threadCheck = check;
+    w.__threadObserver = new MutationObserver(check);
+    w.__threadObserver.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
   }, { title, draft });
   const glitches = () => page.evaluate(() => [...(window as any).__threadGlitches]);
 
@@ -99,23 +100,44 @@ test('a reply draft and its thread survive live activity, moderation, and networ
       document.dispatchEvent(new Event('visibilitychange'));
       window.dispatchEvent(new Event('focus'));
     })],
-    ['the network drops long enough for Firestore to go offline, then returns', async () => {
-      await context.setOffline(true);
-      await page.waitForTimeout(12_000);
-      await context.setOffline(false);
-      await page.waitForTimeout(5_000);
-    }],
-    ['activity resumes after reconnecting', () => write(db => db.doc(`forumPosts/${postId}`).update({ upvotes: 4 }))],
   ];
 
   const report: string[] = [];
-  for (const [label, action] of steps) {
-    await action();
-    await page.waitForTimeout(1_500);
+  let sequence = 0;
+  let visibleContent = 'Plan the next cleanup.';
+  const record = async (label: string) => {
+    await page.evaluate(() => (window as any).__threadCheck());
     const seen = await glitches();
     report.push(`${label}: ${seen.length ? seen.join(' | ') : 'ok'}`);
     await page.evaluate(() => (window as any).__threadGlitches.clear());
+  };
+  for (const [label, action] of steps) {
+    await action();
+    // A visible marker confirms the Firestore listener consumed this step.
+    visibleContent = `Plan the next cleanup. Step ${++sequence}.`;
+    await write(db => db.doc(`forumPosts/${postId}`).update({ content: visibleContent }));
+    await expect(page.getByText(visibleContent, { exact: true })).toBeVisible();
+    await record(label);
   }
+  await context.setOffline(true);
+  const offlineContent = `Plan the next cleanup. Step ${++sequence}.`;
+  try {
+    await page.waitForFunction(() => navigator.onLine === false);
+    await write(db => db.doc(`forumPosts/${postId}`).update({ content: offlineContent }));
+    await expect(page.getByText(visibleContent, { exact: true })).toBeVisible();
+    await expect(page.getByPlaceholder('Write a reply...')).toHaveValue(draft);
+  } finally {
+    await context.setOffline(false);
+  }
+  await page.waitForFunction(() => navigator.onLine === true);
+  await expect(page.getByText(offlineContent, { exact: true })).toBeVisible();
+  visibleContent = offlineContent;
+  await record('the network drops and returns');
+  await write(db => db.doc(`forumPosts/${postId}`).update({ upvotes: 4 }));
+  visibleContent = `Plan the next cleanup. Step ${sequence + 1}.`;
+  await write(db => db.doc(`forumPosts/${postId}`).update({ content: visibleContent }));
+  await expect(page.getByText(visibleContent, { exact: true })).toBeVisible();
+  await record('activity resumes after reconnecting');
   console.log(`[forum-live-thread]\n${report.join('\n')}`);
 
   expect(report.filter(line => !line.endsWith(': ok'))).toEqual([]);
@@ -124,7 +146,7 @@ test('a reply draft and its thread survive live activity, moderation, and networ
 
   // Finally a moderator removes the thread itself: the member gets a plain
   // explanation and a way back, not a blank or broken page.
-  await page.evaluate(() => clearInterval((window as any).__threadCheck));
+  await page.evaluate(() => (window as any).__threadObserver.disconnect());
   await write(db => db.doc(`forumPosts/${postId}`).delete());
   const removed = page.getByRole('heading', { name: 'This discussion has been removed' });
   await expect(removed).toBeVisible();

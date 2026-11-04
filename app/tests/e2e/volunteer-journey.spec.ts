@@ -95,7 +95,7 @@ test('visitor can use public navigation and forms with the inline document featu
   await expect(page.getByRole('region', { name: /about me/i })).toContainText('River Lead');
   await expect(page.getByRole('region', { name: /about me/i }).locator('img')).toHaveCount(0);
   await page.getByRole('link', { name: /home/i }).click();
-  await expect(page.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Friends of Tillery Fields' })).toBeVisible();
   await expect(page.getByText(/restoration plan priorities/i)).toBeVisible();
 
   await page.getByRole('link', { name: 'Plant ID', exact: true }).click();

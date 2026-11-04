@@ -10,6 +10,11 @@ let scheduling: typeof import('../../../functions/src/lib/emailSchedules');
 let api: typeof import('../../../functions/src/lib/brevoCampaigns');
 let originalSend: typeof api.sendNewsletterTestCampaign;
 let sends = 0;
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(() => {
   process.env.GCLOUD_PROJECT = 'demo-watershed';
@@ -42,7 +47,23 @@ async function seed(overrides: Record<string, unknown> = {}) {
 }
 test('email scheduling claims overlapping workers once and never replays completed sends', async () => {
   const ref = await seed();
-  await Promise.all([scheduling.processEmailSchedule(ref), scheduling.processEmailSchedule(ref)]);
+  const enteredSend = deferred();
+  const releaseSend = deferred();
+  api.sendNewsletterTestCampaign = async () => {
+    sends++;
+    enteredSend.resolve();
+    await releaseSend.promise;
+  };
+  const first = scheduling.processEmailSchedule(ref);
+  try {
+    await enteredSend.promise;
+    expect((await ref.get()).data()?.status).toBe('dispatching');
+    await scheduling.processEmailSchedule(ref);
+    expect(sends).toBe(1);
+  } finally {
+    releaseSend.resolve();
+    await first;
+  }
   await scheduling.processEmailSchedule(ref);
   expect(sends).toBe(1);
   expect((await ref.get()).data()).toMatchObject({ status: 'simulated' });
