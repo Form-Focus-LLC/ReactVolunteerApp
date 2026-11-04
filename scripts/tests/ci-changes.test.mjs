@@ -10,7 +10,7 @@ import { nonCodePatterns, isNonCodePath, isDeploymentInput } from '../ci-change-
 import { isFrontendOnly } from '../frontend-release-scope.mjs';
 
 const workflow = parse(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'));
-const suites = workflow.jobs.browser.strategy.matrix.suite;
+const suites = workflow.jobs.browser.strategy.matrix.include.map(entry => entry.suite);
 const run = (id, sha) => ({ id, head_sha: sha, status: 'completed', conclusion: 'success', run_attempt: 1 });
 const jobs = r => {
   const names = ['Build and checks', 'Quality gate', ...suites.map(s => `Browser / ${s}`)];

@@ -279,7 +279,9 @@ test('browser files run serially from a reusable build and all gate deployment',
   assert.equal(browser.strategy['fail-fast'], false);
   const files = readdirSync(new URL('../../app/tests/e2e/', import.meta.url))
     .filter(name => name.endsWith('.spec.ts')).map(name => name.replace('.spec.ts', '')).sort();
-  assert.deepEqual([...browser.strategy.matrix.suite].sort(), files);
+  const entries = browser.strategy.matrix.include;
+  assert.deepEqual([...new Set(entries.map(entry => entry.file.replace('.spec.ts', '')))].sort(), files);
+  assert.deepEqual(entries.filter(entry => entry.file === 'callable-functions.spec.ts').map(entry => entry.shard), ['1/2', '2/2']);
   assert.deepEqual(gate.needs, ['changes', 'checks', 'browser']);
   assert.match(gate.if, /always\(\)/);
   assert.match(gate.steps[0].run, /CHECKS_RESULT.*success.*BROWSER_RESULT.*success/);

@@ -335,7 +335,9 @@ function sampleGeojson(): string {
   });
 }
 
-test.describe.configure({ mode: 'serial' });
+// Tests reset emulator state before each case. This enables test-level CI
+// sharding while the Playwright worker limit keeps each shard sequential.
+test.describe.configure({ mode: 'parallel' });
 
 test('admin diagnostic logs expand with original causes, breadcrumbs and keyboard access', async ({ request, page }, testInfo) => {
   const admin = await createSignedInUser({ admin: true });

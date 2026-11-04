@@ -98,7 +98,7 @@ export function fullyTestedRun(run, payload) {
     return latest.length === 1 && latest[0].status === 'completed' && latest[0].conclusion === 'success';
   };
   return ['Build and checks', 'Quality gate', ...[
-    'accessibility', 'callable-functions', 'email-scheduling', 'forum-admin-delete',
+    'accessibility', 'callable-functions-1', 'callable-functions-2', 'email-scheduling', 'forum-admin-delete',
     'forum-live-thread', 'notification-delivery', 'volunteer-journey',
   ].map(name => `Browser / ${name}`)].every(succeeded);
 }

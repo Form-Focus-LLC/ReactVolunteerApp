@@ -195,14 +195,18 @@ jobs:
       matrix:
         # Each file gets a fresh emulator process. Keep real callable request
         # concurrency within each suite, while bounding retained runtime workers.
-        suite:
-          - accessibility
-          - callable-functions
-          - email-scheduling
-          - forum-admin-delete
-          - forum-live-thread
-          - notification-delivery
-          - volunteer-journey
+        include:
+          - { suite: accessibility, file: accessibility.spec.ts }
+          # The callable suite is longer than the other browser suites. Give
+          # each half a fresh runner and emulator so runner shutdowns cannot
+          # discard nearly all of the suite's results.
+          - { suite: callable-functions-1, file: callable-functions.spec.ts, shard: '1/2' }
+          - { suite: callable-functions-2, file: callable-functions.spec.ts, shard: '2/2' }
+          - { suite: email-scheduling, file: email-scheduling.spec.ts }
+          - { suite: forum-admin-delete, file: forum-admin-delete.spec.ts }
+          - { suite: forum-live-thread, file: forum-live-thread.spec.ts }
+          - { suite: notification-delivery, file: notification-delivery.spec.ts }
+          - { suite: volunteer-journey, file: volunteer-journey.spec.ts }
     concurrency:
       group: ci-emulator-checks
       queue: max
@@ -246,16 +250,18 @@ jobs:
         id: browser
         env:
           FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
-          E2E_FILE: ${{ matrix.suite }}.spec.ts
+          E2E_FILE: ${{ matrix.file }}
+          E2E_SHARD: ${{ matrix.shard }}
         run: node app/scripts/run-e2e.mjs --use-prepared
 
       - name: Run isolated mailing UI check (non-blocking)
         id: isolated
-        if: ${{ !cancelled() && matrix.suite == 'callable-functions' && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure') }}
+        if: ${{ !cancelled() && matrix.suite == 'callable-functions-1' && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure') }}
         continue-on-error: true
         env:
           FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
           E2E_ISOLATED_MAILING: 'true'
+          E2E_SHARD: ''
         run: node app/scripts/run-e2e.mjs --use-prepared
 
       - name: Upload browser-test artifacts on failure
