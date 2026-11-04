@@ -12,7 +12,7 @@ import { addressEligible, blockBrevoNewsletterAddress, blockDeletedBrevoContact,
 import { newsletterSuppressionScope } from '../../../shared/src/mailingPolicy';
 import { pruneNewsletterHistory } from '../lib/newsletterRetention';
 
-const options = { region: runtimeConfig.region, serviceAccount: runtimeIdentity.notify, maxInstances: 2, timeoutSeconds: 60 };
+const options = { region: runtimeConfig.region, serviceAccount: runtimeIdentity.notify, maxInstances: 2, timeoutSeconds: 60, invoker: 'public' as const };
 
 export const unsubscribeNewsletter = onRequest({ ...options, cors: callableOptions.cors, secrets: newsletterSecrets }, observedTask('unsubscribeNewsletter', 'functions/src/callables/newsletterLifecycle.ts', async (req, res) => {
   res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');

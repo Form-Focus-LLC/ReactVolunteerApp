@@ -54,7 +54,7 @@ function errorDetails(error: unknown): { code?: string; message: string } {
 }
 
 export const issueDesktopAppCheckToken = onRequest(
-  { region: runtimeConfig.region, cors: allowedOrigins, serviceAccount: runtimeIdentity.appCheck },
+  { region: runtimeConfig.region, cors: allowedOrigins, serviceAccount: runtimeIdentity.appCheck, invoker: 'public' },
   observedTask('issueDesktopAppCheckToken', 'functions/src/callables/desktopAppCheck.ts', async (req, res) => {
     if (req.method !== 'POST') { res.status(405).end(); return; }
 

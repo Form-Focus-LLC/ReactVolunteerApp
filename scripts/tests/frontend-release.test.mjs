@@ -62,6 +62,9 @@ test('backend deployment reuses exact green main CI and keeps a narrow deploy pr
   assert.match(workflow, /npm run build --workspace functions/);
   assert.match(workflow, /npm run verify:runtime-identities/);
   assert.match(workflow, /node scripts\/deploy-security-functions\.mjs --apply/);
+  assert.match(workflow, /node scripts\/security-cloud\.mjs repair-http-invokers --apply/);
+  assert.ok(workflow.indexOf('node scripts/deploy-security-functions.mjs --apply')
+    < workflow.indexOf('node scripts/security-cloud.mjs repair-http-invokers --apply'));
   assert.match(workflow, /node scripts\/deploy-production-policy\.mjs --apply/);
   assert.doesNotMatch(workflow, /npm run test:e2e/);
   assert.match(workflow, /group: firebase-production-backend\s+cancel-in-progress: false/);

@@ -48,6 +48,7 @@ export { manageMailingContacts } from './callables/mailingContacts';
 export { getMailingContactHistory } from './callables/mailingHistory';
 export { importContactsCsv } from './callables/contactImport';
 export { getNewsletterDraft, saveNewsletterDraft, sendNewsletterTest, sendNewsletter } from './callables/newsletters';
+export { listPublicUpdates, publishAnnouncement, publishNewsletterToSite, unpublishPublicUpdate } from './callables/publicUpdates';
 export { unsubscribeNewsletter, brevoNewsletterWebhook, reconcileNewsletterContacts } from './callables/newsletterLifecycle';
 export { manageEmailSchedule } from './callables/emailSchedules';
 export { dispatchScheduledEmails, syncEventEmailSchedules } from './triggers/emailSchedules';

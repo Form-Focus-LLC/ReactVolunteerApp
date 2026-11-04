@@ -95,6 +95,10 @@ export const manageEmailScheduleFn = httpsCallable(functions, 'manageEmailSchedu
 export const saveNewsletterDraftFn = httpsCallable(functions, 'saveNewsletterDraft');
 export const sendNewsletterTestFn = httpsCallable(functions, 'sendNewsletterTest', { timeout: 130_000 });
 export const sendNewsletterFn = httpsCallable(functions, 'sendNewsletter', { timeout: 550_000 });
+export const listPublicUpdatesFn = httpsCallable(functions, 'listPublicUpdates');
+export const publishAnnouncementFn = httpsCallable(functions, 'publishAnnouncement');
+export const publishNewsletterToSiteFn = httpsCallable(functions, 'publishNewsletterToSite');
+export const unpublishPublicUpdateFn = httpsCallable(functions, 'unpublishPublicUpdate');
 
 // FunctionsError.message carries the server-side HttpsError message.
 export function callableErrorMessage(err: unknown, fallback: string): string {

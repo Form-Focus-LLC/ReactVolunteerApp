@@ -8,6 +8,7 @@ import { saveSiteContentFn } from '../../libs/callables';
 import MarkdownEditor from '../shared/MarkdownEditor';
 import Markdown from '../shared/Markdown';
 import { resolveSiteContent } from '../../siteContent';
+import AdminPublicUpdates from './AdminPublicUpdates';
 
 export default function AdminContent() {
   const { siteContent, isAdmin, runBackendTask } = useApp();
@@ -61,6 +62,8 @@ export default function AdminContent() {
         <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2 mb-4"><Target className="text-teal-600" /> Our Goals</h2>
         <MarkdownEditor maxLength={LIMITS.markdown} value={draft.goals || ''} onChange={v => setDraft(d => ({ ...d, goals: v }))} />
       </div>
+
+      <AdminPublicUpdates />
 
       {error && <p className="text-red-500 text-sm bg-red-50 px-4 py-2 rounded-lg">{error}</p>}
       <div className="flex items-center gap-3">

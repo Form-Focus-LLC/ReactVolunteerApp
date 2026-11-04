@@ -5,6 +5,7 @@ import { useApp } from '../../../context/AppContext';
 import OverlayPanel from '../../OverlayPanel';
 import Markdown from '../../shared/Markdown';
 import HomeActivity from '../HomeActivity';
+import PublicUpdatesFeed from '../PublicUpdatesFeed';
 import { resolveSiteContent } from '../../../siteContent';
 
 const MapView = lazy(() => import('../../Map'));
@@ -29,8 +30,7 @@ export default function HomePage() {
       <div className="min-w-0 space-y-6">
         <div className="bg-gradient-to-r from-slate-800 via-teal-700 to-amber-700 text-white rounded-2xl p-8 text-center shadow-sm">
           <Droplets size={40} className="mx-auto mb-3 opacity-80" />
-          <h1 className="text-3xl font-bold mb-2">Creek &amp; Watershed Clean-Up</h1>
-          <p className="text-teal-100">Protecting our local waterways together</p>
+          <h1 className="text-3xl font-bold">Friends of Tillery Fields</h1>
         </div>
 
         {/* Mission (Markdown from Firestore) */}
@@ -106,6 +106,8 @@ export default function HomePage() {
             </div>
           </div>
         </section>
+
+        <PublicUpdatesFeed />
 
         {/* FAQ */}
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">

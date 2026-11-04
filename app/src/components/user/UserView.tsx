@@ -1,6 +1,6 @@
 // components/user/UserView.jsx
 import { lazy, Suspense, useEffect, useRef } from 'react';
-import { Droplets, Home, Calendar, MessageSquare, FileText, Leaf, BarChart3 } from 'lucide-react';
+import { Home, Calendar, MessageSquare, FileText, Leaf, BarChart3 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
 import EventsPage from './pages/EventsPage';
@@ -54,23 +54,24 @@ export default function UserView() {
   }, [route.path, viewingDoc]);
 
   useEffect(() => {
+    const siteName = 'Friends of Tillery Fields';
     const titles = {
-      home: 'WatershedCrew | Tillery Fields',
-      events: 'Events | WatershedCrew',
-      about: 'About Me | WatershedCrew',
-      eventDetail: 'Event | WatershedCrew',
-      polls: 'Polls | WatershedCrew',
-      pollDetail: 'Poll | WatershedCrew',
-      forum: 'Forum | WatershedCrew',
-      forumDetail: 'Discussion | WatershedCrew',
-      documents: 'Documents | WatershedCrew',
-      documentDetail: viewingDoc?.title ? `${viewingDoc.title} | WatershedCrew` : 'Document | WatershedCrew',
-      plants: 'Plant ID Guide | WatershedCrew',
-      profile: 'Profile | WatershedCrew',
-      privacy: 'Privacy Policy | WatershedCrew',
-      cookies: 'Cookie Policy | WatershedCrew',
+      home: siteName,
+      events: `Events | ${siteName}`,
+      about: `About Me | ${siteName}`,
+      eventDetail: `Event | ${siteName}`,
+      polls: `Polls | ${siteName}`,
+      pollDetail: `Poll | ${siteName}`,
+      forum: `Forum | ${siteName}`,
+      forumDetail: `Discussion | ${siteName}`,
+      documents: `Documents | ${siteName}`,
+      documentDetail: viewingDoc?.title ? `${viewingDoc.title} | ${siteName}` : `Document | ${siteName}`,
+      plants: `Plant ID Guide | ${siteName}`,
+      profile: `Profile | ${siteName}`,
+      privacy: `Privacy Policy | ${siteName}`,
+      cookies: `Cookie Policy | ${siteName}`,
     };
-    document.title = titles[page] || 'WatershedCrew | Tillery Fields';
+    document.title = titles[page] || siteName;
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (canonical) canonical.href = `${PRODUCTION_SITE_URL}${route.path}`;
   }, [page, route.path, viewingDoc?.title]);
@@ -80,10 +81,7 @@ export default function UserView() {
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <header className="sticky top-0 z-[1800] bg-white/95 backdrop-blur border-b border-gray-200 shadow-sm">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6 lg:px-8">
-          <div className="col-start-1 row-start-1 flex items-center gap-2">
-            <Droplets className="text-teal-600" size={28} />
-            <span className="font-bold text-gray-800">Friends of Tillery Fields</span>
-          </div>
+          <div aria-hidden="true" className="col-start-1 row-start-1" />
           <nav aria-label="Primary navigation" className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1 sm:col-span-3 sm:justify-center sm:gap-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
           {navItems.map(n => {
             const active = page === n.id || page === `${n.id.replace(/s$/, '')}Detail`;

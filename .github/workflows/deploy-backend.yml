@@ -97,5 +97,8 @@ jobs:
       - name: Deploy Functions in reviewed batches
         run: node scripts/deploy-security-functions.mjs --apply
 
+      - name: Verify callable and HTTP invocation policies
+        run: node scripts/security-cloud.mjs repair-http-invokers --apply
+
       - name: Deploy Firestore and Storage policy
         run: node scripts/deploy-production-policy.mjs --apply

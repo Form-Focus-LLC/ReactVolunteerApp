@@ -23,6 +23,7 @@ describe('Brevo campaign adapter', () => {
     const payload = JSON.parse(fetch.mock.calls[0][1].body);
     expect(payload.htmlContent).toContain('<u>Bring gloves</u>');
     expect(payload.htmlContent).toContain('alt="Our cleanup team"');
+    expect(payload.replyTo).toBe('tilleryvolunteeradmin@gmail.com');
     expect(payload.recipients).toBeUndefined();
   });
   it('validates bounded plain text and escapes HTML and template syntax', async () => {

@@ -512,6 +512,69 @@ test('newsletter history paginates tied dates and retains immutable sent copies'
   await expectCallableError(request, 'getNewsletterDraft', { view: 'history', kind: 'newsletters', cursor: { at, id: '../private' } }, admin.token, /invalid history/i);
 });
 
+test('public updates require admin publication and expose only published newsletter text', async ({ request, page }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const noMfa = await createSignedInUser({ admin: true, adminMfa: false });
+  const member = await createSignedInUser();
+  expect(await callFunction<any>(request, 'listPublicUpdates')).toMatchObject({ items: [], nextCursor: null });
+  await expectCallableError(request, 'publishAnnouncement', { requestId: randomUUID(), title: 'No', body: 'Access' }, member.token, /admin access/i);
+  await expectCallableError(request, 'publishAnnouncement', { requestId: randomUUID(), title: 'No', body: 'Access' }, noMfa.token, /two-step verification/i);
+  const requestId = randomUUID();
+  const announcement = await callFunction<{ id: string }>(request, 'publishAnnouncement', { requestId, title: '  Cleanup day  ', body: '  Bring gloves.  ' }, admin.token);
+  expect(announcement.id).toBe(`announcement-${requestId}`);
+  expect(await callFunction(request, 'publishAnnouncement', { requestId, title: 'Cleanup day', body: 'Bring gloves.' }, admin.token)).toEqual(announcement);
+  await expectCallableError(request, 'publishAnnouncement', { requestId, title: 'Changed', body: 'Bring gloves.' }, admin.token, /already used/i);
+  await setDoc('newsletterSendAttempts/not-sent', { status: 'simulated', content: { subject: 'Private draft', body: 'Do not publish' } });
+  await expectCallableError(request, 'publishNewsletterToSite', { attemptId: 'not-sent' }, admin.token, /confirmed subscriber newsletter/i);
+  await setDoc('newsletterSendAttempts/sent-issue', { status: 'accepted', at: '2026-11-01T12:00:00.000Z', revision: 1,
+    subject: 'Field notes', count: 2, to: 'private@example.test', content: { subject: 'Field notes', body: 'The original newsletter.', previewText: 'This week' } });
+  await expectCallableError(request, 'publishNewsletterToSite', { attemptId: 'sent-issue' }, member.token, /admin access/i);
+  expect((await callFunction<any>(request, 'listPublicUpdates')).items.map((item: any) => item.title)).toEqual(['Cleanup day']);
+  const newsletter = await callFunction<{ id: string }>(request, 'publishNewsletterToSite', { attemptId: 'sent-issue' }, admin.token);
+  expect(newsletter.id).toBe('newsletter-sent-issue');
+  const published = await callFunction<any>(request, 'listPublicUpdates');
+  expect(published.items).toHaveLength(2);
+  expect(published.items.find((item: any) => item.id === newsletter.id)).toMatchObject({ kind: 'newsletter', title: 'Field notes', body: 'The original newsletter.', previewText: 'This week' });
+  expect(JSON.stringify(published)).not.toContain('private@example.test');
+  const client = testEnv.unauthenticatedContext().firestore();
+  await expect(client.collection('publicUpdates').get()).rejects.toThrow();
+  await expect(client.collection('publicUpdates').doc(newsletter.id).set({ visible: true })).rejects.toThrow();
+  for (let i = 0; i < 8; i++) await setDoc(`publicUpdates/announcement-seed-${i}`, {
+    kind: 'announcement', title: `Seed ${i}`, body: 'Public text', previewText: '', visible: true,
+    publishedAt: '2026-11-01T12:00:00.000Z',
+  });
+  const first = await callFunction<any>(request, 'listPublicUpdates');
+  const second = await callFunction<any>(request, 'listPublicUpdates', { cursor: first.nextCursor });
+  expect(first.items).toHaveLength(8);
+  expect(second.items).toHaveLength(2);
+  expect(new Set([...first.items, ...second.items].map((item: any) => item.id)).size).toBe(10);
+  await expectCallableError(request, 'unpublishPublicUpdate', { id: newsletter.id }, member.token, /admin access/i);
+  await callFunction(request, 'unpublishPublicUpdate', { id: newsletter.id }, admin.token);
+  expect((await callFunction<any>(request, 'listPublicUpdates')).items.map((item: any) => item.id)).not.toContain(newsletter.id);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Friends of Tillery Fields', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Announcements & newsletters' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cleanup day' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Field notes' })).toHaveCount(0);
+  await page.goto('/admin'); await signInThroughUi(page, admin); await page.goto('/admin');
+  await page.getByRole('navigation', { name: 'Administration' }).getByRole('button', { name: 'Site Content' }).click();
+  await page.getByLabel('Announcement title').fill('From the admin page');
+  await page.getByLabel('Announcement text').fill('See you Saturday.');
+  await page.getByRole('button', { name: 'Publish announcement' }).click();
+  await expect(page.getByText('Announcement published on the website. No email was sent.')).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'From the admin page' })).toBeVisible();
+  await page.goto('/admin');
+  await page.getByRole('navigation', { name: 'Administration' }).getByRole('button', { name: 'Mailing' }).click();
+  await page.getByRole('navigation', { name: 'Mailing sections' }).getByRole('button', { name: 'Sent history' }).click();
+  await page.getByRole('button', { name: 'View newsletter Field notes' }).click();
+  const history = page.getByRole('dialog', { name: 'Newsletter history details' });
+  await history.getByRole('button', { name: 'Post to website' }).click();
+  await expect(history.getByRole('button', { name: 'Posted to website' })).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Field notes' })).toBeVisible();
+});
+
 test('newsletter unsubscribe and authenticated webhooks are replay-safe and keep reminders', async ({ request, page }) => {
   const email = 'unsubscribe@example.test', token = 'b'.repeat(64), secret = 'c'.repeat(64);
   const hash = (value: string) => createHash('sha256').update(value).digest('hex');

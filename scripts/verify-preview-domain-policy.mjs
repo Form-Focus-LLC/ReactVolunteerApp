@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   activePreviewDomainsFromChannels,
   isPreviewDomain,
@@ -11,6 +12,9 @@ const devDomain = 'tillerystreettrail--dev-n7e64nsi.web.app';
 const reviewDomain = 'tillerystreettrail--review-abc123.web.app';
 const expiredDomain = 'tillerystreettrail--expired-old.web.app';
 const customDomain = 'tillerystreetvolunteers.org';
+const storageCors = JSON.parse(readFileSync(new URL('../cors.json', import.meta.url), 'utf8'));
+assert.ok(storageCors.every(entry => entry.origin.includes(`https://${customDomain}`)
+  && entry.origin.includes(`https://www.${customDomain}`)), 'Permanent site origins must allow Storage reads');
 
 assert.equal(isPreviewDomain(devDomain, project), true);
 assert.equal(isPreviewDomain('tillerystreettrail.web.app', project), false);

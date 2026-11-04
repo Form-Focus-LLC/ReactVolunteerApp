@@ -42,6 +42,9 @@ for (const [name, fn] of Object.entries(functions)) {
         : secretFunctions.has(name) ? runtimeIdentity.polls
           : notifyFunctions.has(name) ? runtimeIdentity.notify : runtimeIdentity.data;
   assert.equal(endpoint.serviceAccountEmail, expected, `${name} runtime identity`);
+  if (endpoint.httpsTrigger) {
+    assert.deepEqual(endpoint.httpsTrigger.invoker, ['public'], `${name} HTTP invocation`);
+  }
   const secrets = endpoint.secretEnvironmentVariables || [];
   const expectedSecret = secretFunctions.has(name) ? 'POLL_VOTE_SALT'
     : emailSecretFunctions.has(name) && process.env.WATERSHED_EMAIL_ENABLED === 'true' ? 'BREVO_SMTP_KEY'
@@ -49,11 +52,11 @@ for (const [name, fn] of Object.entries(functions)) {
   assert.equal(secrets.length, expectedSecret ? 1 : 0, `${name} secret isolation`);
   if (expectedSecret) assert.equal(secrets[0].key, expectedSecret);
 }
-assert.equal(Object.keys(functions).length, 98, 'Review the inventory when adding a function');
+assert.equal(Object.keys(functions).length, 102, 'Review the inventory when adding a function');
 for (const name of ['notifyForumActivity', 'notifyNewEvent', 'sendDailyDigest']) {
   const endpoint = functions[name].__endpoint;
   assert.ok(endpoint.timeoutSeconds > 0 && endpoint.timeoutSeconds * 1000 < NOTIFICATION_LEASE_MS,
     `${name} must time out before another worker can reclaim its notification lease`);
   if (endpoint.eventTrigger) assert.equal(endpoint.eventTrigger.retry, true, `${name} must retry failed dispatches`);
 }
-console.log('Verified explicit runtime identities and secret isolation for all 98 Functions.');
+console.log('Verified explicit runtime identities and secret isolation for all 102 Functions.');
