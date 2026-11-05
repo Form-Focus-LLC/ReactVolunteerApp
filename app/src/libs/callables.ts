@@ -5,6 +5,7 @@ export const deleteOwnAccountDataFn = httpsCallable(functions, 'deleteOwnAccount
 export const submitVolunteerSignupFn = httpsCallable(functions, 'submitVolunteerSignup');
 export const subscribeMailingListFn = httpsCallable(functions, 'subscribeMailingList');
 export const submitProfileMessageFn = httpsCallable(functions, 'submitProfileMessage');
+export const submitFeedbackFn = httpsCallable(functions, 'submitFeedback');
 export const submitRsvpFn = httpsCallable(functions, 'submitRsvp');
 export const cancelRsvpFn = httpsCallable(functions, 'cancelRsvp');
 export const submitForumPostFn = httpsCallable(functions, 'submitForumPost');
@@ -48,6 +49,7 @@ export const saveAdminUserProfileFn = httpsCallable(functions, 'saveAdminUserPro
 export const adminAnonymizeForumPostsFn = httpsCallable(functions, 'adminAnonymizeForumPosts');
 export const adminDeleteUserDataFn = httpsCallable(functions, 'adminDeleteUserData', { timeout: 540_000 });
 export const replyToProfileMessageFn = httpsCallable(functions, 'replyToProfileMessage');
+export const markFeedbackReviewedFn = httpsCallable(functions, 'markFeedbackReviewed');
 export const saveSiteContentFn = httpsCallable(functions, 'saveSiteContent');
 export const recordAdminLogsExportFn = httpsCallable(functions, 'recordAdminLogsExport');
 

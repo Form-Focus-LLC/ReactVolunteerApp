@@ -557,6 +557,9 @@ export const replyToProfileMessage = observedOnCall('replyToProfileMessage', 'fu
   const ref = db.collection('profileMessages').doc(id);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Message not found.');
+  if (snap.data()?.source === 'public-feedback') {
+    throw new HttpsError('failed-precondition', 'Guest feedback must be answered through the provided email address.');
+  }
 
   const adminProfile = (await db.collection('users').doc(uid).get()).data() ?? {};
   const adminName = enforceLimit(sanitizeText(adminProfile.userName || 'Team'), LIMITS.userName) || 'Team';
@@ -573,6 +576,24 @@ export const replyToProfileMessage = observedOnCall('replyToProfileMessage', 'fu
     action: 'profile-message.reply', summary: 'Replied to member message', resourceType: 'profile-message', resourceId: id,
   });
   return { ok: true, status: 'replied' };
+});
+
+export const markFeedbackReviewed = observedOnCall('markFeedbackReviewed', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
+  const { uid } = requireAdmin(request);
+  const id = requireId(request.data?.id, 'feedback id');
+  const ref = db.collection('profileMessages').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data()?.source !== 'public-feedback') {
+    throw new HttpsError('not-found', 'Feedback not found.');
+  }
+  if (snap.data()?.status !== 'reviewed') {
+    await ref.update({ status: 'reviewed', reviewedAt: FieldValue.serverTimestamp(), reviewedBy: uid });
+    await recordAdminAction(request, {
+      action: 'feedback.review', summary: 'Marked public feedback as reviewed',
+      resourceType: 'profile-message', resourceId: id,
+    });
+  }
+  return { ok: true };
 });
 
 export const saveSiteContent = observedOnCall('saveSiteContent', 'functions/src/callables/admin.ts', callableOptions, async (request) => {

@@ -126,7 +126,7 @@ jobs:
 
       - name: Verify Firebase/runtime configuration
         run: |
-          node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs scripts/tests/e2e-build.test.mjs scripts/tests/ci-changes.test.mjs scripts/tests/desktop-security-audit.test.mjs
+          node --test scripts/tests/frontend-release.test.mjs scripts/tests/production-release.test.mjs scripts/tests/tooling-compat.test.mjs scripts/tests/e2e-build.test.mjs scripts/tests/ci-changes.test.mjs scripts/tests/desktop-security-audit.test.mjs
           npm run verify:config
           npm run verify:preview-domains
 

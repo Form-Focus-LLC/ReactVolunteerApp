@@ -52,7 +52,7 @@ import {
   approvePendingForumReplyFn, deletePendingForumReplyFn,
   deleteOverlayFn, toggleOverlayPublishedFn, approveOverlayUploadFn, rejectOverlayUploadFn,
   deleteOverlayUploadFn, toggleUserModerationFn, saveAdminUserProfileFn,
-  adminAnonymizeForumPostsFn, adminDeleteUserDataFn, replyToProfileMessageFn,
+  adminAnonymizeForumPostsFn, adminDeleteUserDataFn, replyToProfileMessageFn, markFeedbackReviewedFn,
 } from '../libs/callables';
 
 const AppContext = createContext<any>(null);
@@ -142,7 +142,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [hiddenGroupIds, setHiddenGroupIds] = useState([]);
   const [hiddenItemKeys, setHiddenItemKeys] = useLocalStorageState('hiddenItemKeys', []);
 
-  const [form, setForm] = useState({ name: '', email: '', phone: '' });
+  const [form, setForm] = useState({ name: '', email: '', phone: '', newsletterOptIn: false });
   const [mailForm, setMailForm] = useState('');
   const [authForm, setAuthForm] = useState({ email: '', password: '', confirmPassword: '' });
   const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '', emailReminder: false });
@@ -193,6 +193,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [showImportModal, setShowImportModal] = useState(false);
   const [authMode, setAuthMode] = useState('signin');
   const [submitted, setSubmitted] = useState(false);
+  const [signupNotice, setSignupNotice] = useState('');
+  const [newsletterRetryEmail, setNewsletterRetryEmail] = useState('');
+  const [newsletterRetryBusy, setNewsletterRetryBusy] = useState(false);
   const [mailSubmitted, setMailSubmitted] = useState(false);
   const [authError, setAuthError] = useState('');
   const [mfaChallenge, setMfaChallenge] = useState<TotpSignInChallenge | null>(null);
@@ -325,12 +328,42 @@ const handleSignup = async (e) => {
   if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
   try {
     await runBackendTask('Submitting volunteer signup...', () => submitVolunteerSignupFn(clean));
-    setForm({ name: '', email: '', phone: '' });
+    setForm({ name: '', email: '', phone: '', newsletterOptIn: false });
+    setSignupNotice(form.newsletterOptIn
+      ? 'Thanks for volunteering! Saving your newsletter request...'
+      : 'Thanks for signing up!');
     setSubmitted(true);
-    setTimeout(() => setSubmitted(false), 3000);
+    setNewsletterRetryEmail('');
+    if (form.newsletterOptIn) {
+      try {
+        await runBackendTask('Subscribing to newsletters...', () => subscribeMailingListFn({ email: clean.email }));
+        setSignupNotice('Thanks for volunteering! Your newsletter request was received.');
+      } catch (newsletterError) {
+        setSignupNotice('Thanks for volunteering! Your newsletter request could not be saved.');
+        setNewsletterRetryEmail(clean.email);
+        logError(newsletterError, 'handleSignupNewsletter', { source: 'app/src/context/AppContext.tsx' });
+        return;
+      }
+    }
+    setTimeout(() => setSubmitted(false), 5000);
   } catch (err) {
     setSignupError(callableErrorMessage(err, 'Something went wrong. Please try again.'));
     logError(err, 'handleSignup', { source: 'app/src/context/AppContext.tsx' });
+  }
+};
+
+const handleNewsletterRetry = async () => {
+  if (!newsletterRetryEmail || newsletterRetryBusy) return;
+  setNewsletterRetryBusy(true);
+  try {
+    await runBackendTask('Subscribing to newsletters...', () => subscribeMailingListFn({ email: newsletterRetryEmail }));
+    setNewsletterRetryEmail('');
+    setSignupNotice('Thanks for volunteering! Your newsletter request was received.');
+    setTimeout(() => setSubmitted(false), 5000);
+  } catch (err) {
+    logError(err, 'handleNewsletterRetry', { source: 'app/src/context/AppContext.tsx' });
+  } finally {
+    setNewsletterRetryBusy(false);
   }
 };
 
@@ -1164,11 +1197,18 @@ const submitReport = async (e) => {
     await runBackendTask('Sending reply...', () => replyToProfileMessageFn({ id, reply: clean }));
   };
 
+  const markFeedbackReviewed = async (id) => {
+    if (!isAdmin) throw new Error('Admin access is required.');
+    if (!id) throw new Error('Missing feedback.');
+    await runBackendTask('Marking feedback reviewed...', () => markFeedbackReviewedFn({ id }));
+  };
+
   const value = {
     adminSendPasswordReset,
     adminDeleteUserData,
     adminAnonymizeForumPosts,
     replyToProfileMessage,
+    markFeedbackReviewed,
     saveAdminUserProfile,
     runBackendTask,
     backendBusy: backendTasks.length > 0,
@@ -1297,6 +1337,9 @@ const submitReport = async (e) => {
     setAuthMode,
     submitted,
     setSubmitted,
+    signupNotice,
+    newsletterRetryEmail,
+    newsletterRetryBusy,
     mailSubmitted,
     setMailSubmitted,
     authError,
@@ -1356,6 +1399,7 @@ const submitReport = async (e) => {
     cancelMfaSignIn,
     handleSignOut,
     handleSignup,
+    handleNewsletterRetry,
     handleMailingList,
     toggleRsvp,
     handleRsvpSubmit,

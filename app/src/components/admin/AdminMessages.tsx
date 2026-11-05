@@ -19,7 +19,7 @@ function messageDateLabel(value) {
 const senderName = message => message.userName || message.userEmail || 'Member';
 
 export default function AdminMessages() {
-  const { profileMessages = [], replyToProfileMessage, currentUser } = useApp();
+  const { profileMessages = [], replyToProfileMessage, markFeedbackReviewed, currentUser } = useApp();
   const draftKey = `admin-replies:${currentUser?.id || currentUser?.uid || 'admin'}`;
 
   const [filter, setFilter] = useState<'open' | 'all'>('open');
@@ -33,7 +33,7 @@ export default function AdminMessages() {
 
   useEffect(() => { writeDraft(draftKey, drafts); }, [draftKey, drafts]);
 
-  const unanswered = profileMessages.filter(m => !m.adminReply);
+  const unanswered = profileMessages.filter(m => m.source === 'public-feedback' ? m.status !== 'reviewed' : !m.adminReply);
   const visible = filter === 'open' ? unanswered : profileMessages;
   // The selected message stays open even after it leaves the current filter
   // (e.g. it was just answered), so the admin sees the confirmation.
@@ -91,17 +91,33 @@ export default function AdminMessages() {
     }
   };
 
+  const review = async (message) => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSendingId(message.id);
+    setErrors(previous => ({ ...previous, [message.id]: '' }));
+    try {
+      await markFeedbackReviewed(message.id);
+    } catch (err) {
+      setErrors(previous => ({ ...previous, [message.id]: err instanceof Error ? err.message : 'Could not mark feedback reviewed.' }));
+      logError(err, 'AdminMessages-review', { source: 'app/src/components/admin/AdminMessages.tsx', id: message.id });
+    } finally {
+      sendingRef.current = false;
+      setSendingId(null);
+    }
+  };
+
   const tabClass = active => `rounded-full px-3 py-1 text-xs font-medium ${active ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`;
 
   return (
     <section aria-labelledby="admin-messages-heading" className="bg-white rounded-2xl p-5 shadow-sm">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h3 id="admin-messages-heading" className="flex items-center gap-2 font-bold text-gray-800">
-          <Inbox size={18} className="text-teal-600" aria-hidden="true" />Member messages
+          <Inbox size={18} className="text-teal-600" aria-hidden="true" />Messages & feedback
         </h3>
         <div role="group" aria-label="Filter messages" className="flex gap-2">
           <button type="button" aria-pressed={filter === 'open'} onClick={() => setFilter('open')} className={tabClass(filter === 'open')}>
-            Needs reply ({unanswered.length})
+            Needs action ({unanswered.length})
           </button>
           <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')} className={tabClass(filter === 'all')}>
             All ({profileMessages.length})
@@ -132,9 +148,11 @@ export default function AdminMessages() {
                       >
                         <span className="flex items-center gap-2">
                           <span className="min-w-0 flex-1 truncate font-medium text-gray-800">{senderName(m)}</span>
-                          {m.adminReply
-                            ? <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-700">Replied</span>
-                            : <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-[11px] text-orange-700">New</span>}
+                          {m.source === 'public-feedback'
+                            ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${m.status === 'reviewed' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}`}>{m.status === 'reviewed' ? 'Reviewed' : 'Feedback'}</span>
+                            : m.adminReply
+                              ? <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] text-emerald-700">Replied</span>
+                              : <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-[11px] text-orange-700">New</span>}
                           {drafts[m.id] && <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600">Draft</span>}
                         </span>
                         <span className="block truncate text-xs text-gray-500">
@@ -174,7 +192,24 @@ export default function AdminMessages() {
                   </div>
                 )}
 
-                <form onSubmit={e => send(e, selected)} className="mt-4 space-y-2">
+                {selected.source === 'public-feedback' ? <div className="mt-4 space-y-3 border-t border-gray-100 pt-4">
+                  <p className="text-xs text-gray-600">
+                    Email to tilleryvolunteeradmin@gmail.com: {
+                      selected.emailNotificationStatus === 'accepted' ? 'accepted by Brevo'
+                        : selected.emailNotificationStatus === 'needs-review' ? 'delivery unconfirmed; check Brevo and this inbox'
+                          : selected.emailNotificationStatus === 'unavailable' ? 'not configured; use this inbox'
+                            : selected.emailNotificationStatus === 'processing' ? 'processing; check this inbox if it stays pending'
+                              : selected.emailNotificationStatus === 'pending' ? 'pending'
+                                : 'status unavailable'
+                    }
+                  </p>
+                  {selected.userEmail
+                    ? <p className="text-sm">Reply by email: <a className="break-all font-medium text-teal-700 underline" href={`mailto:${selected.userEmail}?subject=${encodeURIComponent(`Re: ${selected.topicLabel || 'Your feedback'} to Friends of Tillery Fields`)}`}>{selected.userEmail}</a></p>
+                    : <p className="text-sm text-gray-600">Submitted anonymously. No reply address was provided.</p>}
+                  {selected.status === 'reviewed' ? <p className="text-xs text-emerald-700" role="status">Reviewed{messageDateLabel(selected.reviewedAt) ? ` • ${messageDateLabel(selected.reviewedAt)}` : ''}</p>
+                    : <button type="button" disabled={sendingId !== null} onClick={() => review(selected)} className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-700 disabled:opacity-50">{sendingId === selected.id ? 'Saving...' : 'Mark reviewed'}</button>}
+                  {errors[selected.id] && <p role="alert" className="text-xs text-red-600">{errors[selected.id]}</p>}
+                </div> : <form onSubmit={e => send(e, selected)} className="mt-4 space-y-2">
                   <textarea
                     aria-label={`Reply to ${senderName(selected)}`}
                     maxLength={LIMITS.comment}
@@ -196,7 +231,7 @@ export default function AdminMessages() {
                       : <><Send size={12} aria-hidden="true" />Send reply</>}
                   </button>
                   {sentId === selected.id && <p role="status" className="text-xs text-emerald-600">Reply sent.</p>}
-                </form>
+                </form>}
               </article>
             ) : (
               <p className="rounded-xl bg-gray-50 p-4 text-sm text-gray-500">Select a message to read it.</p>

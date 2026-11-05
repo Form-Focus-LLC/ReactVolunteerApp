@@ -208,3 +208,12 @@ jobs:
 
       - name: Deploy Firestore and Storage policy
         run: node scripts/deploy-production-policy.mjs --apply
+
+  release:
+    name: Publish backend release
+    needs: policy
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      component: backend

@@ -69,7 +69,7 @@ jobs:
 
       - run: npm ci --no-audit
       - run: npm audit --omit=dev
-      - run: node --test scripts/tests/frontend-release.test.mjs scripts/tests/tooling-compat.test.mjs
+      - run: node --test scripts/tests/frontend-release.test.mjs scripts/tests/production-release.test.mjs scripts/tests/tooling-compat.test.mjs
       - run: npm run lint --workspace app
       - run: npm run typecheck --workspace app
       - run: npm run test:run --workspace app
@@ -133,3 +133,13 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - name: Build and deploy only Hosting
         run: node scripts/deploy-frontend.mjs --apply
+
+  release:
+    name: Publish production frontend release
+    if: github.ref == 'refs/heads/main'
+    needs: deploy
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      component: frontend

@@ -19,6 +19,7 @@ export type UserPage =
   | 'documents'
   | 'documentDetail'
   | 'plants'
+  | 'feedback'
   | 'profile'
   | 'privacy'
   | 'cookies';
@@ -72,6 +73,7 @@ const USER_PAGE_PATHS: Record<UserPage, string> = {
   documents: '/documents',
   documentDetail: '/documents',
   plants: '/plants',
+  feedback: '/feedback',
   profile: '/profile',
   privacy: '/privacy',
   cookies: '/cookies',

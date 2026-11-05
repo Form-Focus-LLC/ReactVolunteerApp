@@ -520,7 +520,7 @@ describe('home page signup flows', () => {
     expect(screen.getByText(/ada-accessible infrastructure/i)).toBeInTheDocument();
 
     await user.type(screen.getByPlaceholderText('Name'), 'Jane Walker');
-    await user.type(screen.getAllByPlaceholderText('Email')[0], 'jane@example.com');
+    await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
     await user.click(screen.getByRole('button', { name: /sign up/i }));
 
     await waitFor(() => expect(mocks.submitVolunteerSignupFn).toHaveBeenCalledWith({
@@ -537,23 +537,29 @@ describe('home page signup flows', () => {
     const user = userEvent.setup();
 
     await user.type(screen.getByPlaceholderText('Name'), 'Jane Walker');
-    await user.type(screen.getAllByPlaceholderText('Email')[0], 'jane@example.com');
+    await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
     await user.click(screen.getByRole('button', { name: /sign up/i }));
 
     expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
     expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleSignup', { source: 'app/src/context/AppContext.tsx' });
   });
 
-  it('shows a graceful newsletter failure instead of silently logging only', async () => {
+  it('keeps volunteer signup complete and offers newsletter retry when opt-in fails', async () => {
     mocks.subscribeMailingListFn.mockRejectedValueOnce(new Error('network down'));
     renderWithProvider(<HomePage />);
     const user = userEvent.setup();
 
-    await user.type(screen.getAllByPlaceholderText('Email')[1], 'jane@example.com');
-    await user.click(screen.getByRole('button', { name: /subscribe/i }));
+    await user.type(screen.getByPlaceholderText('Name'), 'Jane Walker');
+    await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
+    await user.click(screen.getByRole('checkbox', { name: /newsletters/i }));
+    await user.click(screen.getByRole('button', { name: /sign up/i }));
 
-    expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
-    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleMailingList', { source: 'app/src/context/AppContext.tsx' });
+    expect(await screen.findByText(/newsletter request could not be saved/i)).toBeInTheDocument();
+    expect(mocks.submitVolunteerSignupFn).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: /retry newsletter signup/i }));
+    await waitFor(() => expect(mocks.subscribeMailingListFn).toHaveBeenCalledTimes(2));
+    expect(mocks.submitVolunteerSignupFn).toHaveBeenCalledTimes(1);
+    expect(mocks.logError).toHaveBeenCalledWith(expect.any(Error), 'handleSignupNewsletter', { source: 'app/src/context/AppContext.tsx' });
   });
 });
 

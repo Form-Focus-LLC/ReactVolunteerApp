@@ -107,13 +107,10 @@ test('visitor can use public navigation and forms with the inline document featu
   await page.getByRole('link', { name: /home/i }).click();
 
   await page.getByPlaceholder('Name').fill('Visitor Tester');
-  await page.getByPlaceholder('Email').first().fill(`visitor_${suffix}@example.test`);
+  await page.getByPlaceholder('Email').fill(`visitor_${suffix}@example.test`);
+  await page.getByRole('checkbox', { name: /newsletters/i }).check();
   await page.getByRole('button', { name: /sign up/i }).click();
-  await expect(page.getByText(/thanks for signing up/i)).toBeVisible();
-
-  await page.getByPlaceholder('Email').nth(1).fill(`newsletter_${suffix}@example.test`);
-  await page.getByRole('button', { name: /subscribe/i }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Your newsletter signup has been received' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Your newsletter request was received' })).toBeVisible();
 
   await expect(primaryNavigation.getByRole('link', { name: /documents/i })).toBeVisible();
 
@@ -582,18 +579,20 @@ test('home shows current activity and supports voting and RSVP on desktop and mo
   const join = page.getByRole('region', { name: 'Join the effort' });
   const goals = page.getByRole('region', { name: 'Our Goals' });
   const area = page.getByRole('region', { name: 'Service Area' });
-  await expect(join.locator('form')).toHaveCount(2);
+  const updates = page.getByRole('region', { name: 'Announcements & newsletters' });
+  await expect(join.locator('form')).toHaveCount(1);
   await expect.poll(async () => {
-    const [missionBox, eventsBox, pollsBox, goalsBox, areaBox, joinBox] = await Promise.all(
-      [mission, events, polls, goals, area, join].map(locator => locator.boundingBox()),
+    const [missionBox, eventsBox, pollsBox, goalsBox, areaBox, updatesBox, joinBox] = await Promise.all(
+      [mission, events, polls, goals, area, updates, join].map(locator => locator.boundingBox()),
     );
-    if (!missionBox || !eventsBox || !pollsBox || !goalsBox || !areaBox || !joinBox) return false;
+    if (!missionBox || !eventsBox || !pollsBox || !goalsBox || !areaBox || !updatesBox || !joinBox) return false;
     return eventsBox.x > missionBox.x
       && pollsBox.x === eventsBox.x
       && pollsBox.y > eventsBox.y
       && areaBox.x === missionBox.x
       && goalsBox.x > areaBox.x
-      && joinBox.y > goalsBox.y
+      && updatesBox.y > goalsBox.y
+      && joinBox.y > updatesBox.y
       && areaBox.y - (missionBox.y + missionBox.height) < 80;
   }).toBe(true);
   await expect(events.getByRole('heading', { name: 'Neighborhood Creek Cleanup' })).toBeVisible();

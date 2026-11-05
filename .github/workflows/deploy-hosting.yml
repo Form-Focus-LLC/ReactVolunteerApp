@@ -108,3 +108,12 @@ jobs:
 
       - name: Deploy live Hosting site
         run: node scripts/deploy-frontend.mjs --apply
+
+  release:
+    name: Publish production Hosting release
+    needs: production
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      component: hosting

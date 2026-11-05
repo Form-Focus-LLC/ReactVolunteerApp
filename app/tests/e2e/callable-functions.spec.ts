@@ -2396,6 +2396,36 @@ test('admins can reply to member contact messages and the reply is stored on the
   });
 });
 
+test('public feedback reaches the admin inbox with optional reply email and admin-only review', async ({ request }) => {
+  const member = await createSignedInUser({ userName: 'feedback-member' });
+  const admin = await createSignedInUser({ admin: true, userName: 'feedback-admin' });
+
+  await expectCallableError(request, 'submitFeedback', {
+    topic: 'bug', contactMode: 'anonymous', email: 'visitor@example.test', message: 'The map does not load.',
+  }, undefined, /Anonymous feedback cannot include/i);
+  await callFunction(request, 'submitFeedback', {
+    topic: 'bug', contactMode: 'anonymous', message: 'The map does not load.',
+  });
+  await callFunction(request, 'submitFeedback', {
+    topic: 'suggestion', contactMode: 'email', email: 'visitor@example.test', message: 'Please add another cleanup day.',
+  });
+  const messages = await collectionData('profileMessages');
+  expect(messages).toHaveLength(2);
+  const anonymous = messages.find(message => message.contactMode === 'anonymous')!;
+  const withEmail = messages.find(message => message.contactMode === 'email')!;
+  expect(anonymous).toMatchObject({ source: 'public-feedback', userId: null, userEmail: '', topic: 'bug' });
+  expect(withEmail).toMatchObject({ source: 'public-feedback', userId: null, userEmail: 'visitor@example.test', topic: 'suggestion' });
+  await expect.poll(async () => (await getDocData(`profileMessages/${anonymous.id}`))?.emailNotificationStatus)
+    .toBe('emulated');
+  await expect.poll(async () => (await getDocData(`profileMessages/${withEmail.id}`))?.emailNotificationStatus)
+    .toBe('emulated');
+
+  await expectCallableError(request, 'markFeedbackReviewed', { id: anonymous.id }, member.token, /Admin access/i);
+  await expectCallableError(request, 'replyToProfileMessage', { id: anonymous.id, reply: 'Thanks.' }, admin.token, /Guest feedback must be answered/i);
+  await callFunction(request, 'markFeedbackReviewed', { id: anonymous.id }, admin.token);
+  expect(await getDocData(`profileMessages/${anonymous.id}`)).toMatchObject({ status: 'reviewed', reviewedBy: admin.uid });
+});
+
 test('multi-select polls atomically replace entire ballots and count respondents once', async ({ request }) => {
   const admin = await createSignedInUser({ admin: true });
   const first = await createSignedInUser({ userName: 'availability-one' });

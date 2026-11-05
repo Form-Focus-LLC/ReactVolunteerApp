@@ -1,5 +1,5 @@
 export { createAccount, initializeAccountProfile, deleteOwnAccountData, updateAccountProfile, syncUserEmail } from './callables/auth';
-export { submitVolunteerSignup, subscribeMailingList, submitProfileMessage } from './callables/public';
+export { submitVolunteerSignup, subscribeMailingList, submitProfileMessage, submitFeedback } from './callables/public';
 export { submitRsvp, cancelRsvp } from './callables/events';
 export { submitForumPost, submitReply, castVote, flagContent } from './callables/forum';
 export { logClientError } from './callables/clientError';
@@ -52,6 +52,7 @@ export { listPublicUpdates, publishAnnouncement, publishNewsletterToSite, unpubl
 export { unsubscribeNewsletter, brevoNewsletterWebhook, reconcileNewsletterContacts } from './callables/newsletterLifecycle';
 export { manageEmailSchedule } from './callables/emailSchedules';
 export { dispatchScheduledEmails, syncEventEmailSchedules } from './triggers/emailSchedules';
+export { notifyFeedbackByEmail } from './triggers/feedbackEmail';
 export { cleanupEventImages } from './triggers/eventMediaCleanup';
 export { cleanupDocumentUploadOrphans } from './triggers/documentUploadCleanup';
 export {
@@ -87,6 +88,7 @@ export {
   adminAnonymizeForumPosts,
   adminDeleteUserData,
   replyToProfileMessage,
+  markFeedbackReviewed,
   saveSiteContent,
   recordAdminLogsExport,
 } from './callables/admin';

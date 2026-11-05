@@ -1,6 +1,6 @@
 // components/user/pages/HomePage.jsx
 import { lazy, Suspense } from 'react';
-import { Droplets, Leaf, MapPin, Target, Users, Mail, HelpCircle, ChevronDown, Check } from 'lucide-react';
+import { Droplets, Leaf, MapPin, Target, Users, HelpCircle, ChevronDown, Check } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import OverlayPanel from '../../OverlayPanel';
 import Markdown from '../../shared/Markdown';
@@ -11,16 +11,45 @@ import { resolveSiteContent } from '../../../siteContent';
 const MapView = lazy(() => import('../../Map'));
 
 const faqs = [
-  { q: 'What should I bring?', a: 'We provide gloves and bags. Bring water and sunscreen.' },
-  { q: 'Age requirement?', a: 'Under 16 must be with an adult.' },
-  { q: 'What if it rains?', a: 'Check email morning-of for updates.' },
+  {
+    q: 'What is the purpose of this group?',
+    a: ['This group organizes volunteers to help beautify and enrich Tillery Fields and the surrounding community.'],
+  },
+  {
+    q: 'What is the purpose of this site?',
+    a: [
+      'This site gives community members a place to share ideas and concerns about Tillery Fields. What projects would you like to work on? How could the fields serve our communities better? What issues could this group address?',
+      'You can make your voice heard through polls, the community forum, and direct email to admin.',
+    ],
+  },
+  {
+    q: 'How do I use the polls?',
+    a: [
+      'Administrators create polls at the community’s request or when the group needs ranked input. Polls can help choose projects, schedule volunteer gatherings, and answer similar questions.',
+      'A poll may be open to everyone or limited to people with accounts. Depending on the poll, results may appear immediately, be published later, or be withheld.',
+    ],
+  },
+  {
+    q: 'How can I use the forum?',
+    a: [
+      'You need an account to use the forum. Accounts help us moderate discussions and keep the site secure. After creating an account, you can choose to post anonymously.',
+    ],
+  },
+  {
+    q: 'What resources does this group have?',
+    a: [
+      'This group is an official volunteer organization through Keep Austin Beautiful and Adopt A Creek. The Documents tab contains the Adopt A Creek Agreement, which explains the group’s responsibilities, and the Restoration Plan, which lists approved goals.',
+      'The Restoration Plan is a starting point and can be updated with community input.',
+      'On volunteer days, the city provides needed equipment, protective clothing, and services such as trash pickup through these programs. additionally, representatives from the city will be present to teach, guide, and assist volunteers.',
+    ],
+  },
 ];
 
 export default function HomePage() {
   const {
     siteContent, overlayGroups, effectiveVisibleIds, toggleOverlayGroup,
-    submitted, signupError, form, setForm, setSignupError, handleSignup,
-    mailSubmitted, mailForm, setMailForm, mailError, setMailError, handleMailingList,
+    submitted, signupNotice, newsletterRetryEmail, newsletterRetryBusy,
+    signupError, form, setForm, setSignupError, handleSignup, handleNewsletterRetry,
     openFaq, setOpenFaq, publishedOverlayGroups
   } = useApp();
   const content = resolveSiteContent(siteContent);
@@ -64,63 +93,60 @@ export default function HomePage() {
           </section>
         </div>
 
-        {/* Two ways to join, in one compact card. */}
-        <section aria-labelledby="home-join-heading" className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-          <h2 id="home-join-heading" className="mb-4 text-xl font-bold text-gray-800">Join the effort</h2>
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-0">
-            <div className="min-w-0 lg:pr-6">
-              <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2"><Users className="text-teal-600" size={20} />Volunteer</h3>
-              {submitted
-                ? <div className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-xl flex items-center gap-2"><Check size={20} />Thanks for signing up!</div>
-                : <form onSubmit={handleSignup} className="space-y-3">
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <label className="sr-only" htmlFor="volunteer-name">Volunteer name</label>
-                      <input id="volunteer-name" type="text" autoComplete="name" placeholder="Name" required value={form.name}
-                        onChange={e => { setSignupError(''); setForm({ ...form, name: e.target.value }); }}
-                        className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-                      <label className="sr-only" htmlFor="volunteer-email">Volunteer email</label>
-                      <input id="volunteer-email" type="email" autoComplete="email" placeholder="Email" required value={form.email}
-                        onChange={e => { setSignupError(''); setForm({ ...form, email: e.target.value }); }}
-                        className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-                      <label className="sr-only" htmlFor="volunteer-phone">Volunteer phone, optional</label>
-                      <input id="volunteer-phone" type="tel" autoComplete="tel" placeholder="Phone (optional)" value={form.phone}
-                        onChange={e => setForm({ ...form, phone: e.target.value })}
-                        className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-teal-500 outline-none" />
-                    </div>
-                    {signupError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{signupError}</p>}
-                    <button type="submit" className="rounded-lg bg-teal-500 px-6 py-2 font-medium text-white hover:bg-teal-600">Sign Up</button>
-                  </form>}
-            </div>
-            <div className="min-w-0 border-t border-gray-100 pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-              <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center gap-2"><Mail className="text-emerald-600" size={20} />Newsletter</h3>
-              {mailSubmitted
-                ? <div role="status" className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-xl flex items-center gap-2"><Check size={20} /><div><p className="font-semibold">Thanks for signing up!</p><p>Your newsletter signup has been received. You can unsubscribe from any newsletter.</p></div></div>
-                : <form onSubmit={handleMailingList} className="space-y-3">
-                    <label className="sr-only" htmlFor="newsletter-email">Newsletter email</label>
-                    <input id="newsletter-email" type="email" autoComplete="email" placeholder="Email" required value={mailForm} onChange={e => { setMailError(''); setMailForm(e.target.value); }}
-                      className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:border-emerald-500 outline-none" />
-                    {mailError && <p className="text-red-500 text-sm bg-red-50 px-3 py-2 rounded-lg">{mailError}</p>}
-                    <p className="text-sm text-gray-600">By selecting Subscribe, you agree to receive our newsletters. You can unsubscribe at any time.</p>
-                    <button type="submit" className="rounded-lg bg-emerald-500 px-6 py-2 font-medium text-white hover:bg-emerald-600">Subscribe</button>
-                  </form>}
-            </div>
-          </div>
-        </section>
-
         <PublicUpdatesFeed />
 
-        {/* FAQ */}
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-          <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><HelpCircle className="text-teal-600" size={24} />FAQ</h2>
+        <div className="grid items-start gap-6 md:grid-cols-2">
+        <section aria-labelledby="home-join-heading" className="min-w-0 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+          <h2 id="home-join-heading" className="mb-4 text-xl font-bold text-gray-800">Join the effort</h2>
+          <h3 className="mb-3 flex items-center gap-2 text-lg font-semibold text-gray-800"><Users className="text-teal-600" size={20} />Volunteer</h3>
+          {submitted
+            ? <div role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-emerald-700">
+                <p className="flex items-center gap-2"><Check size={20} />{signupNotice}</p>
+                {newsletterRetryEmail && <button type="button" disabled={newsletterRetryBusy} onClick={handleNewsletterRetry}
+                  className="mt-3 rounded-lg border border-emerald-700 px-4 py-2 text-sm font-medium hover:bg-emerald-100 disabled:opacity-50">
+                  Retry newsletter signup
+                </button>}
+              </div>
+            : <form onSubmit={handleSignup} className="space-y-4">
+                <div className="grid gap-3">
+                  <label className="sr-only" htmlFor="volunteer-name">Volunteer name</label>
+                  <input id="volunteer-name" type="text" autoComplete="name" placeholder="Name" required value={form.name}
+                    onChange={e => { setSignupError(''); setForm({ ...form, name: e.target.value }); }}
+                    className="w-full rounded-lg border border-gray-200 px-4 py-2 outline-none focus:border-teal-500" />
+                  <label className="sr-only" htmlFor="volunteer-email">Volunteer email</label>
+                  <input id="volunteer-email" type="email" autoComplete="email" placeholder="Email" required value={form.email}
+                    onChange={e => { setSignupError(''); setForm({ ...form, email: e.target.value }); }}
+                    className="w-full rounded-lg border border-gray-200 px-4 py-2 outline-none focus:border-teal-500" />
+                  <label className="sr-only" htmlFor="volunteer-phone">Volunteer phone, optional</label>
+                  <input id="volunteer-phone" type="tel" autoComplete="tel" placeholder="Phone (optional)" value={form.phone}
+                    onChange={e => setForm({ ...form, phone: e.target.value })}
+                    className="w-full rounded-lg border border-gray-200 px-4 py-2 outline-none focus:border-teal-500" />
+                </div>
+                <label className="flex items-start gap-3 text-sm text-gray-700">
+                  <input type="checkbox" checked={form.newsletterOptIn}
+                    onChange={e => setForm({ ...form, newsletterOptIn: e.target.checked })}
+                    className="mt-0.5 h-4 w-4 accent-emerald-700" />
+                  <span>Email me Friends of Tillery Fields newsletters. I can unsubscribe at any time.</span>
+                </label>
+                {signupError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{signupError}</p>}
+                <button type="submit" className="rounded-lg bg-teal-500 px-6 py-2 font-medium text-white hover:bg-teal-600">Sign Up</button>
+              </form>}
+        </section>
+
+        <section aria-labelledby="home-faq-heading" className="min-w-0 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+          <h2 id="home-faq-heading" className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2"><HelpCircle className="text-teal-600" size={24} />FAQ</h2>
           <div className="space-y-2">{faqs.map((f, i) => (
             <div key={i} className="border border-gray-100 rounded-xl">
-              <button aria-expanded={openFaq === i} aria-controls={`faq-answer-${i}`} onClick={() => setOpenFaq(openFaq === i ? null : i)} className="w-full px-4 py-3 flex justify-between items-center hover:bg-gray-50">
+              <button type="button" aria-expanded={openFaq === i} aria-controls={`faq-answer-${i}`} onClick={() => setOpenFaq(openFaq === i ? null : i)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50">
                 <span className="font-medium text-gray-700">{f.q}</span>
-                <ChevronDown size={18} className={`text-gray-400 transition ${openFaq === i ? 'rotate-180' : ''}`} />
+                <ChevronDown size={18} className={`shrink-0 text-gray-400 transition ${openFaq === i ? 'rotate-180' : ''}`} />
               </button>
-              <div id={`faq-answer-${i}`} hidden={openFaq !== i} className="px-4 py-3 bg-gray-50 text-gray-600 border-t">{f.a}</div>
+              <div id={`faq-answer-${i}`} hidden={openFaq !== i} className="space-y-3 border-t bg-gray-50 px-4 py-3 text-gray-600">
+                {f.a.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
+              </div>
             </div>
           ))}</div>
+        </section>
         </div>
       </div>
     </div>
