@@ -192,13 +192,13 @@ describe('HomePage landing content', () => {
     render(<HomePage />);
     const user = userEvent.setup();
 
-    expect(screen.getByText(/organizes volunteers to beautify and enrich tillery fields/i)).not.toBeVisible();
+    expect(screen.getByText(/organizes volunteers to help beautify and enrich tillery fields/i)).not.toBeVisible();
 
     await user.click(screen.getByRole('button', { name: /what is the purpose of this group/i }));
-    expect(screen.getByText(/organizes volunteers to beautify and enrich tillery fields/i)).toBeInTheDocument();
+    expect(screen.getByText(/organizes volunteers to help beautify and enrich tillery fields/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /what is the purpose of this group/i }));
-    expect(screen.getByText(/organizes volunteers to beautify and enrich tillery fields/i)).not.toBeVisible();
+    expect(screen.getByText(/organizes volunteers to help beautify and enrich tillery fields/i)).not.toBeVisible();
     expect(screen.getByRole('heading', { name: /volunteer/i })).toBeInTheDocument();
   });
 });
