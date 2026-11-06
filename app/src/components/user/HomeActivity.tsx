@@ -79,7 +79,7 @@ export default function HomeActivity() {
       <section aria-labelledby="home-givepulse-heading" className="min-w-0 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
         <h2 id="home-givepulse-heading" className="text-lg font-semibold text-gray-800">Our GivePulse page</h2>
         <p className="mt-2 text-sm text-gray-600">
-          Event sign-ups are handled through our group page on GivePulse. You can also use GivePulse to find other volunteer groups and events around Austin.
+          You can sign up through our group page on GivePulse, or use the guest sign-up on events that offer it here. GivePulse also lists other volunteer groups and events around Austin.
         </p>
         <a href="https://www.givepulse.com/group/2211019-Friends-of-Tillery-Fields"
           target="_blank" rel="noopener noreferrer"
@@ -95,7 +95,7 @@ export default function HomeActivity() {
           </h2>
           <AppLink to={pathForPage('events')} className="text-sm font-medium text-teal-700 underline underline-offset-4">All events</AppLink>
         </div>
-        <p className="mb-4 text-sm text-gray-600">Visit our GivePulse page for event details and sign-ups.</p>
+        <p className="mb-4 text-sm text-gray-600">Open an event for details and sign-up options, including guest registration where available.</p>
         {upcoming.length === 0
           ? <p className="rounded-xl bg-gray-50 p-5 text-sm text-gray-500">No upcoming events are scheduled. Check back soon for our next gathering.</p>
           : <div className="space-y-4">{upcoming.map(event => <EventCard key={event.id} event={event} />)}</div>}

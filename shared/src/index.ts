@@ -15,3 +15,4 @@ export * from './telemetry';
 export * from './notifications';
 export * from './site';
 export * from './emailScheduling';
+export * from './guestEvents';

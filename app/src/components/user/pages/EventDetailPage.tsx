@@ -5,6 +5,7 @@ import { useApp } from '../../../context/AppContext';
 import EventCard from '../../events/EventCard';
 import PollCard from '../../polls/PollCard';
 import { fetchPolls, type PollView } from '../../../services/polls';
+import GuestEventSignup from '../../events/GuestEventSignup';
 
 // `/events/:eventId`
 export default function EventDetailPage() {
@@ -63,6 +64,7 @@ export default function EventDetailPage() {
           ))}
         </section>
       )}
+      {event?.registration?.guestEnabled && <GuestEventSignup key={event.id} event={event} />}
     </div>
   );
 }

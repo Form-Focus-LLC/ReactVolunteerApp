@@ -53,11 +53,11 @@ for (const [name, fn] of Object.entries(functions)) {
   assert.equal(secrets.length, expectedSecret ? 1 : 0, `${name} secret isolation`);
   if (expectedSecret) assert.equal(secrets[0].key, expectedSecret);
 }
-assert.equal(Object.keys(functions).length, 105, 'Review the inventory when adding a function');
+assert.equal(Object.keys(functions).length, 108, 'Review the inventory when adding a function');
 for (const name of ['notifyForumActivity', 'notifyNewEvent', 'sendDailyDigest']) {
   const endpoint = functions[name].__endpoint;
   assert.ok(endpoint.timeoutSeconds > 0 && endpoint.timeoutSeconds * 1000 < NOTIFICATION_LEASE_MS,
     `${name} must time out before another worker can reclaim its notification lease`);
   if (endpoint.eventTrigger) assert.equal(endpoint.eventTrigger.retry, true, `${name} must retry failed dispatches`);
 }
-console.log('Verified explicit runtime identities and secret isolation for all 105 Functions.');
+console.log('Verified explicit runtime identities and secret isolation for all 108 Functions.');

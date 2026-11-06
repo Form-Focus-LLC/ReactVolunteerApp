@@ -55,6 +55,9 @@ export default function EventCard({ event, variant = 'list' }: EventCardProps) {
             <MapPin size={12} aria-hidden="true" />{event.location} - {event.time}
           </p>
           {event.description && <p className="mt-1 text-sm text-gray-500">{event.description}</p>}
+          {event.registration?.endTime && <p className="mt-1 text-sm text-gray-500">Ends {event.registration.endTime} · Central Time</p>}
+          {event.registration?.addressNotes && <p className="mt-1 text-sm text-gray-600">{event.registration.addressNotes}</p>}
+          {event.registration?.cancelled && <p className="mt-1 font-semibold text-red-700">Event cancelled</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -77,8 +80,12 @@ export default function EventCard({ event, variant = 'list' }: EventCardProps) {
               Details <ArrowRight size={14} aria-hidden="true" />
             </button>
           )}
-          <button
+          {event.registration?.guestEnabled ? <>
+            {event.registration.givePulseUrl && <a href={event.registration.givePulseUrl} target="_blank" rel="noopener noreferrer" className="rounded-lg border px-4 py-2 text-sm font-medium text-teal-700">Sign up on GivePulse</a>}
+            {variant === 'list' && <button type="button" onClick={() => goToEvent(event.id)} className="rounded-lg bg-teal-100 px-4 py-2 text-sm font-medium text-teal-700">Sign up without an account</button>}
+          </> : <button
             type="button"
+            disabled={event.deleting || event.registration?.cancelled}
             onClick={() => toggleRsvp(event.id)}
             aria-pressed={isRsvped(event.id)}
             className={`rounded-lg px-4 py-2 text-sm font-medium ${isRsvped(event.id)
@@ -86,7 +93,7 @@ export default function EventCard({ event, variant = 'list' }: EventCardProps) {
               : 'bg-teal-100 text-teal-700 hover:bg-teal-200'}`}
           >
             {isRsvped(event.id) ? 'Going!' : 'RSVP'}
-          </button>
+          </button>}
         </div>
       </div>
 

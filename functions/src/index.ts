@@ -1,6 +1,7 @@
 export { createAccount, initializeAccountProfile, deleteOwnAccountData, updateAccountProfile, syncUserEmail } from './callables/auth';
 export { submitVolunteerSignup, subscribeMailingList, submitProfileMessage, submitFeedback } from './callables/public';
 export { submitRsvp, cancelRsvp } from './callables/events';
+export { submitGuestEventRegistration, requestGuestEventDeletion, manageGuestEventRegistrations } from './callables/guestEvents';
 export { submitForumPost, submitReply, castVote, flagContent } from './callables/forum';
 export { logClientError } from './callables/clientError';
 export { issueDesktopAppCheckToken, issueDesktopSignInToken } from './callables/desktopAppCheck';

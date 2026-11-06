@@ -4,11 +4,13 @@ import { Calendar, Edit2, ExternalLink, Flag, Images, MessageSquare, Plus, Trash
 import { useApp } from '@runtime/app-context';
 import AdminEventImages from './AdminEventImages';
 import EventComments from '../events/EventComments';
+import AdminGuestRegistrations from './AdminGuestRegistrations';
 
 export default function AdminEvents() {
   const { events, openNewEvent, openEditEvent, deleteEvent, goToEvent, eventCommentReports = [] } = useApp();
   const [imagesFor, setImagesFor] = useState('');
   const [commentsFor, setCommentsFor] = useState('');
+  const [guestsFor, setGuestsFor] = useState('');
 
   const reportsByEvent = (eventId: string) => (eventCommentReports || []).filter(
     report => report.eventId === eventId && report.status !== 'resolved',
@@ -55,6 +57,7 @@ export default function AdminEvents() {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setGuestsFor(current => current === event.id ? '' : event.id)} aria-expanded={guestsFor === event.id} className="rounded-lg px-3 py-2 text-sm text-teal-700 hover:bg-teal-50">Guest registrations</button>
                   <button
                     type="button"
                     onClick={() => setImagesFor(current => (current === event.id ? '' : event.id))}
@@ -98,6 +101,7 @@ export default function AdminEvents() {
               </div>
 
               {imagesFor === event.id && <AdminEventImages event={event} />}
+              {guestsFor === event.id && <AdminGuestRegistrations key={event.id} eventId={event.id} />}
               {commentsFor === event.id && (
                 <>
                   {reportsByEvent(event.id).length > 0 && (

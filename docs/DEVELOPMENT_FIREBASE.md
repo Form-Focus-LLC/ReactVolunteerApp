@@ -51,6 +51,54 @@ Functions deploy in batches of ten. If a first deployment is interrupted, verify
 
 ## Desktop administrator preview
 
+### Guest event registration (November 6, 2026)
+
+The single-date volunteer event editor includes Central start/end times, local
+guest capacity, registration open/close times, address notes, cancellation, and
+an optional GivePulse event link. New events offer guest registration; existing
+events retain their previous RSVP flow until an administrator enables it.
+The transfer summary and guest CSV support manual GivePulse entry only. Capacity
+is local to this site and is not synchronized with GivePulse.
+
+`submitGuestEventRegistration` accepts first name, last name, event ID, the
+current unchecked-by-default agreement, a random request ID, and a random
+deletion code. It requires App Check in deployed environments, but no account
+or email. Server timestamps, event date/title snapshots, consent version,
+policy URLs, liability text hash, and the deletion-code hash are recorded in
+`guestEventRegistrations`. Names and codes are not added to audit logs. Public
+rate limits use hashed connection IPs. The consent text is transcribed from the
+owner-supplied GivePulse screenshot; recording it locally is not a GivePulse
+registration or proof of City/GivePulse acceptance of this process.
+
+`requestGuestEventDeletion` accepts the receipt and private code from the privacy
+page. A valid request marks the record for review and excludes it from exports;
+invalid or missing records return the same non-identifying response. An MFA
+administrator uses **Events → Guest registrations** to export or delete records,
+including reviewing separately transferred copies. Lost-code requests go to the
+administrator by email. Account deletion does not identify guest submissions.
+
+`guestEventRegistrationState` serializes capacity updates and closes intake
+before event cleanup. `guestEventRegistrationErased` retains only a random
+receipt ID and an `erased` marker to reject stale submission retries. All three
+collections remain behind the existing default-deny Firestore rules, including
+for admin SDK clients in the browser; admin listing/export/deletion is callable
+only. No new Storage objects or custom indexes are required.
+
+Deploy the three new callables together with `saveEvent`, `submitRsvp`, and
+`deleteEvent` before publishing the frontend. They inherit the existing callable
+CORS policy, App Check enforcement, public HTTP invoker, and `tsv-data` runtime
+identity; no additional origin or secret is needed. Use the existing development
+release tooling and runtime-identity/invoker checks. No guest data is sent to
+GivePulse automatically, and this feature has no email or newsletter trigger.
+
+Focused disposable-emulator verification:
+
+```bash
+E2E_FILE=tests/e2e/callable-functions.spec.ts E2E_GREP='guest event' npm run test:e2e
+```
+
+### Desktop launch
+
 From the repository root, launch the desktop app with its browser sign-in page set to dev:
 
 ```bash

@@ -1,3 +1,4 @@
+import { DEFAULT_EVENT_REGISTRATION, eventClockTime } from '@watershed/shared';
 // context/AppContext.jsx
 import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -146,7 +147,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [mailForm, setMailForm] = useState('');
   const [authForm, setAuthForm] = useState({ email: '', password: '', confirmPassword: '' });
   const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '', emailReminder: false });
-  const [eventForm, setEventForm] = useState({
+  const [eventForm, setEventForm] = useState<any>({
     title: '',
     date: '',
     time: '',
@@ -839,7 +840,9 @@ const submitReport = async (e) => {
     setEventError('');
     setEventNotice('');
 
-    const clean = sanitizeEventForm(eventForm);
+    let clean: ReturnType<typeof sanitizeEventForm>;
+    try { clean = sanitizeEventForm(eventForm); }
+    catch (error) { setEventError((error as Error).message); return; }
     if (!clean.title) { setEventError('Please enter a valid title.'); return; }
     if (!clean.location) { setEventError('Please enter a valid location.'); return; }
 
@@ -1079,7 +1082,7 @@ const submitReport = async (e) => {
   };
 
   const openNewEvent = () => {
-    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
+    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '', registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true } });
     setEditingEventId(null);
     setEventError('');
     setEventNotice('');
@@ -1090,7 +1093,8 @@ const submitReport = async (e) => {
     setEventForm({
       title: evt.title || '',
       date: evt.date || '',
-      time: evt.time || '',
+      time: eventClockTime(evt.time) || evt.time || '',
+      registration: evt.registration,
       location: evt.location || '',
       lat: evt.lat ?? null,
       lng: evt.lng ?? null,

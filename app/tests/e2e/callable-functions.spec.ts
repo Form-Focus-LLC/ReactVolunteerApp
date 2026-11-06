@@ -2514,3 +2514,88 @@ test('simultaneous ranked edits from one voter leave one complete ballot', async
   expect(await getDocData(`polls/${id}`)).toMatchObject({ totalVotes: 1, tallies: expected });
   expect((await collectionData('pollVotes')).filter(vote => vote.pollId === id)).toHaveLength(1);
 });
+
+const guestFixture = () => ({
+  title: 'Guest creek cleanup', date: '2099-06-15', time: '10:00', location: 'Tillery Fields', description: 'A single-date volunteer event.',
+  registration: { guestEnabled: true, endTime: '12:00', participantsNeeded: 20, opensAt: '', closesAt: '', addressNotes: 'Meet by the pond.', givePulseUrl: 'https://www.givepulse.com/event/963134-test', cancelled: false },
+});
+const guestPayload = (eventId: string) => ({ eventId, requestId: randomUUID().replaceAll('-', ''), deletionToken: randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', ''), firstName: 'Jane', lastName: 'Neighbor', consent: true, consentVersion: '2026-11-06-v1' });
+
+test('guest event signup is unauthenticated, idempotent, server dated, and private', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const payload = guestPayload(event.id);
+  await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, consent: false }, undefined, /agree/i);
+  await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, consentVersion: 'old' }, undefined, /current/i);
+  await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, firstName: '<script>x</script>' }, undefined, /name/i);
+  const [first, retry] = await Promise.all([0, 1].map(() => callFunction<{ id: string; submittedAt: string }>(request, 'submitGuestEventRegistration', { ...payload, submittedAt: '1900-01-01', email: 'ignored@example.test', userId: 'forged', status: 'approved' })));
+  expect(first).toEqual(retry);
+  const record = await getDocData(`guestEventRegistrations/${first.id}`);
+  expect(record).toMatchObject({ firstName: 'Jane', lastName: 'Neighbor', eventDate: '2099-06-15', status: 'registered', consent: { accepted: true, version: '2026-11-06-v1' } });
+  expect(record?.submittedAt).not.toBe('1900-01-01');
+  expect(record).not.toHaveProperty('email');
+  expect(record).not.toHaveProperty('userId');
+  expect(record).not.toHaveProperty('deletionToken');
+  expect(record?.deletionTokenHash).toBe(createHash('sha256').update(payload.deletionToken).digest('hex'));
+  expect((await collectionData('guestEventRegistrations'))).toHaveLength(1);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 1 });
+  for (const context of [testEnv.unauthenticatedContext(), testEnv.authenticatedContext('member'), testEnv.authenticatedContext(admin.uid, { admin: true, email_verified: true, desktop_admin_mfa: true })]) {
+    for (const collection of ['guestEventRegistrations', 'guestEventRegistrationState', 'guestEventRegistrationErased']) {
+      await expect(context.firestore().collection(collection).get()).rejects.toBeTruthy();
+      await expect(context.firestore().doc(`${collection}/${first.id}`).set({ firstName: 'forged' })).rejects.toBeTruthy();
+    }
+  }
+  await expectCallableError(request, 'manageGuestEventRegistrations', { action: 'list', eventId: event.id }, undefined, /signed in|authentication/i);
+  const passwordAdmin = await createSignedInUser({ admin: true, adminMfa: false, userName: 'password-admin' });
+  await expectCallableError(request, 'manageGuestEventRegistrations', { action: 'list', eventId: event.id }, passwordAdmin.token, /multi.factor|MFA|two.step/i);
+  const list = await callFunction<{ items: any[] }>(request, 'manageGuestEventRegistrations', { action: 'list', eventId: event.id }, admin.token);
+  expect(list.items).toHaveLength(1);
+  expect(list.items[0]).not.toHaveProperty('deletionTokenHash');
+  const csv = await callFunction<{ csv: string }>(request, 'manageGuestEventRegistrations', { action: 'export', eventId: event.id }, admin.token);
+  expect(csv.csv).toContain('Jane');
+  expect(csv.csv).not.toContain(payload.deletionToken);
+});
+
+test('guest event capacity and cancellation gates hold under concurrent submissions', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const fixture = guestFixture(); fixture.registration.participantsNeeded = 1;
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', fixture, admin.token);
+  const outcomes = await Promise.allSettled([0, 1].map(() => callFunction(request, 'submitGuestEventRegistration', guestPayload(event.id))));
+  expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+  expect((await collectionData('guestEventRegistrations'))).toHaveLength(1);
+  const closed = guestFixture(); closed.registration.cancelled = true;
+  const cancelledEvent = await callFunction<{ id: string }>(request, 'saveEvent', closed, admin.token);
+  await expectCallableError(request, 'submitGuestEventRegistration', guestPayload(cancelledEvent.id), undefined, /cancelled/i);
+  const future = guestFixture(); future.registration.opensAt = '2099-06-01T10:00';
+  const futureEvent = await callFunction<{ id: string }>(request, 'saveEvent', future, admin.token);
+  await expectCallableError(request, 'submitGuestEventRegistration', guestPayload(futureEvent.id), undefined, /not opened/i);
+  const past = { ...guestFixture(), date: '2020-06-15' };
+  const pastEvent = await callFunction<{ id: string }>(request, 'saveEvent', past, admin.token);
+  await expectCallableError(request, 'submitGuestEventRegistration', guestPayload(pastEvent.id), undefined, /closed/i);
+});
+
+test('guest event deletion requires a private receipt, excludes exports, and blocks resurrection', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const payload = guestPayload(event.id);
+  const registration = await callFunction<{ id: string }>(request, 'submitGuestEventRegistration', payload);
+  const deletion = { id: registration.id, deletionToken: payload.deletionToken, confirmed: true };
+  await expectCallableError(request, 'requestGuestEventDeletion', { ...deletion, confirmed: false }, undefined, /confirm/i);
+  const invalid = await callFunction(request, 'requestGuestEventDeletion', { ...deletion, deletionToken: '0'.repeat(64) });
+  expect((await getDocData(`guestEventRegistrations/${registration.id}`))?.status).toBe('registered');
+  const valid = await callFunction(request, 'requestGuestEventDeletion', deletion);
+  expect(valid).toEqual(invalid);
+  expect((await getDocData(`guestEventRegistrations/${registration.id}`))?.status).toBe('deletion-requested');
+  const exported = await callFunction<{ csv: string; count: number }>(request, 'manageGuestEventRegistrations', { action: 'export', eventId: event.id }, admin.token);
+  expect(exported.count).toBe(0); expect(exported.csv).not.toContain('Jane');
+  await expectCallableError(request, 'manageGuestEventRegistrations', { action: 'delete', eventId: event.id, id: registration.id }, admin.token, /confirm/i);
+  await callFunction(request, 'manageGuestEventRegistrations', { action: 'delete', eventId: event.id, id: registration.id, confirmed: true }, admin.token);
+  await expectDocExists(`guestEventRegistrations/${registration.id}`, false);
+  expect(await getDocData(`guestEventRegistrationErased/${registration.id}`)).toEqual({ erased: true });
+  expect((await getDocData(`guestEventRegistrationState/${event.id}`))?.count).toBe(0);
+  await expectCallableError(request, 'submitGuestEventRegistration', payload, undefined, /deleted/i);
+  await callFunction(request, 'submitGuestEventRegistration', guestPayload(event.id));
+  await callFunction(request, 'deleteEvent', { id: event.id }, admin.token);
+  expect(await collectionData('guestEventRegistrations')).toHaveLength(0);
+  await expectCallableError(request, 'submitGuestEventRegistration', guestPayload(event.id), undefined, /no longer available/i);
+});
