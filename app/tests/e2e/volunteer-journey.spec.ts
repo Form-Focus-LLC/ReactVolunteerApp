@@ -94,7 +94,7 @@ test('visitor can use public navigation and forms with the inline document featu
   await page.getByRole('contentinfo').getByRole('link', { name: /about me/i }).click();
   await expect(page.getByRole('region', { name: /about me/i })).toContainText('River Lead');
   await expect(page.getByRole('region', { name: /about me/i }).locator('img')).toHaveCount(0);
-  await page.getByRole('link', { name: /home/i }).click();
+  await primaryNavigation.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Friends of Tillery Fields' })).toBeVisible();
   await expect(page.getByText(/restoration plan priorities/i)).toBeVisible();
 
@@ -104,7 +104,7 @@ test('visitor can use public navigation and forms with the inline document featu
   await expect(page.getByText('Warm-season growth', { exact: true })).toBeVisible();
   await expect(page.getByText('Fall color', { exact: true })).toBeVisible();
   await expect(page.getByText('Summer seed pods', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: /home/i }).click();
+  await primaryNavigation.getByRole('link', { name: 'Home', exact: true }).click();
 
   await page.getByPlaceholder('Name').fill('Visitor Tester');
   await page.getByPlaceholder('Email').fill(`visitor_${suffix}@example.test`);
