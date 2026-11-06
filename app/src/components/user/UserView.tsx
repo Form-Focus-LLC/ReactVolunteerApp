@@ -1,6 +1,6 @@
 // components/user/UserView.jsx
 import { lazy, Suspense, useEffect, useRef } from 'react';
-import { Home, Calendar, MessageSquare, FileText, Leaf, BarChart3, MessageCircle } from 'lucide-react';
+import { Home, Calendar, MessageSquare, FileText, BookOpen, BarChart3, MessageCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
 import EventsPage from './pages/EventsPage';
@@ -9,7 +9,7 @@ import PollsPage from './pages/PollsPage';
 import PollDetailPage from './pages/PollDetailPage';
 import ForumPage from './pages/ForumPage';
 import DocumentsPage from './pages/DocumentsPage';
-import PlantsPage from './pages/PlantsPage';
+import ResourcesPage from './pages/ResourcesPage';
 import FeedbackPage from './pages/FeedbackPage';
 import ProfilePage from './pages/ProfilePage';
 import PrivacyPage from './pages/PrivacyPage';
@@ -35,7 +35,7 @@ const navItems = [
   { id: 'polls', icon: BarChart3, label: 'Polls' },
   { id: 'forum', icon: MessageSquare, label: 'Forum' },
   ...(PUBLIC_DOCUMENTS_ENABLED ? [{ id: 'documents', icon: FileText, label: 'Documents' }] : []),
-  { id: 'plants', icon: Leaf, label: 'Plant ID' },
+  { id: 'resources', icon: BookOpen, label: 'Resources' },
   { id: 'feedback', icon: MessageCircle, label: 'Feedback' },
 ];
 
@@ -68,7 +68,7 @@ export default function UserView() {
       forumDetail: `Discussion | ${siteName}`,
       documents: `Documents | ${siteName}`,
       documentDetail: viewingDoc?.title ? `${viewingDoc.title} | ${siteName}` : `Document | ${siteName}`,
-      plants: `Plant ID Guide | ${siteName}`,
+      resources: `Resources | ${siteName}`,
       feedback: `Feedback | ${siteName}`,
       profile: `Profile | ${siteName}`,
       privacy: `Privacy Policy | ${siteName}`,
@@ -117,7 +117,7 @@ export default function UserView() {
           {page === 'pollDetail' && <PollDetailPage />}
           {(page === 'forum' || page === 'forumDetail') && <ForumPage />}
           {PUBLIC_DOCUMENTS_ENABLED && (page === 'documents' || page === 'documentDetail') && <DocumentsPage />}
-          {page === 'plants' && <PlantsPage />}
+          {page === 'resources' && <ResourcesPage />}
           {page === 'feedback' && <FeedbackPage />}
           {page === 'profile' && <ProfilePage />}
           {page === 'privacy' && <PrivacyPage />}

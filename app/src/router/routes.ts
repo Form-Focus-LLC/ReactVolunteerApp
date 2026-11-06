@@ -18,7 +18,7 @@ export type UserPage =
   | 'forumDetail'
   | 'documents'
   | 'documentDetail'
-  | 'plants'
+  | 'resources'
   | 'feedback'
   | 'profile'
   | 'privacy'
@@ -56,6 +56,7 @@ const ADMIN_SLUG_TABS: Record<string, string> = Object.fromEntries(
 
 // Legacy page ids used across the existing components.
 const PAGE_ALIASES: Record<string, UserPage> = {
+  plants: 'resources',
   calendar: 'events',
   event: 'events',
   poll: 'polls',
@@ -72,7 +73,7 @@ const USER_PAGE_PATHS: Record<UserPage, string> = {
   forumDetail: '/forum',
   documents: '/documents',
   documentDetail: '/documents',
-  plants: '/plants',
+  resources: '/resources',
   feedback: '/feedback',
   profile: '/profile',
   privacy: '/privacy',

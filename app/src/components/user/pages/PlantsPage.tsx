@@ -103,14 +103,14 @@ const invasivePlants = [
 
 export default function PlantsPage() {
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
+    <section id="plant-id" aria-labelledby="plant-id-heading" className="max-w-6xl mx-auto space-y-5 scroll-mt-32">
       <section className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-        <h2 className="text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
-          <Leaf className="text-emerald-600" />
-          Plant ID Guide
+        <h2 id="plant-id-heading" className="text-2xl font-bold text-gray-800 mb-2 flex items-center gap-2">
+          <Leaf className="text-emerald-600" aria-hidden="true" />
+          Plants you may encounter
         </h2>
         <p className="text-gray-600 max-w-3xl">
-          Priority invasive plants for the Tillery Fields restoration area, with seasonal field cues and local impact notes.
+          Here are a few plants you may encounter around Tillery Fields. These are invasive species included in our restoration work, with photos and notes to help you recognize them through the seasons.
         </p>
       </section>
 
@@ -201,6 +201,6 @@ export default function PlantsPage() {
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

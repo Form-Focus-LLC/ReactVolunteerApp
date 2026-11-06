@@ -98,8 +98,8 @@ test('visitor can use public navigation and forms with the inline document featu
   await expect(page.getByRole('heading', { name: 'Friends of Tillery Fields' })).toBeVisible();
   await expect(page.getByText(/restoration plan priorities/i)).toBeVisible();
 
-  await page.getByRole('link', { name: 'Plant ID', exact: true }).click();
-  await expect(page).toHaveURL(/\/plants$/);
+  await page.getByRole('link', { name: 'Resources', exact: true }).click();
+  await expect(page).toHaveURL(/\/resources$/);
   await expect(page.getByText(/triadica sebifera/i)).toBeVisible();
   await expect(page.getByText('Warm-season growth', { exact: true })).toBeVisible();
   await expect(page.getByText('Fall color', { exact: true })).toBeVisible();

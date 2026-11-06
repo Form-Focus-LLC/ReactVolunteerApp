@@ -9,6 +9,13 @@ vi.mock('../../src/features', () => ({
 beforeEach(() => { featureFlags.documents = true; });
 
 describe('clean URL routes', () => {
+  it('keeps old plant guide links working after moving to Resources', () => {
+    expect(parseRoute('/resources')).toMatchObject({ page: 'resources', path: '/resources' });
+    expect(parseRoute('/plants')).toMatchObject({ page: 'resources', path: '/resources' });
+    expect(pathForPage('plants')).toBe('/resources');
+    expect(pathForPage('resources')).toBe('/resources');
+  });
+
   it('parses collection and detail pages without hashes', () => {
     expect(parseRoute('/about')).toMatchObject({ page: 'about', params: {}, path: '/about' });
     expect(parseRoute('/documents')).toMatchObject({ page: 'documents', params: {}, path: '/documents' });

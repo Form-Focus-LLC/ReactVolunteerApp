@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
-for (const route of ['/', '/events', '/polls', '/forum', '/plants', '/about', '/privacy', '/cookies', '/documents']) {
+for (const route of ['/', '/events', '/polls', '/forum', '/resources', '/about', '/privacy', '/cookies', '/documents']) {
   test(`WCAG automated baseline ${route}`, async ({ page }) => {
     await page.goto(route);
     await expect(page.getByRole('navigation', { name: 'Primary navigation' })).toBeVisible();

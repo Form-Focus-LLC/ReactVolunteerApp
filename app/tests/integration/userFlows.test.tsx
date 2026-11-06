@@ -435,8 +435,10 @@ describe('visitor navigation and public content', () => {
     await user.click(screen.getByRole('link', { name: /documents/i }));
     expect(screen.getByText(/no documents posted yet/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: /plant id/i }));
-    expect(screen.getByRole('heading', { name: /plant id guide/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Resources', exact: true }));
+    expect(screen.getByRole('heading', { name: 'Resources', exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /plants you may encounter/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /native & adapted landscape planting guide/i })).toHaveAttribute('href', 'https://txmg.org/milam/files/2023/09/Native-and-adapted-Landscape-Plants.pdf');
     expect(screen.getAllByText(/sorghum halepense/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/warm-season growth/i)).toBeInTheDocument();
     expect(screen.getAllByText(/fall color/i).length).toBeGreaterThan(0);
@@ -461,7 +463,7 @@ describe('visitor navigation and public content', () => {
 
     await user.click(screen.getByRole('link', { name: /remove invasive flora/i }));
 
-    expect(screen.getByRole('heading', { name: /plant id guide/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /plants you may encounter/i })).toBeInTheDocument();
     expect(screen.getByText(/johnsongrass \/ johnson grass/i)).toBeInTheDocument();
   });
 
