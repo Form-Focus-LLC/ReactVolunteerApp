@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { GUEST_CONSENT_VERSION, GUEST_CONSENT_LABEL, GUEST_LIABILITY_PARAGRAPHS,
   GIVEPULSE_TERMS_URL, GIVEPULSE_POLICIES_URL, GIVEPULSE_LIABILITY_URL,
   guestRegistrationWindow, validateGuestName } from '@watershed/shared';
-import { newGuestReceipt, submitGuestEventRegistration } from '../../services/guestEvents';
+import { downloadGuestReceipt, newGuestReceipt, submitGuestEventRegistration } from '../../services/guestEvents';
 import { callableErrorMessage } from '../../libs/callables';
 import AppLink from '../shared/AppLink';
 
@@ -12,6 +12,7 @@ export default function GuestEventSignup({ event }: { event: Record<string, any>
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [receiptError, setReceiptError] = useState('');
   const [success, setSuccess] = useState<{ id: string; submittedAt: string } | null>(null);
   const receipt = useRef<ReturnType<typeof newGuestReceipt> | null>(null);
   const pending = useRef(false);
@@ -43,8 +44,16 @@ export default function GuestEventSignup({ event }: { event: Record<string, any>
       <p className="font-semibold text-emerald-800">Your registration has been saved with Friends of Tillery Fields.</p>
       <p>This does not create a GivePulse profile or automatically register you on GivePulse.</p>
       <p>Save this private receipt before leaving. You’ll need it to request deletion without an account.</p>
-      <label className="block text-sm">Registration receipt<input className={field} readOnly value={success.id} /></label>
-      <label className="block text-sm">Private deletion code<input className={`${field} font-mono`} readOnly value={receipt.current?.deletionToken || ''} /></label>
+      <label className="block text-sm">Registration receipt<input className={field} readOnly value={success.id} onFocus={e => e.target.select()} /></label>
+      <label className="block text-sm">Private deletion code<input className={`${field} font-mono`} readOnly value={receipt.current?.deletionToken || ''} onFocus={e => e.target.select()} /></label>
+      <button type="button" className="rounded-xl bg-teal-700 px-5 py-3 font-semibold text-white" onClick={() => {
+        if (!receipt.current) return;
+        setReceiptError('');
+        try { downloadGuestReceipt({ ...success, deletionToken: receipt.current.deletionToken, eventTitle: event.title || 'Volunteer event', eventDate: event.date }); }
+        catch { setReceiptError('The download could not start. Copy the receipt and private deletion code above before leaving.'); }
+      }}>Save private receipt</button>
+      <p className="text-sm text-gray-600">Downloads a text file to your device. Keep it private: anyone with this receipt and code can request deletion of your registration.</p>
+      {receiptError && <p role="alert" className="text-red-700">{receiptError}</p>}
       <p className="text-sm">Submitted {new Date(success.submittedAt).toLocaleString()}.</p>
       <AppLink to="/privacy" className="text-teal-700 underline">Privacy and deletion requests</AppLink>
     </div> : <>

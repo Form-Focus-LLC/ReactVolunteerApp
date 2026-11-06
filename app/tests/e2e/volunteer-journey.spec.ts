@@ -5,7 +5,7 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { forumAuthorKey } from '@watershed/shared';
+import { DEFAULT_EVENT_REGISTRATION, forumAuthorKey } from '@watershed/shared';
 import { signInThroughUi, waitForAuthenticatedProfile } from './helpers/auth';
 
 const projectId = 'demo-watershed';
@@ -118,6 +118,58 @@ test('visitor can use public navigation and forms with the inline document featu
   await expect(page.getByText('Trail Cleanup')).toBeVisible();
   await page.getByRole('button', { name: /rsvp/i }).click();
   await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible();
+});
+
+test('guest signs up without an account, saves a receipt, and requests deletion', async ({ page }) => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc('events/event-1').update({
+      date: '2099-06-15', time: '10:00',
+      registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00' },
+    });
+  });
+  const requestUrls: string[] = [];
+  page.on('request', request => requestUrls.push(request.url()));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/events/event-1');
+  const signup = page.getByRole('region', { name: 'Sign up without an account' });
+  await expect(signup).toBeVisible();
+  await expect(signup.getByRole('textbox', { name: /email/i })).toHaveCount(0);
+  await expect(signup.getByRole('checkbox')).not.toBeChecked();
+  await signup.getByRole('textbox', { name: 'First name', exact: true }).fill('Guest');
+  await signup.getByRole('textbox', { name: 'Last name', exact: true }).fill('Neighbor');
+  await signup.getByRole('checkbox').check();
+  await signup.getByRole('button', { name: 'Submit guest registration' }).click();
+  await expect(signup.getByRole('status')).toContainText('Your registration has been saved');
+  const id = await signup.getByRole('textbox', { name: 'Registration receipt' }).inputValue();
+  const code = await signup.getByRole('textbox', { name: 'Private deletion code' }).inputValue();
+  const downloadPending = page.waitForEvent('download');
+  await signup.getByRole('button', { name: 'Save private receipt' }).click();
+  const download = await downloadPending;
+  expect(download.suggestedFilename()).toBe('tillery-event-receipt.txt');
+  const downloaded = readFileSync((await download.path())!, 'utf8');
+  expect(downloaded).toContain(`Registration receipt: ${id}`);
+  expect(downloaded).toContain(`Private deletion code: ${code}`);
+  expect(downloaded).toContain('Trail Cleanup');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const record = (await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data();
+    expect(record).toMatchObject({ firstName: 'Guest', lastName: 'Neighbor', status: 'registered' });
+    expect(record).not.toHaveProperty('email');
+    expect(record).not.toHaveProperty('deletionToken');
+  });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await signup.getByRole('link', { name: 'Privacy and deletion requests' }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const deletion = page.getByRole('region', { name: 'Delete a guest event registration' });
+  await deletion.getByRole('textbox', { name: 'Registration receipt' }).fill(id);
+  await deletion.getByRole('textbox', { name: 'Private deletion code' }).fill(code);
+  await deletion.getByRole('checkbox').check();
+  await deletion.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(deletion.getByRole('status')).toContainText('your deletion request is now with the organizers');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data().status).toBe('deletion-requested');
+  });
+  await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
+  expect(requestUrls.some(url => url.includes(code))).toBe(false);
 });
 
 test('document bookmarks open the app viewer without direct Storage downloads', async ({ page }) => {

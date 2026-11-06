@@ -5,13 +5,14 @@ import GuestEventSignup from '../../src/components/events/GuestEventSignup';
 import GuestEventDeletion from '../../src/components/events/GuestEventDeletion';
 import { DEFAULT_EVENT_REGISTRATION } from '@watershed/shared';
 
-const h = vi.hoisted(() => ({ submit: vi.fn(), remove: vi.fn() }));
+const h = vi.hoisted(() => ({ submit: vi.fn(), remove: vi.fn(), download: vi.fn() }));
 vi.mock('../../src/services/guestEvents', () => ({ submitGuestEventRegistration: h.submit, requestGuestEventDeletion: h.remove,
+  downloadGuestReceipt: h.download,
   newGuestReceipt: () => ({ requestId: 'a'.repeat(32), deletionToken: 'b'.repeat(64) }) }));
 vi.mock('../../src/libs/callables', () => ({ callableErrorMessage: (_error: unknown, fallback: string) => fallback }));
 vi.mock('../../src/components/shared/AppLink', () => ({ default: ({ to, children, ...props }: any) => <a href={to} {...props}>{children}</a> }));
 const event = { id: 'cleanup', date: '2099-06-15', time: '10:00', registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00' } };
-beforeEach(() => { h.submit.mockReset(); h.remove.mockReset(); });
+beforeEach(() => { h.submit.mockReset(); h.remove.mockReset(); h.download.mockReset(); });
 
 it('registers without an account or email and reuses the same receipt after an uncertain response', async () => {
   h.submit.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({ data: { id: 'a'.repeat(32), submittedAt: '2026-11-06T12:00:00Z' } });
@@ -28,6 +29,12 @@ it('registers without an account or email and reuses the same receipt after an u
   expect(await screen.findByText(/registration has been saved/i)).toBeInTheDocument();
   expect(h.submit.mock.calls[0][0]).toEqual(h.submit.mock.calls[1][0]);
   expect(h.submit.mock.calls[0][0]).not.toHaveProperty('email');
+  expect(screen.getByRole('textbox', { name: 'Private deletion code' })).toHaveValue('b'.repeat(64));
+  await user.click(screen.getByRole('button', { name: 'Save private receipt' }));
+  expect(h.download).toHaveBeenCalledWith(expect.objectContaining({ id: 'a'.repeat(32), deletionToken: 'b'.repeat(64), eventDate: event.date }));
+  h.download.mockImplementationOnce(() => { throw new Error('Download unavailable'); });
+  await user.click(screen.getByRole('button', { name: 'Save private receipt' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(/copy the receipt and private deletion code/i);
   expect(screen.getByRole('textbox', { name: 'Private deletion code' })).toHaveValue('b'.repeat(64));
 });
 

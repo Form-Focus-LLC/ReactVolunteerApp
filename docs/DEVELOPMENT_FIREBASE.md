@@ -70,12 +70,20 @@ rate limits use hashed connection IPs. The consent text is transcribed from the
 owner-supplied GivePulse screenshot; recording it locally is not a GivePulse
 registration or proof of City/GivePulse acceptance of this process.
 
+The success screen offers a private text-file receipt download containing the
+event, submission date, receipt ID, and deletion code. The file is generated in
+the browser only. The server stores a hash of the code, and the app does not
+automatically persist it in browser storage. Guests should keep the file private.
+
 `requestGuestEventDeletion` accepts the receipt and private code from the privacy
 page. A valid request marks the record for review and excludes it from exports;
 invalid or missing records return the same non-identifying response. An MFA
 administrator uses **Events → Guest registrations** to export or delete records,
 including reviewing separately transferred copies. Lost-code requests go to the
 administrator by email. Account deletion does not identify guest submissions.
+The organizer roster shows loading and empty states, counts active registrations
+and pending deletion requests separately, and can filter to requests awaiting
+review. Deletion requests appear first in the list.
 
 `guestEventRegistrationState` serializes capacity updates and closes intake
 before event cleanup. `guestEventRegistrationErased` retains only a random
