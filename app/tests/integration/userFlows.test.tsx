@@ -435,8 +435,8 @@ describe('visitor navigation and public content', () => {
     await user.click(screen.getByRole('link', { name: /documents/i }));
     expect(screen.getByText(/no documents posted yet/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: 'Resources', exact: true }));
-    expect(screen.getByRole('heading', { name: 'Resources', exact: true })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Resources' }));
+    expect(screen.getByRole('heading', { name: 'Resources' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /plants you may encounter/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /native & adapted landscape planting guide/i })).toHaveAttribute('href', 'https://txmg.org/milam/files/2023/09/Native-and-adapted-Landscape-Plants.pdf');
     expect(screen.getAllByText(/sorghum halepense/i).length).toBeGreaterThan(0);
