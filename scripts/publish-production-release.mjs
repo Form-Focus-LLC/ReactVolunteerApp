@@ -102,6 +102,7 @@ export async function publishProductionRelease({ env = process.env, fetchImpl = 
   const marker = releaseMarker(runId, component);
   const existing = releases.find(release => release.body?.includes(marker));
   if (existing) {
+    if (existing.draft || existing.prerelease) throw new Error(`Release ${existing.tag_name} is not a published production release.`);
     if (existing.target_commitish !== sha) {
       throw new Error(`Release ${existing.tag_name} already records this run with a different commit.`);
     }

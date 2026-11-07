@@ -10,6 +10,7 @@ import { forumAuthorKey, sanitizeCsvDocument, GUEST_CONSENT_VERSION, APF_WAIVER_
 import AxeBuilder from '@axe-core/playwright';
 import { fileURLToPath } from 'node:url';
 import { signInThroughUi } from './helpers/auth';
+import { failCallableOnce } from './helpers/guest-events';
 import {
   deleteApp,
   initializeApp as initializeClientApp,
@@ -2637,14 +2638,15 @@ test('guest event families require every agreement, reserve all places, export m
   expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 0 });
 });
 
-test('guest event management rejects anonymous, member, and non-MFA privileges for every action', async ({ request }) => {
+test('guest event management rejects anonymous, member, unverified, and non-MFA privileges for every action', async ({ request }) => {
   const admin = await createSignedInUser({ admin: true });
   const member = await createSignedInUser();
   const passwordAdmin = await createSignedInUser({ admin: true, adminMfa: false });
+  const unverifiedAdmin = await createSignedInUser({ admin: true, unverified: true });
   const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
   const payload = guestPayload(event.id);
   await callFunction(request, 'submitGuestEventRegistration', payload);
-  for (const token of [undefined, member.token, passwordAdmin.token]) {
+  for (const token of [undefined, member.token, unverifiedAdmin.token, passwordAdmin.token]) {
     for (const action of ['list', 'export', 'delete']) {
       await expectCallableError(request, 'manageGuestEventRegistrations', { action, eventId: event.id, id: payload.requestId, confirmed: true, admin: true, desktop_admin_mfa: true }, token, /signed in|admin|two.step/i);
     }
@@ -2761,4 +2763,197 @@ test('guest event administrator edits registration, exports a family, and comple
   await expect(roster.getByRole('status')).toHaveText('No deletion requests to review.');
   await expectDocExists(`guestEventRegistrations/${payload.requestId}`, false);
   expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 0 });
+});
+
+
+test('guest event roster recovers from load, export, and deletion failures without losing records', async ({ request, page }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const payload = guestPayload(event.id);
+  await callFunction(request, 'submitGuestEventRegistration', payload);
+  await page.goto('/admin/events');
+  await signInThroughUi(page, admin);
+  await page.goto('/admin/events');
+  await failCallableOnce(page, 'manageGuestEventRegistrations', 'list');
+  await page.getByRole('button', { name: 'Guest registrations', exact: true }).click();
+  const roster = page.getByRole('region', { name: 'Guest registrations' });
+  await expect(roster.getByRole('alert')).toBeVisible();
+  await expect(roster.getByText('No guest registrations yet.')).toHaveCount(0);
+  await roster.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(roster).toContainText('1 registered');
+  await failCallableOnce(page, 'manageGuestEventRegistrations', 'export');
+  await roster.getByRole('button', { name: 'Export registrations CSV' }).click();
+  await expect(roster.getByRole('alert')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await roster.getByRole('button', { name: 'Export registrations CSV' }).click();
+  expect(readFileSync((await (await download).path())!, 'utf8')).toContain('Jane');
+  await roster.getByRole('button', { name: 'Delete registration for Jane Neighbor' }).click();
+  await roster.getByRole('button', { name: 'Keep registration' }).click();
+  await expectDocExists(`guestEventRegistrations/${payload.requestId}`, true);
+  await roster.getByRole('button', { name: 'Delete registration for Jane Neighbor' }).click();
+  await roster.getByRole('checkbox', { name: /I reviewed any exported/ }).check();
+  await failCallableOnce(page, 'manageGuestEventRegistrations', 'delete');
+  await roster.getByRole('button', { name: 'Confirm deletion' }).click();
+  await expect(roster.getByRole('alert')).toBeVisible();
+  await expectDocExists(`guestEventRegistrations/${payload.requestId}`, true);
+  await roster.getByRole('button', { name: 'Confirm deletion' }).click();
+  await expect(roster.getByRole('status')).toHaveText('No guest registrations yet.');
+  await expectDocExists(`guestEventRegistrations/${payload.requestId}`, false);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 0 });
+});
+
+test('guest event editor preserves a failed draft, creates once, and reports deletion failures', async ({ page }) => {
+  const admin = await createSignedInUser({ admin: true });
+  await page.goto('/admin/events');
+  await signInThroughUi(page, admin);
+  await page.goto('/admin/events');
+  await page.getByRole('button', { name: 'New Event', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Event details' });
+  await editor.getByLabel('Title', { exact: true }).fill('New guest event');
+  await editor.getByLabel('Location', { exact: true }).fill('Tillery Fields');
+  await editor.getByLabel('Start date', { exact: true }).fill('2099-06-15');
+  await editor.getByLabel('Start time (Central)', { exact: true }).fill('10:00');
+  await editor.getByLabel('End time (same date)', { exact: true }).fill('09:00');
+  await editor.getByRole('button', { name: 'Save Event', exact: true }).click();
+  await expect(editor.getByRole('alert')).toContainText('after start');
+  expect(await collectionData('events')).toHaveLength(0);
+  await editor.getByLabel('End time (same date)', { exact: true }).fill('12:00');
+  await failCallableOnce(page, 'saveEvent');
+  await editor.getByRole('button', { name: 'Save Event', exact: true }).click();
+  await expect(editor.getByRole('alert')).toContainText('Could not save event');
+  await expect(editor.getByLabel('Title', { exact: true })).toHaveValue('New guest event');
+  expect(await collectionData('events')).toHaveLength(0);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
+  await page.route('**/saveEvent', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    attempts++;
+    await gate;
+    await route.continue();
+  });
+  await editor.getByRole('button', { name: 'Save Event', exact: true }).click();
+  await expect(editor.getByRole('button', { name: 'Saving event…' })).toBeDisabled();
+  await editor.locator('form').first().evaluate((element: HTMLFormElement) => element.requestSubmit());
+  release();
+  await expect(editor.getByRole('status').filter({ hasText: 'Event created' })).toBeVisible();
+  expect(attempts).toBe(1);
+  const events = await collectionData('events');
+  expect(events).toHaveLength(1);
+  expect(events[0].registration).toMatchObject({ guestEnabled: true, endTime: '12:00' });
+  await editor.getByRole('button', { name: 'Close', exact: true }).click();
+  await failCallableOnce(page, 'deleteEvent');
+  await page.getByRole('button', { name: 'Delete New guest event', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not delete event' })).toBeVisible();
+  expect(await collectionData('events')).toHaveLength(1);
+  await page.getByRole('button', { name: 'Delete New guest event', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Delete New guest event', exact: true })).toHaveCount(0);
+  await expect.poll(async () => (await collectionData('events')).length).toBe(0);
+});
+
+test('guest event image manager retries upload, caption, cover, and removal failures', async ({ request, page }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  await page.goto('/admin/events');
+  await signInThroughUi(page, admin);
+  await page.goto('/admin/events');
+  await page.getByRole('button', { name: 'Images', exact: true }).click();
+  const manager = page.getByRole('region', { name: 'Images for Guest creek cleanup' });
+  const picker = manager.getByLabel(/Add an image/);
+  await picker.setInputFiles({ name: 'bad.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  await expect(manager.getByRole('alert')).toBeVisible();
+  await expect(manager.getByRole('button', { name: 'Upload image', exact: true })).toBeDisabled();
+  await picker.setInputFiles(path.join(repoRoot, 'app/public/icons/icon-512.png'));
+  await manager.getByLabel('Caption (optional)', { exact: true }).fill('First image');
+  await failCallableOnce(page, 'createEventImageUploadTicket');
+  await manager.getByRole('button', { name: 'Upload image', exact: true }).click();
+  await expect(manager.getByRole('alert')).toBeVisible();
+  await manager.getByRole('button', { name: 'Upload image', exact: true }).click();
+  await expect(manager.getByRole('img', { name: 'First image', exact: true })).toBeVisible();
+  await expect.poll(async () => (await getDocData(`events/${event.id}`))?.images?.length).toBe(1);
+  await picker.setInputFiles(path.join(repoRoot, 'app/public/icons/icon-192.png'));
+  await manager.getByLabel('Caption (optional)', { exact: true }).fill('Second image');
+  await manager.getByRole('button', { name: 'Upload image', exact: true }).click();
+  await expect(manager.getByRole('img', { name: 'Second image', exact: true })).toBeVisible();
+  const second = manager.getByRole('listitem').filter({ has: page.getByRole('img', { name: 'Second image', exact: true }) });
+  await second.getByLabel('Caption', { exact: true }).fill('Updated image');
+  await failCallableOnce(page, 'updateEventImage');
+  await second.getByRole('button', { name: 'Save caption' }).click();
+  await expect(manager.getByRole('alert')).toBeVisible();
+  await second.getByRole('button', { name: 'Save caption' }).click();
+  const updated = manager.getByRole('listitem').filter({ has: page.getByRole('img', { name: 'Updated image', exact: true }) });
+  await expect(updated).toBeVisible();
+  await failCallableOnce(page, 'updateEventImage');
+  await updated.getByRole('button', { name: 'Make cover' }).click();
+  await expect(manager.getByRole('alert')).toBeVisible();
+  await updated.getByRole('button', { name: 'Make cover' }).click();
+  await expect(updated.getByRole('button', { name: 'Cover', exact: true })).toBeDisabled();
+  const saved = await getDocData(`events/${event.id}`);
+  expect(saved?.images.find(image => image.id === saved.coverImageId).caption).toBe('Updated image');
+  await failCallableOnce(page, 'deleteEventImage');
+  await updated.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(manager.getByRole('alert')).toBeVisible();
+  await updated.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(manager.getByRole('img', { name: 'Updated image', exact: true })).toHaveCount(0);
+  const remaining = await getDocData(`events/${event.id}`);
+  expect(remaining?.images).toHaveLength(1);
+  expect(remaining?.coverImageId).toBe(remaining?.images[0].id);
+});
+
+test('guest event deletion retry after a lost response never decrements capacity twice', async ({ request, page }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const first = guestPayload(event.id), second = guestPayload(event.id);
+  await callFunction(request, 'submitGuestEventRegistration', first);
+  await callFunction(request, 'submitGuestEventRegistration', { ...second, firstName: 'Other' });
+  await page.goto('/admin/events');
+  await signInThroughUi(page, admin);
+  await page.goto('/admin/events');
+  await page.getByRole('button', { name: 'Guest registrations', exact: true }).click();
+  const roster = page.getByRole('region', { name: 'Guest registrations' });
+  await expect(roster).toContainText('2 registered');
+  let interrupted = false;
+  await page.route('**/manageGuestEventRegistrations', async route => {
+    if (route.request().method() !== 'POST' || route.request().postDataJSON().data.action !== 'delete' || interrupted) return route.continue();
+    interrupted = true;
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort('failed');
+  });
+  await roster.getByRole('button', { name: 'Delete registration for Jane Neighbor' }).click();
+  await roster.getByRole('checkbox', { name: /I reviewed any exported/ }).check();
+  await roster.getByRole('button', { name: 'Confirm deletion' }).click();
+  await expect(roster.getByRole('alert')).toBeVisible();
+  await expectDocExists(`guestEventRegistrations/${first.requestId}`, false);
+  await roster.getByRole('button', { name: 'Confirm deletion' }).click();
+  await expect(roster).toContainText('1 registered');
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 1 });
+  await expectDocExists(`guestEventRegistrations/${second.requestId}`, true);
+});
+
+
+test('guest event stores the maximum family with server-owned consent dates and formula-safe exports', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const minor = { firstName: 'Young', lastName: 'Neighbor', email: '+guardian@example.test', platformLiability: true, apfWaiver: true, adultMinorRelease: true, acceptedAt: '1900-01-01', admin: true };
+  const payload = { ...guestPayload(event.id), firstName: '  Zoë  ', email: '+guardian@example.test', minors: Array.from({ length: 10 }, () => minor), consent: { acceptedAt: '1900-01-01' }, submittedAt: '1900-01-01' };
+  const before = Date.now();
+  await callFunction(request, 'submitGuestEventRegistration', payload);
+  const saved = (await getDocData(`guestEventRegistrations/${payload.requestId}`))!;
+  expect(saved.firstName).toBe('Zoë');
+  expect(saved.participantCount).toBe(11);
+  expect(saved.minors).toHaveLength(10);
+  for (const participant of saved.minors) {
+    expect(Object.keys(participant).sort()).toEqual(['adultMinorRelease', 'apfWaiver', 'email', 'firstName', 'lastName', 'platformLiability']);
+    expect(participant).toMatchObject({ platformLiability: true, apfWaiver: true, adultMinorRelease: true });
+  }
+  expect(saved.consent.acceptedAt).toBe(saved.submittedAt);
+  expect(Date.parse(saved.submittedAt)).toBeGreaterThanOrEqual(before);
+  expect(Date.parse(saved.submittedAt)).toBeLessThanOrEqual(Date.now());
+  expect(saved.consent.apfWaiverSha256).toBe(APF_WAIVER_SHA256);
+  const csv = await callFunction<{ csv: string; count: number }>(request, 'manageGuestEventRegistrations', { action: 'export', eventId: event.id }, admin.token);
+  expect(csv.count).toBe(11);
+  expect(csv.csv).toContain('"\'+guardian@example.test"');
+  expect(csv.csv).not.toContain(payload.deletionToken);
+  await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, requestId: guestPayload(event.id).requestId, minors: [...payload.minors, minor] }, undefined, /10 minors/i);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 11 });
 });

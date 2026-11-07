@@ -331,7 +331,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const deleteEvent = async (id: string) => {
     try { await runBackendTask('Deleting event...', () => deleteEventFn({ id })); }
-    catch (error) { reportFailure(error, 'desktop-delete-event', { id }); }
+    catch (error) { reportFailure(error, 'desktop-delete-event', { id }); throw error; }
   };
 
   const approveDoc = async (id: string) => {

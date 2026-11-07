@@ -872,7 +872,7 @@ const submitReport = async (e) => {
 
   const deleteEvent = async (id) => {
     try { await runBackendTask('Deleting event...', () => deleteEventFn({ id })); }
-    catch (err) { logError(err, 'deleteEvent', { source: 'app/src/context/AppContext.tsx',  id }); }
+    catch (err) { logError(err, 'deleteEvent', { source: 'app/src/context/AppContext.tsx',  id }); throw err; }
   };
 
   const approveDoc = async (id) => {

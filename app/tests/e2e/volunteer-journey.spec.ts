@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { APF_WAIVER_PATH, APF_WAIVER_SHA256, DEFAULT_EVENT_REGISTRATION, forumAuthorKey } from '@watershed/shared';
 import { signInThroughUi, waitForAuthenticatedProfile } from './helpers/auth';
+import { failCallableOnce, fillGuestParticipant, openLocalGuestForm } from './helpers/guest-events';
 
 const projectId = 'demo-watershed';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -818,3 +819,172 @@ for (const votingMode of ['multiple', 'ranked']) {
     await page.screenshot({ path: testInfo.outputPath(`${votingMode}-desktop.png`), fullPage: true });
   });
 }
+
+async function seedGuestEvent(registration = {}) {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc('events/event-1').update({ date: '2099-06-15', time: '10:00',
+      registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00', ...registration } });
+  });
+}
+
+test('guest event retries a lost success response without duplicating consent, dates, or capacity', async ({ page }) => {
+  await seedGuestEvent();
+  const payloads: any[] = [];
+  let originalRecord: any;
+  await page.route('**/submitGuestEventRegistration', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    payloads.push(route.request().postDataJSON().data);
+    if (payloads.length !== 1) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await testEnv.withSecurityRulesDisabled(async context => {
+      originalRecord = (await context.firestore().doc(`guestEventRegistrations/${payloads[0].requestId}`).get()).data();
+    });
+    await route.abort('failed');
+  });
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  const before = Date.now();
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('alert')).toBeVisible();
+  await expect(form.getByRole('textbox', { name: 'First Name', exact: true })).toHaveValue('Guest');
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+  expect(payloads).toHaveLength(2);
+  expect(payloads[0]).toEqual(payloads[1]);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const records = await db.collection('guestEventRegistrations').get();
+    expect(records.size).toBe(1);
+    const saved = records.docs[0].data();
+    expect(saved).toEqual(originalRecord);
+    expect(saved.consent).toMatchObject({ platformLiability: true, apfWaiver: true, adultMinorRelease: true, acceptedAt: saved.submittedAt });
+    expect(Date.parse(saved.submittedAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(saved.submittedAt)).toBeLessThanOrEqual(Date.now());
+    expect((await db.doc('guestEventRegistrationState/event-1').get()).data().count).toBe(1);
+  });
+});
+
+test('guest event blocks duplicate submits while pending and keeps receipt available when download fails', async ({ page }) => {
+  await seedGuestEvent();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let submissions = 0;
+  await page.route('**/submitGuestEventRegistration', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    submissions++;
+    await gate;
+    await route.continue();
+  });
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('button', { name: 'Saving registration…' })).toBeDisabled();
+  await form.locator('form').evaluate((element: HTMLFormElement) => { element.requestSubmit(); element.requestSubmit(); });
+  release();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+  expect(submissions).toBe(1);
+  const receipt = await form.getByRole('textbox', { name: 'Registration receipt' }).inputValue();
+  await page.evaluate(() => { (window as any).savedObjectURL = URL.createObjectURL; URL.createObjectURL = () => { throw new Error('Test download blocked'); }; });
+  await form.getByRole('button', { name: 'Save private receipt' }).click();
+  await expect(form.getByRole('alert')).toContainText('Copy the receipt and private deletion code');
+  await expect(form.getByRole('textbox', { name: 'Registration receipt' })).toHaveValue(receipt);
+  await page.evaluate(() => { URL.createObjectURL = (window as any).savedObjectURL; delete (window as any).savedObjectURL; });
+  const download = page.waitForEvent('download');
+  await form.getByRole('button', { name: 'Save private receipt' }).click();
+  expect((await download).suggestedFilename()).toBe('tillery-event-receipt.txt');
+});
+
+test('guest event recovers from a full event without losing participant details', async ({ page }) => {
+  await seedGuestEvent({ participantsNeeded: 1 });
+  await testEnv.withSecurityRulesDisabled(context => context.firestore().doc('guestEventRegistrationState/event-1').set({ count: 1 }));
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('alert')).toContainText('not enough');
+  await expect(form.getByRole('textbox', { name: 'Email', exact: true })).toHaveValue('guest@example.test');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().collection('guestEventRegistrations').get()).size).toBe(0);
+    await context.firestore().doc('guestEventRegistrationState/event-1').update({ count: 0 });
+  });
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+});
+
+test('guest event minor fields remain independent, removal is precise, and the ten-minor limit is enforced', async ({ page }) => {
+  await seedGuestEvent();
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  for (let i = 0; i < 10; i++) await form.getByRole('button', { name: 'Add a minor' }).click();
+  await expect(form.getByRole('button', { name: 'Add a minor' })).toBeDisabled();
+  await form.getByRole('group', { name: 'Minor 2', exact: true }).getByRole('textbox', { name: 'First Name', exact: true }).fill('Retained');
+  await form.getByRole('button', { name: 'Remove minor 1', exact: true }).click();
+  await expect(form.getByRole('group', { name: 'Minor 1', exact: true }).getByRole('textbox', { name: 'First Name', exact: true })).toHaveValue('Retained');
+  await expect(form.getByRole('button', { name: 'Add a minor' })).toBeEnabled();
+  for (let i = 9; i > 1; i--) await form.getByRole('button', { name: `Remove minor ${i}`, exact: true }).click();
+  await fillGuestParticipant(form.getByRole('group', { name: 'Minor 1', exact: true }), 'Retained');
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('2 participants registered');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const saved = (await context.firestore().collection('guestEventRegistrations').get()).docs[0].data();
+    expect(saved.minors).toHaveLength(1);
+    expect(saved.minors[0]).toMatchObject({ firstName: 'Retained', platformLiability: true, apfWaiver: true, adultMinorRelease: true });
+  });
+});
+
+test('guest event deletion preserves the private code after an outage and allows a safe retry', async ({ page }) => {
+  await seedGuestEvent();
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+  const id = await form.getByRole('textbox', { name: 'Registration receipt' }).inputValue();
+  const code = await form.getByRole('textbox', { name: 'Private deletion code' }).inputValue();
+  await page.goto('/privacy');
+  await failCallableOnce(page, 'requestGuestEventDeletion');
+  const deletion = page.getByRole('region', { name: 'Delete a guest event registration' });
+  await deletion.getByRole('textbox', { name: 'Registration receipt' }).fill(id);
+  await deletion.getByRole('textbox', { name: 'Private deletion code' }).fill(code);
+  await expect(deletion.getByRole('button', { name: 'Request deletion' })).toBeDisabled();
+  await deletion.getByRole('checkbox').check();
+  await deletion.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(deletion.getByRole('alert')).toBeVisible();
+  await expect(deletion.getByRole('textbox', { name: 'Private deletion code' })).toHaveValue(code);
+  await testEnv.withSecurityRulesDisabled(async context => expect((await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data().status).toBe('registered'));
+  await deletion.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(deletion.getByRole('status')).toContainText('your deletion request is now with the organizers');
+  await expect(deletion.getByRole('textbox', { name: 'Private deletion code' })).toHaveValue('');
+  await testEnv.withSecurityRulesDisabled(async context => expect((await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data().status).toBe('deletion-requested'));
+});
+
+test('guest event handles missing events and unavailable images without hiding registration', async ({ page }) => {
+  await page.goto('/events/missing-event');
+  await expect(page.getByText(/That event is no longer available/)).toBeVisible();
+  await seedGuestEvent();
+  await testEnv.withSecurityRulesDisabled(context => context.firestore().doc('events/event-1').update({
+    images: [{ id: 'missingphoto', storagePath: 'events/event-1/missingphoto.png', caption: 'Unavailable cover' }], coverImageId: 'missingphoto',
+  }));
+  const form = await openLocalGuestForm(page);
+  await expect(page.getByRole('img', { name: 'Unavailable cover (image unavailable)' })).toBeVisible();
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+});
+
+
+test('guest event GivePulse option opens the configured event without creating a local registration', async ({ page, context }) => {
+  const url = 'https://www.givepulse.com/event/171043-preview';
+  await seedGuestEvent({ givePulseUrl: url });
+  await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '<h1>GivePulse navigation test</h1>' }));
+  await page.goto('/events/event-1');
+  const options = page.getByRole('complementary', { name: 'Event registration' });
+  await options.getByRole('button', { name: 'Register for this event' }).click();
+  const popupPending = page.waitForEvent('popup');
+  await options.getByRole('link', { name: /Register on GivePulse.*preferred/ }).click();
+  const popup = await popupPending;
+  await expect(popup).toHaveURL(url);
+  expect(await popup.evaluate(() => window.opener === null)).toBe(true);
+  await expect(page.getByRole('region', { name: 'Register here' })).toHaveCount(0);
+  await testEnv.withSecurityRulesDisabled(async dbContext => expect((await dbContext.firestore().collection('guestEventRegistrations').get()).size).toBe(0));
+  await popup.close();
+});
