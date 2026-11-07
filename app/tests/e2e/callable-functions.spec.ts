@@ -2636,3 +2636,129 @@ test('guest event families require every agreement, reserve all places, export m
   await expectDocExists(`guestEventRegistrations/${result.id}`, false);
   expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 0 });
 });
+
+test('guest event management rejects anonymous, member, and non-MFA privileges for every action', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const member = await createSignedInUser();
+  const passwordAdmin = await createSignedInUser({ admin: true, adminMfa: false });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const payload = guestPayload(event.id);
+  await callFunction(request, 'submitGuestEventRegistration', payload);
+  for (const token of [undefined, member.token, passwordAdmin.token]) {
+    for (const action of ['list', 'export', 'delete']) {
+      await expectCallableError(request, 'manageGuestEventRegistrations', { action, eventId: event.id, id: payload.requestId, confirmed: true, admin: true, desktop_admin_mfa: true }, token, /signed in|admin|two.step/i);
+    }
+  }
+  await expectCallableError(request, 'submitRsvp', { eventId: event.id }, member.token, /guest registration/i);
+  for (const context of [testEnv.unauthenticatedContext(), testEnv.authenticatedContext(member.uid), testEnv.authenticatedContext(admin.uid, { admin: true, email_verified: true, desktop_admin_mfa: true })]) {
+    for (const collection of ['guestEventRegistrations', 'guestEventRegistrationState', 'guestEventRegistrationErased']) {
+      const ref = context.firestore().doc(`${collection}/${collection === 'guestEventRegistrationState' ? event.id : payload.requestId}`);
+      await expect(ref.get()).rejects.toBeTruthy();
+      await expect(ref.update({ status: 'registered', count: 0 })).rejects.toBeTruthy();
+      await expect(ref.delete()).rejects.toBeTruthy();
+    }
+  }
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 1 });
+});
+
+test('guest event editor rejects unsafe links, malformed schedules, and forged settings on update', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const fixture = guestFixture();
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', fixture, admin.token);
+  for (const patch of [
+    { givePulseUrl: 'javascript:alert(1)' }, { givePulseUrl: 'https://www.givepulse.com.attacker.test/event/1' },
+    { givePulseUrl: 'https://www.givepulse.com/event/1?redirect=https://attacker.test' },
+    { participantsNeeded: 0 }, { participantsNeeded: 1001 }, { participantsNeeded: 1.5 },
+    { guestEnabled: 'true' }, { endTime: '09:00' }, { opensAt: '2099-06-16T10:00' },
+    { addressNotes: '<img src=x onerror=alert(1)>' },
+  ]) {
+    await expectCallableError(request, 'saveEvent', { ...fixture, id: event.id, registration: { ...fixture.registration, ...patch } }, admin.token, /link|registration|participants|end time|plain.text/i);
+    expect((await getDocData(`events/${event.id}`))?.registration).toEqual(fixture.registration);
+  }
+});
+
+test('guest event signup bounds participant input and requires literal agreement booleans', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const payload = guestPayload(event.id);
+  for (const patch of [
+    { firstName: '' }, { lastName: '' }, { firstName: 'A'.repeat(81) }, { email: 'a'.repeat(255) },
+    { platformLiability: 'true' }, { apfWaiver: 1 }, { adultMinorRelease: 'true' },
+    { minors: Array.from({ length: 11 }, () => payload) }, { minors: 'not-an-array' },
+    { minors: [{ ...payload, firstName: '' }] }, { minors: [{ ...payload, lastName: '' }] },
+    { requestId: '../private' }, { deletionToken: 'short' }, { eventId: '../private' },
+  ]) await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, ...patch }, undefined, /name|email|agree|minors|receipt|code|reference/i);
+  expect(await collectionData('guestEventRegistrations')).toHaveLength(0);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toBeUndefined();
+});
+
+test('guest event signup rate limit prevents repeated requests without creating extra registrations', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const payload = guestPayload(event.id);
+  for (let attempt = 0; attempt < 15; attempt++) await callFunction(request, 'submitGuestEventRegistration', payload);
+  await expectCallableError(request, 'submitGuestEventRegistration', guestPayload(event.id), undefined, /too many requests/i);
+  expect(await collectionData('guestEventRegistrations')).toHaveLength(1);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 1 });
+  expect(JSON.stringify(await collectionData('rateLimits'))).not.toContain(payload.email);
+});
+
+test('guest event deletion is scoped, non-identifying, and safe during concurrent event removal', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const other = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  const payload = guestPayload(event.id);
+  await callFunction(request, 'submitGuestEventRegistration', payload);
+  await expectCallableError(request, 'manageGuestEventRegistrations', { action: 'delete', eventId: other.id, id: payload.requestId, confirmed: true }, admin.token, /does not belong/i);
+  const wrong = await callFunction(request, 'requestGuestEventDeletion', { id: payload.requestId, deletionToken: '0'.repeat(64), confirmed: true });
+  const missing = await callFunction(request, 'requestGuestEventDeletion', { id: '0'.repeat(32), deletionToken: '0'.repeat(64), confirmed: true });
+  expect(wrong).toEqual(missing);
+  expect((await getDocData(`guestEventRegistrations/${payload.requestId}`))?.status).toBe('registered');
+  const outcomes = await Promise.allSettled([
+    callFunction(request, 'deleteEvent', { id: event.id }, admin.token),
+    ...Array.from({ length: 4 }, () => callFunction(request, 'submitGuestEventRegistration', guestPayload(event.id))),
+  ]);
+  expect(outcomes[0].status).toBe('fulfilled');
+  expect(await collectionData('guestEventRegistrations')).toHaveLength(0);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 0, closed: true });
+  await expectDocExists(`events/${event.id}`, false);
+});
+
+test('guest event administrator edits registration, exports a family, and completes a deletion request in the UI', async ({ request, page }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
+  await page.goto('/admin/events');
+  await signInThroughUi(page, admin);
+  await page.goto('/admin/events');
+  await page.getByRole('button', { name: 'Edit Guest creek cleanup', exact: true }).click();
+  const editor = page.getByRole('dialog', { name: 'Event details' });
+  await editor.getByLabel('GivePulse event link (optional)').fill('https://www.givepulse.com/event/171043-reviewed');
+  await editor.getByLabel('Participants needed', { exact: true }).fill('12');
+  await editor.getByRole('button', { name: 'Save Event', exact: true }).click();
+  await expect.poll(async () => (await getDocData(`events/${event.id}`))?.registration.givePulseUrl).toBe('https://www.givepulse.com/event/171043-reviewed');
+  await expect(editor).toBeHidden();
+  const payload = { ...guestPayload(event.id), minors: [{ firstName: 'Young', lastName: 'Neighbor', email: 'guardian@example.test', platformLiability: true, apfWaiver: true, adultMinorRelease: true }] };
+  await callFunction(request, 'submitGuestEventRegistration', payload);
+  await page.getByRole('button', { name: 'Guest registrations', exact: true }).click();
+  const roster = page.getByRole('region', { name: 'Guest registrations' });
+  await expect(roster).toContainText('2 registered · 0 deletion requests');
+  await expect(roster).toContainText('Young Neighbor (minor)');
+  const downloadPending = page.waitForEvent('download');
+  await roster.getByRole('button', { name: 'Export registrations CSV' }).click();
+  const csv = readFileSync((await (await downloadPending).path())!, 'utf8');
+  expect(csv).toContain('Young');
+  expect(csv).toContain('guardian@example.test');
+  expect(csv).not.toContain(payload.deletionToken);
+  await callFunction(request, 'requestGuestEventDeletion', { id: payload.requestId, deletionToken: payload.deletionToken, confirmed: true });
+  await roster.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(roster).toContainText('0 registered · 1 deletion request');
+  await roster.getByRole('checkbox', { name: 'Show deletion requests only' }).check();
+  await expect(roster.getByRole('button', { name: 'Export registrations CSV' })).toBeDisabled();
+  await roster.getByRole('button', { name: 'Delete registration for Jane Neighbor' }).click();
+  await expect(roster.getByRole('button', { name: 'Confirm deletion' })).toBeDisabled();
+  await roster.getByRole('checkbox', { name: /I reviewed any exported/ }).check();
+  await roster.getByRole('button', { name: 'Confirm deletion' }).click();
+  await expect(roster.getByRole('status')).toHaveText('No deletion requests to review.');
+  await expectDocExists(`guestEventRegistrations/${payload.requestId}`, false);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 0 });
+});

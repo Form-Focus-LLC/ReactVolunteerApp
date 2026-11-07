@@ -75,8 +75,7 @@ export default function GuestEventSignup({ event }: { event: Record<string, any>
       <p className="text-sm">Submitted {new Date(success.submittedAt).toLocaleString()}.</p>
       <AppLink to="/privacy" className="text-teal-700 underline">Privacy and deletion requests</AppLink>
     </div> : <>
-      <p className="rounded-lg bg-teal-50 p-3 text-sm font-medium text-teal-800">All entries are required by GivePulse. Complete every field and all three agreements for each participant.</p>
-      <p className="text-sm leading-6 text-gray-600">No account or email verification is needed. Email is used for event coordination, not newsletter signup.</p>
+      <p className="rounded-lg bg-teal-50 p-3 text-sm font-medium text-teal-800">All entries are required by GivePulse.</p>
       {unavailable ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">{unavailable}</p> : <form onSubmit={submit} className="space-y-6">
         <ParticipantFields name="Your details" value={participant} onChange={setParticipant} disabled={busy} />
         {minors.map((minor, index) => <div key={minor.key} className="min-w-0 space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4">

@@ -174,6 +174,10 @@ test('guest signs up without an account, saves a receipt, and requests deletion'
   await expect(adult.getByRole('checkbox', { name: /Platform Liability/ })).not.toBeChecked();
   await expect(adult.getByRole('checkbox', { name: /APF Volunteer/ })).not.toBeChecked();
   await expect(adult.getByRole('checkbox', { name: /Adult and Minor Liability/ })).not.toBeChecked();
+  // Native validation must stop incomplete submissions before a callable is sent.
+  await signup.getByRole('button', { name: 'Submit registration' }).click();
+  expect(requestUrls.filter(url => url.includes('/submitGuestEventRegistration'))).toHaveLength(0);
+  for (const input of await adult.locator('input').all()) await expect(input).toHaveAttribute('required', '');
   await adult.getByRole('textbox', { name: 'First Name', exact: true }).fill('Guest');
   await adult.getByRole('textbox', { name: 'Last Name', exact: true }).fill('Neighbor');
   await adult.getByRole('textbox', { name: 'Email', exact: true }).fill('guest@example.test');
@@ -183,6 +187,9 @@ test('guest signs up without an account, saves a receipt, and requests deletion'
   await minor.getByRole('textbox', { name: 'First Name', exact: true }).fill('Young');
   await minor.getByRole('textbox', { name: 'Last Name', exact: true }).fill('Neighbor');
   await minor.getByRole('textbox', { name: 'Email', exact: true }).fill('guest@example.test');
+  await signup.getByRole('button', { name: 'Submit registration' }).click();
+  expect(requestUrls.filter(url => url.includes('/submitGuestEventRegistration'))).toHaveLength(0);
+  for (const input of await minor.locator('input').all()) await expect(input).toHaveAttribute('required', '');
   for (const checkbox of await minor.getByRole('checkbox').all()) await checkbox.check();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -219,6 +226,29 @@ test('guest signs up without an account, saves a receipt, and requests deletion'
   });
   await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
   expect(requestUrls.some(url => url.includes(code))).toBe(false);
+});
+
+test('guest registration options respect cancellation and opening and closing times', async ({ page }) => {
+  const registration = { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00' };
+  for (const [patch, message] of [
+    [{ cancelled: true }, 'This event has been cancelled.'],
+    [{ opensAt: '2099-06-01T10:00' }, 'Registration has not opened yet.'],
+    [{ closesAt: '2020-06-01T10:00' }, 'Registration has closed.'],
+  ] as const) {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await context.firestore().doc('events/event-1').update({ date: '2099-06-15', time: '10:00', registration: { ...registration, ...patch } });
+    });
+    await page.goto('/events/event-1');
+    const options = page.getByRole('complementary', { name: 'Event registration' });
+    await expect(options).toContainText(message);
+    const register = options.getByRole('button', { name: 'Register for this event' });
+    if ('cancelled' in patch) await expect(register).toBeDisabled();
+    else {
+      await register.click();
+      await expect(options.getByRole('button', { name: 'Register here', exact: true })).toBeDisabled();
+    }
+    await expect(page.getByRole('region', { name: 'Register here' })).toHaveCount(0);
+  }
 });
 
 test('document bookmarks open the app viewer without direct Storage downloads', async ({ page }) => {

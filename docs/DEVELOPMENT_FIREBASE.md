@@ -112,6 +112,13 @@ identity; no additional origin or secret is needed. Use the existing development
 release tooling and runtime-identity/invoker checks. No guest data is sent to
 GivePulse automatically, and this feature has no email or newsletter trigger.
 
+After publishing the dev site, run `node scripts/verify-guest-event-preview.mjs`
+to compare the served build and static waiver with local artifacts and verify
+guest endpoint CORS and missing/invalid App Check denials. This check performs
+no successful registration or deletion writes. See
+[the event security review](security/2026-11-06-event-registration-audit.md) for
+coverage and remaining limitations.
+
 Focused disposable-emulator verification:
 
 ```bash
