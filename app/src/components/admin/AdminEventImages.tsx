@@ -123,6 +123,8 @@ export default function AdminEventImages({ event }: AdminEventImagesProps) {
         <ImageIcon size={16} aria-hidden="true" />Event images ({images.length}/{EVENT_IMAGE_MAX_PER_EVENT})
       </h4>
 
+      <p className="mb-3 text-sm text-gray-600">The cover photo appears first on the event detail page. Its thumbnail appears on the event list. Use Make cover to choose it.</p>
+
       <p className="sr-only" role="status" aria-live="polite">{notice || status.message}</p>
 
       {images.length === 0 && (

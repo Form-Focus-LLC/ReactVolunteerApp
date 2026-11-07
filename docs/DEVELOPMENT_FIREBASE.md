@@ -62,8 +62,8 @@ is local to this site and is not synchronized with GivePulse.
 
 The event list links to a details page with a right-side registration panel.
 **Register for this event** reveals the administrator-provided GivePulse event
-hyperlink and **Register here**. The local form requires first name, last name,
-email (without verification), and two separate unchecked liability agreements.
+hyperlink and **Register here**. GivePulse is marked as preferred. The local form requires first name, last name,
+email (without verification), and three separate unchecked liability agreements.
 **Add a minor** repeats these fields, for a parent or legal guardian to complete.
 The guardian may use their email for the minor. Up to ten minors can be included
 in one registration; each participant consumes one local place atomically.
@@ -71,7 +71,7 @@ in one registration; each participant consumes one local place atomically.
 `submitGuestEventRegistration` validates the entire party, the current consent
 version, a random request ID, and a private deletion code. It requires App Check
 in deployed environments, but no account or email verification. Server dates,
-event snapshots, names, emails, minors, both agreements, consent version,
+event snapshots, names, emails, minors, all three agreements, consent version,
 policy URLs, waiver document path and SHA-256, and the deletion-code hash are
 recorded in `guestEventRegistrations`. Names, emails, and codes are not added
 to audit logs. Public rate limits use hashed connection IPs.

@@ -7,7 +7,7 @@ import { db } from '../lib/firebaseAdmin';
 import { clientIp, requireAdmin } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { recordAdminAction } from '../lib/adminAudit';
-import { buildCsv, GUEST_CONSENT_VERSION, PLATFORM_LIABILITY_LABEL, APF_WAIVER_LABEL, APF_WAIVER_PATH, APF_WAIVER_SHA256, GUEST_LIABILITY_PARAGRAPHS,
+import { buildCsv, GUEST_CONSENT_VERSION, PLATFORM_LIABILITY_LABEL, APF_WAIVER_LABEL, ADULT_MINOR_RELEASE_LABEL, APF_WAIVER_PATH, APF_WAIVER_SHA256, GUEST_LIABILITY_PARAGRAPHS,
   GIVEPULSE_TERMS_URL, GIVEPULSE_POLICIES_URL, GIVEPULSE_LIABILITY_URL,
   guestRegistrationWindow, validateGuestParty, type GuestParticipant } from '../shared';
 
@@ -59,8 +59,8 @@ export const submitGuestEventRegistration = observedOnCall('submitGuestEventRegi
       const data = prior.data()!;
       const savedMinors = data.minors || [];
       const sameMinors = Array.isArray(savedMinors) && savedMinors.length === minors.length && minors.every((minor, index) =>
-        ['firstName', 'lastName', 'email', 'platformLiability', 'apfWaiver'].every(key => savedMinors[index]?.[key] === minor[key as keyof GuestParticipant]));
-      if (data.eventId !== eventId || data.firstName !== firstName || data.lastName !== lastName || data.email !== email || !sameMinors || !matches(deletionTokenHash, data.deletionTokenHash)) {
+        ['firstName', 'lastName', 'email', 'platformLiability', 'apfWaiver', 'adultMinorRelease'].every(key => savedMinors[index]?.[key] === minor[key as keyof GuestParticipant]));
+      if (data.eventId !== eventId || data.firstName !== firstName || data.lastName !== lastName || data.email !== email || data.consent?.version !== GUEST_CONSENT_VERSION || data.consent?.adultMinorRelease !== true || !sameMinors || !matches(deletionTokenHash, data.deletionTokenHash)) {
         throw new HttpsError('failed-precondition', 'This receipt was already used.');
       }
       if (data.status !== 'registered') throw new HttpsError('failed-precondition', 'Deletion has already been requested for this registration.');
@@ -76,7 +76,7 @@ export const submitGuestEventRegistration = observedOnCall('submitGuestEventRegi
     tx.create(ref, { eventId, eventTitle: data.title, eventDate: data.date, firstName, lastName, email, minors, participantCount,
       submittedAt, status: 'registered', deletionTokenHash,
       consent: { accepted: true, acceptedAt: submittedAt, version: GUEST_CONSENT_VERSION,
-        platformLiability: true, apfWaiver: true, label: `${PLATFORM_LIABILITY_LABEL}; ${APF_WAIVER_LABEL}`,
+        platformLiability: true, apfWaiver: true, adultMinorRelease: true, label: `${PLATFORM_LIABILITY_LABEL}; ${APF_WAIVER_LABEL}; ${ADULT_MINOR_RELEASE_LABEL}`,
         apfWaiverPath: APF_WAIVER_PATH, apfWaiverSha256: APF_WAIVER_SHA256,
         liabilityTextHash: hash(GUEST_LIABILITY_PARAGRAPHS.join('\n\n')),
         termsUrl: GIVEPULSE_TERMS_URL, policiesUrl: GIVEPULSE_POLICIES_URL, liabilityUrl: GIVEPULSE_LIABILITY_URL } });

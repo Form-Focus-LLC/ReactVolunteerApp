@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
-import { APF_WAIVER_PATH, APF_WAIVER_LABEL, PLATFORM_LIABILITY_LABEL, GUEST_CONSENT_VERSION,
+import { APF_WAIVER_PATH, APF_WAIVER_LABEL, ADULT_MINOR_RELEASE_LABEL, PLATFORM_LIABILITY_LABEL, GUEST_CONSENT_VERSION,
   GIVEPULSE_LIABILITY_URL, MAX_GUEST_MINORS, guestRegistrationWindow, validateGuestParty,
   type GuestParticipant } from '@watershed/shared';
 import { downloadGuestReceipt, newGuestReceipt, submitGuestEventRegistration } from '../../services/guestEvents';
 import { callableErrorMessage } from '../../libs/callables';
 import AppLink from '../shared/AppLink';
 
-const blankParticipant = (): GuestParticipant => ({ firstName: '', lastName: '', email: '', platformLiability: false, apfWaiver: false });
+const blankParticipant = (): GuestParticipant => ({ firstName: '', lastName: '', email: '', platformLiability: false, apfWaiver: false, adultMinorRelease: false });
 const field = 'mt-1 block w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-3';
 
 function ParticipantFields({ value, onChange, disabled, name }: {
@@ -22,7 +22,7 @@ function ParticipantFields({ value, onChange, disabled, name }: {
     <label className="block text-sm">Email<input type="email" className={field} autoComplete="email" required maxLength={254} value={value.email} onChange={e => onChange({ ...value, email: e.target.value })} /></label>
     <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" className="mt-1.5 shrink-0" required aria-label={PLATFORM_LIABILITY_LABEL} checked={value.platformLiability} onChange={e => onChange({ ...value, platformLiability: e.target.checked })} /><span>I agree to the <a className="text-teal-700 underline underline-offset-2" href={GIVEPULSE_LIABILITY_URL} target="_blank" rel="noopener noreferrer">Platform Liability Release</a></span></label>
     <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" className="mt-1.5 shrink-0" required aria-label={APF_WAIVER_LABEL} checked={value.apfWaiver} onChange={e => onChange({ ...value, apfWaiver: e.target.checked })} /><span>I agree to the <a className="text-teal-700 underline underline-offset-2" href={GIVEPULSE_LIABILITY_URL} target="_blank" rel="noopener noreferrer">APF Volunteer Liability Waiver</a></span></label>
-    <a className="block text-sm leading-6 text-teal-700 underline underline-offset-2" href={APF_WAIVER_PATH} target="_blank" rel="noopener noreferrer">Adult and Minor Liability Waiver and Photo Release form: Required for Everyone.</a>
+    <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" className="mt-1.5 shrink-0" required aria-label={ADULT_MINOR_RELEASE_LABEL} checked={value.adultMinorRelease} onChange={e => onChange({ ...value, adultMinorRelease: e.target.checked })} /><span>I agree to the <a className="text-teal-700 underline underline-offset-2" href={APF_WAIVER_PATH} target="_blank" rel="noopener noreferrer">Adult and Minor Liability Waiver and Photo Release form</a> (required for everyone).</span></label>
   </fieldset>;
 }
 
@@ -75,7 +75,8 @@ export default function GuestEventSignup({ event }: { event: Record<string, any>
       <p className="text-sm">Submitted {new Date(success.submittedAt).toLocaleString()}.</p>
       <AppLink to="/privacy" className="text-teal-700 underline">Privacy and deletion requests</AppLink>
     </div> : <>
-      <p className="text-sm leading-6 text-gray-600">No account or email verification is needed. Complete all fields and both agreements for each participant. Email is used for event coordination, not newsletter signup.</p>
+      <p className="rounded-lg bg-teal-50 p-3 text-sm font-medium text-teal-800">All entries are required by GivePulse. Complete every field and all three agreements for each participant.</p>
+      <p className="text-sm leading-6 text-gray-600">No account or email verification is needed. Email is used for event coordination, not newsletter signup.</p>
       {unavailable ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">{unavailable}</p> : <form onSubmit={submit} className="space-y-6">
         <ParticipantFields name="Your details" value={participant} onChange={setParticipant} disabled={busy} />
         {minors.map((minor, index) => <div key={minor.key} className="min-w-0 space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4">

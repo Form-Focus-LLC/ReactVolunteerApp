@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp, type App as AdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -124,9 +125,18 @@ test('visitor can use public navigation and forms with the inline document featu
 });
 
 test('guest signs up without an account, saves a receipt, and requests deletion', async ({ page }, testInfo) => {
+  process.env.FIREBASE_STORAGE_EMULATOR_HOST = `127.0.0.1:${Number(process.env.E2E_STORAGE_PORT || 9199)}`;
+  const bucket = getAdminStorage(adminApp).bucket('demo-watershed.appspot.com');
+  const imagePath = 'events/event-1/previewphoto.png';
+  const thumbnailPath = 'events/event-1/previewphoto_thumb.png';
+  await Promise.all([
+    bucket.file(imagePath).save(readFileSync(path.join(repoRoot, 'app/public/icons/icon-512.png')), { resumable: false, metadata: { contentType: 'image/png', metadata: { firebaseStorageDownloadTokens: 'demo-cover-image' } } }),
+    bucket.file(thumbnailPath).save(readFileSync(path.join(repoRoot, 'app/public/icons/icon-192.png')), { resumable: false, metadata: { contentType: 'image/png', metadata: { firebaseStorageDownloadTokens: 'demo-cover-thumbnail' } } }),
+  ]);
   await testEnv.withSecurityRulesDisabled(async context => {
     await context.firestore().doc('events/event-1').update({
       date: '2099-06-15', time: '10:00',
+      images: [{ id: 'previewphoto', storagePath: imagePath, thumbnailPath, caption: 'Preview event cover' }], coverImageId: 'previewphoto',
       registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00', givePulseUrl: 'https://www.givepulse.com/event/171043-preview' },
     });
   });
@@ -134,19 +144,28 @@ test('guest signs up without an account, saves a receipt, and requests deletion'
   page.on('request', request => requestUrls.push(request.url()));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/events');
+  const thumbnail = page.getByRole('img', { name: 'Preview event cover', exact: true });
+  await expect(thumbnail).toBeVisible();
+  await expect(thumbnail).toHaveAttribute('src', /previewphoto_thumb/);
+  await expect.poll(() => thumbnail.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(192);
   await page.getByRole('button', { name: 'View event', exact: true }).click();
   await expect(page).toHaveURL(/\/events\/event-1$/);
   await expect(page.getByRole('region', { name: 'Register here' })).toHaveCount(0);
+  const cover = page.getByRole('img', { name: 'Preview event cover', exact: true });
+  await expect(cover).toBeVisible();
+  await expect(cover).toHaveAttribute('src', /previewphoto\.png/);
+  await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(512);
   const options = page.getByRole('complementary', { name: 'Event registration' });
   const about = page.getByRole('region', { name: 'About this event' });
   const [sideBox, aboutBox] = await Promise.all([options.boundingBox(), about.boundingBox()]);
   expect(sideBox!.x).toBeGreaterThan(aboutBox!.x + aboutBox!.width);
   await page.screenshot({ path: testInfo.outputPath('event-details-desktop.png'), fullPage: true });
   await options.getByRole('button', { name: 'Register for this event' }).click();
-  await expect(options.getByRole('link', { name: /Register on GivePulse/ })).toHaveAttribute('href', 'https://www.givepulse.com/event/171043-preview');
+  await expect(options.getByRole('link', { name: /Register on GivePulse \(preferred\)/ })).toHaveAttribute('href', 'https://www.givepulse.com/event/171043-preview');
   await options.getByRole('button', { name: 'Register here', exact: true }).click();
   const signup = page.getByRole('region', { name: 'Register here' });
   await expect(signup).toBeVisible();
+  await expect(signup.getByText(/All entries are required by GivePulse/)).toBeVisible();
   const waiver = await page.request.get(APF_WAIVER_PATH);
   expect(waiver.ok()).toBe(true);
   expect(waiver.headers()['content-type']).toContain('application/pdf');
@@ -154,6 +173,7 @@ test('guest signs up without an account, saves a receipt, and requests deletion'
   const adult = signup.getByRole('group', { name: 'Your details' });
   await expect(adult.getByRole('checkbox', { name: /Platform Liability/ })).not.toBeChecked();
   await expect(adult.getByRole('checkbox', { name: /APF Volunteer/ })).not.toBeChecked();
+  await expect(adult.getByRole('checkbox', { name: /Adult and Minor Liability/ })).not.toBeChecked();
   await adult.getByRole('textbox', { name: 'First Name', exact: true }).fill('Guest');
   await adult.getByRole('textbox', { name: 'Last Name', exact: true }).fill('Neighbor');
   await adult.getByRole('textbox', { name: 'Email', exact: true }).fill('guest@example.test');
@@ -182,7 +202,7 @@ test('guest signs up without an account, saves a receipt, and requests deletion'
   await testEnv.withSecurityRulesDisabled(async context => {
     const record = (await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data();
     expect(record).toMatchObject({ firstName: 'Guest', lastName: 'Neighbor', status: 'registered' });
-    expect(record).toMatchObject({ email: 'guest@example.test', participantCount: 2, minors: [expect.objectContaining({ firstName: 'Young', email: 'guest@example.test', platformLiability: true, apfWaiver: true })] });
+    expect(record).toMatchObject({ email: 'guest@example.test', participantCount: 2, consent: { adultMinorRelease: true }, minors: [expect.objectContaining({ firstName: 'Young', email: 'guest@example.test', platformLiability: true, apfWaiver: true, adultMinorRelease: true })] });
     expect(record).not.toHaveProperty('deletionToken');
   });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

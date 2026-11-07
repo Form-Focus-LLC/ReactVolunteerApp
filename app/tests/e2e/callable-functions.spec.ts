@@ -2519,7 +2519,7 @@ const guestFixture = () => ({
   title: 'Guest creek cleanup', date: '2099-06-15', time: '10:00', location: 'Tillery Fields', description: 'A single-date volunteer event.',
   registration: { guestEnabled: true, endTime: '12:00', participantsNeeded: 20, opensAt: '', closesAt: '', addressNotes: 'Meet by the pond.', givePulseUrl: 'https://www.givepulse.com/event/963134-test', cancelled: false },
 });
-const guestPayload = (eventId: string) => ({ eventId, requestId: randomUUID().replaceAll('-', ''), deletionToken: randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', ''), firstName: 'Jane', lastName: 'Neighbor', email: 'jane@example.test', platformLiability: true, apfWaiver: true, consentVersion: GUEST_CONSENT_VERSION });
+const guestPayload = (eventId: string) => ({ eventId, requestId: randomUUID().replaceAll('-', ''), deletionToken: randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', ''), firstName: 'Jane', lastName: 'Neighbor', email: 'jane@example.test', platformLiability: true, apfWaiver: true, adultMinorRelease: true, consentVersion: GUEST_CONSENT_VERSION });
 
 test('guest event signup is unauthenticated, idempotent, server dated, and private', async ({ request }) => {
   const admin = await createSignedInUser({ admin: true });
@@ -2531,7 +2531,7 @@ test('guest event signup is unauthenticated, idempotent, server dated, and priva
   const [first, retry] = await Promise.all([0, 1].map(() => callFunction<{ id: string; submittedAt: string }>(request, 'submitGuestEventRegistration', { ...payload, submittedAt: '1900-01-01', userId: 'forged', status: 'approved' })));
   expect(first).toEqual(retry);
   const record = await getDocData(`guestEventRegistrations/${first.id}`);
-  expect(record).toMatchObject({ firstName: 'Jane', lastName: 'Neighbor', eventDate: '2099-06-15', status: 'registered', consent: { accepted: true, version: GUEST_CONSENT_VERSION, platformLiability: true, apfWaiver: true, apfWaiverSha256: APF_WAIVER_SHA256 } });
+  expect(record).toMatchObject({ firstName: 'Jane', lastName: 'Neighbor', eventDate: '2099-06-15', status: 'registered', consent: { accepted: true, version: GUEST_CONSENT_VERSION, platformLiability: true, apfWaiver: true, adultMinorRelease: true, apfWaiverSha256: APF_WAIVER_SHA256 } });
   expect(record?.submittedAt).not.toBe('1900-01-01');
   expect(record).toHaveProperty('email', 'jane@example.test');
   expect(record).not.toHaveProperty('userId');
@@ -2604,14 +2604,17 @@ test('guest event families require every agreement, reserve all places, export m
   const admin = await createSignedInUser({ admin: true });
   const fixture = guestFixture(); fixture.registration.participantsNeeded = 2;
   const event = await callFunction<{ id: string }>(request, 'saveEvent', fixture, admin.token);
-  const minor = { firstName: 'Young', lastName: 'Neighbor', email: 'jane@example.test', platformLiability: true, apfWaiver: true };
+  const minor = { firstName: 'Young', lastName: 'Neighbor', email: 'jane@example.test', platformLiability: true, apfWaiver: true, adultMinorRelease: true };
   const payload = { ...guestPayload(event.id), minors: [minor] };
   for (const invalid of [
     { ...payload, email: '' },
     { ...payload, apfWaiver: false },
+    { ...payload, adultMinorRelease: false },
+    { ...payload, adultMinorRelease: undefined },
     { ...payload, minors: [{ ...minor, email: 'invalid' }] },
     { ...payload, minors: [{ ...minor, platformLiability: false }] },
     { ...payload, minors: [{ ...minor, apfWaiver: false }] },
+    { ...payload, minors: [{ ...minor, adultMinorRelease: false }] },
   ]) await expectCallableError(request, 'submitGuestEventRegistration', invalid, undefined, /email|agree/i);
   await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, minors: [minor, minor] }, undefined, /not enough/i);
   expect(await collectionData('guestEventRegistrations')).toHaveLength(0);
