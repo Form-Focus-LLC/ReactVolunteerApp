@@ -8,18 +8,19 @@ export function newGuestReceipt() {
 }
 
 export function downloadGuestReceipt(receipt: {
-  id: string; deletionToken: string; eventTitle: string; eventDate: string; submittedAt: string;
+  id: string; deletionToken: string; eventTitle: string; eventDate: string; submittedAt: string; participantCount?: number;
 }) {
   const text = [
     'Friends of Tillery Fields — private registration receipt',
     '',
     `Event: ${receipt.eventTitle}`,
     `Event date: ${receipt.eventDate}`,
+    `Participants: ${receipt.participantCount || 1}`,
     `Submitted: ${receipt.submittedAt}`,
     `Registration receipt: ${receipt.id}`,
     `Private deletion code: ${receipt.deletionToken}`,
     '',
-    'Keep this file private. Anyone with this receipt and code can request deletion of your registration.',
+    'Keep this file private. Anyone with this receipt and code can request deletion of your registration, including any minors added to it.',
     'To request deletion, visit the Privacy page on the Friends of Tillery Fields website.',
     'This receipt confirms a local registration. It does not create a GivePulse profile.',
   ].join('\n');

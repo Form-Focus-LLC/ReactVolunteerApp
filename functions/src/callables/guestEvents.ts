@@ -7,9 +7,9 @@ import { db } from '../lib/firebaseAdmin';
 import { clientIp, requireAdmin } from '../lib/guards';
 import { enforceRateLimit } from '../lib/rateLimiter';
 import { recordAdminAction } from '../lib/adminAudit';
-import { buildCsv, GUEST_CONSENT_VERSION, GUEST_CONSENT_LABEL, GUEST_LIABILITY_PARAGRAPHS,
+import { buildCsv, GUEST_CONSENT_VERSION, PLATFORM_LIABILITY_LABEL, APF_WAIVER_LABEL, APF_WAIVER_PATH, APF_WAIVER_SHA256, GUEST_LIABILITY_PARAGRAPHS,
   GIVEPULSE_TERMS_URL, GIVEPULSE_POLICIES_URL, GIVEPULSE_LIABILITY_URL,
-  guestRegistrationWindow, validateGuestName } from '../shared';
+  guestRegistrationWindow, validateGuestParty, type GuestParticipant } from '../shared';
 
 const registrations = () => db.collection('guestEventRegistrations');
 const state = (id: string) => db.collection('guestEventRegistrationState').doc(id);
@@ -41,12 +41,14 @@ export const submitGuestEventRegistration = observedOnCall('submitGuestEventRegi
   const eventId = id(request.data?.eventId);
   const requestId = receiptId(request.data?.requestId);
   const deletionTokenHash = tokenHash(request.data?.deletionToken);
-  if (request.data?.consent !== true || request.data?.consentVersion !== GUEST_CONSENT_VERSION) {
-    throw new HttpsError('invalid-argument', 'Review and agree to the current terms, policies, and liability release.');
+  if (request.data?.consentVersion !== GUEST_CONSENT_VERSION) {
+    throw new HttpsError('invalid-argument', 'Review and agree to the current liability releases.');
   }
-  let firstName: string, lastName: string;
-  try { firstName = validateGuestName(request.data?.firstName); lastName = validateGuestName(request.data?.lastName); }
+  let participant: GuestParticipant, minors: GuestParticipant[];
+  try { ({ participant, minors } = validateGuestParty(request.data)); }
   catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
+  const { firstName, lastName, email } = participant;
+  const participantCount = 1 + minors.length;
   const ref = registrations().doc(requestId);
   return db.runTransaction(async tx => {
     const [prior, tombstone, event, capacity] = await Promise.all([
@@ -55,26 +57,31 @@ export const submitGuestEventRegistration = observedOnCall('submitGuestEventRegi
     if (tombstone.exists) throw new HttpsError('failed-precondition', 'This registration was deleted. Start a new registration if needed.');
     if (prior.exists) {
       const data = prior.data()!;
-      if (data.eventId !== eventId || data.firstName !== firstName || data.lastName !== lastName || !matches(deletionTokenHash, data.deletionTokenHash)) {
+      const savedMinors = data.minors || [];
+      const sameMinors = Array.isArray(savedMinors) && savedMinors.length === minors.length && minors.every((minor, index) =>
+        ['firstName', 'lastName', 'email', 'platformLiability', 'apfWaiver'].every(key => savedMinors[index]?.[key] === minor[key as keyof GuestParticipant]));
+      if (data.eventId !== eventId || data.firstName !== firstName || data.lastName !== lastName || data.email !== email || !sameMinors || !matches(deletionTokenHash, data.deletionTokenHash)) {
         throw new HttpsError('failed-precondition', 'This receipt was already used.');
       }
       if (data.status !== 'registered') throw new HttpsError('failed-precondition', 'Deletion has already been requested for this registration.');
-      return { id: ref.id, submittedAt: data.submittedAt };
+      return { id: ref.id, submittedAt: data.submittedAt, participantCount: data.participantCount || 1 };
     }
     if (!event.exists || capacity.data()?.closed) throw new HttpsError('not-found', 'This event is no longer available.');
     const data = event.data()!;
     const unavailable = guestRegistrationWindow(data);
     if (unavailable) throw new HttpsError('failed-precondition', unavailable);
     const count = Number(capacity.data()?.count || 0);
-    if (count >= data.registration.participantsNeeded) throw new HttpsError('resource-exhausted', 'The local guest places for this event are full.');
+    if (count + participantCount > data.registration.participantsNeeded) throw new HttpsError('resource-exhausted', 'There are not enough local guest places for everyone in this registration.');
     const submittedAt = new Date().toISOString();
-    tx.create(ref, { eventId, eventTitle: data.title, eventDate: data.date, firstName, lastName,
+    tx.create(ref, { eventId, eventTitle: data.title, eventDate: data.date, firstName, lastName, email, minors, participantCount,
       submittedAt, status: 'registered', deletionTokenHash,
       consent: { accepted: true, acceptedAt: submittedAt, version: GUEST_CONSENT_VERSION,
-        label: GUEST_CONSENT_LABEL, liabilityTextHash: hash(GUEST_LIABILITY_PARAGRAPHS.join('\n\n')),
+        platformLiability: true, apfWaiver: true, label: `${PLATFORM_LIABILITY_LABEL}; ${APF_WAIVER_LABEL}`,
+        apfWaiverPath: APF_WAIVER_PATH, apfWaiverSha256: APF_WAIVER_SHA256,
+        liabilityTextHash: hash(GUEST_LIABILITY_PARAGRAPHS.join('\n\n')),
         termsUrl: GIVEPULSE_TERMS_URL, policiesUrl: GIVEPULSE_POLICIES_URL, liabilityUrl: GIVEPULSE_LIABILITY_URL } });
-    tx.set(state(eventId), { count: count + 1 }, { merge: true });
-    return { id: ref.id, submittedAt };
+    tx.set(state(eventId), { count: count + participantCount }, { merge: true });
+    return { id: ref.id, submittedAt, participantCount };
   });
 });
 
@@ -104,7 +111,7 @@ export async function eraseGuestRegistration(registrationId: string, expectedEve
     const counter = await tx.get(state(expectedEventId));
     tx.delete(ref);
     tx.set(erased(registrationId), { erased: true });
-    tx.set(state(expectedEventId), { count: Math.max(0, Number(counter.data()?.count || 0) - 1) }, { merge: true });
+    tx.set(state(expectedEventId), { count: Math.max(0, Number(counter.data()?.count || 0) - Number(current.data()?.participantCount || 1)) }, { merge: true });
   });
 }
 
@@ -138,14 +145,19 @@ export const manageGuestEventRegistrations = observedOnCall('manageGuestEventReg
   if (page.size > 1000) throw new HttpsError('resource-exhausted', 'This event has too many records for one export. Contact the administrator.');
   const items = page.docs.map(doc => {
     const data = doc.data();
-    return { id: doc.id, firstName: data.firstName, lastName: data.lastName, eventTitle: data.eventTitle,
+    return { id: doc.id, firstName: data.firstName, lastName: data.lastName, email: data.email || '', eventTitle: data.eventTitle,
+      participantCount: data.participantCount || 1,
+      minors: (Array.isArray(data.minors) ? data.minors : []).map(minor => ({ firstName: minor.firstName, lastName: minor.lastName, email: minor.email })),
       eventDate: data.eventDate, submittedAt: data.submittedAt, consentVersion: data.consent?.version,
       status: data.status, deletionRequestedAt: data.deletionRequestedAt || null };
   });
   if (action === 'list') return { items };
   const active = items.filter(item => item.status === 'registered');
-  await recordAdminAction(request, { action: 'guest-event.export', summary: 'Exported guest registrations for manual transfer', resourceType: 'event', resourceId: eventId, details: { count: active.length } });
-  return { filename: `guest-registrations-${eventId}.csv`, count: active.length,
-    csv: buildCsv(['First Name', 'Last Name', 'Event', 'Event Date', 'Submission Date', 'Consent Version'],
-      active.map(item => [item.firstName, item.lastName, item.eventTitle, item.eventDate, item.submittedAt, item.consentVersion])) };
+  const rows = active.flatMap(item => [
+    [item.firstName, item.lastName, item.email, 'Registrant', `${item.firstName} ${item.lastName}`, item.eventTitle, item.eventDate, item.submittedAt, item.consentVersion],
+    ...item.minors.map(minor => [minor.firstName, minor.lastName, minor.email, 'Minor', `${item.firstName} ${item.lastName}`, item.eventTitle, item.eventDate, item.submittedAt, item.consentVersion]),
+  ]);
+  await recordAdminAction(request, { action: 'guest-event.export', summary: 'Exported guest registrations for manual transfer', resourceType: 'event', resourceId: eventId, details: { count: rows.length } });
+  return { filename: `guest-registrations-${eventId}.csv`, count: rows.length,
+    csv: buildCsv(['First Name', 'Last Name', 'Email', 'Participant Type', 'Registered By', 'Event', 'Event Date', 'Submission Date', 'Consent Version'], rows) };
 });

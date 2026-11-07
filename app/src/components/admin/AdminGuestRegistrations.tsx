@@ -3,7 +3,7 @@ import { manageGuestEventRegistrations } from '../../services/guestEvents';
 import { callableErrorMessage } from '../../libs/callables';
 import { downloadCsv } from '../../services/mailingListExport';
 
-type Registration = { id: string; firstName: string; lastName: string; eventDate: string; submittedAt: string; consentVersion: string; status: string };
+type Registration = { id: string; firstName: string; lastName: string; email?: string; participantCount?: number; minors?: Array<{ firstName: string; lastName: string; email: string }>; eventDate: string; submittedAt: string; consentVersion: string; status: string };
 export default function AdminGuestRegistrations({ eventId }: { eventId: string }) {
   const [items, setItems] = useState<Registration[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,7 +35,7 @@ export default function AdminGuestRegistrations({ eventId }: { eventId: string }
     finally { pending.current = false; setBusy(false); }
   }
   const requestedCount = items.filter(item => item.status === 'deletion-requested').length;
-  const registeredCount = items.filter(item => item.status === 'registered').length;
+  const registeredCount = items.filter(item => item.status === 'registered').reduce((count, item) => count + (item.participantCount || 1), 0);
   const visibleItems = items.filter(item => !requestsOnly || item.status === 'deletion-requested')
     .sort((a, b) => Number(b.status === 'deletion-requested') - Number(a.status === 'deletion-requested')
       || a.submittedAt.localeCompare(b.submittedAt));
@@ -50,11 +50,11 @@ export default function AdminGuestRegistrations({ eventId }: { eventId: string }
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {loaded && !loading && !error && visibleItems.length === 0 && <p role="status" className="rounded-lg bg-gray-50 p-3 text-sm">{requestsOnly ? 'No deletion requests to review.' : 'No guest registrations yet.'}</p>}
     {visibleItems.length > 0 && <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Guest names, submission dates, consent versions, and deletion requests</caption>
-      <thead><tr>{['Name', 'Event date', 'Submitted', 'Consent', 'Status', 'Actions'].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
-      <tbody>{visibleItems.map(item => <tr key={item.id} className="border-t"><td className="p-2">{item.firstName} {item.lastName}</td><td className="p-2">{item.eventDate}</td><td className="p-2">{new Date(item.submittedAt).toLocaleString()}</td><td className="p-2">{item.consentVersion}</td><td className="p-2">{item.status === 'deletion-requested' ? 'Deletion requested' : 'Registered'}</td><td className="p-2"><button type="button" disabled={disabled} aria-label={`Delete registration for ${item.firstName} ${item.lastName}`} onClick={() => { setDeleting(item.id); setReviewed(false); }} className="text-red-700 underline">Delete registration</button></td></tr>)}</tbody>
+      <thead><tr>{['Participants', 'Contact email', 'Event date', 'Submitted', 'Consent', 'Status', 'Actions'].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
+      <tbody>{visibleItems.map(item => <tr key={item.id} className="border-t"><td className="p-2"><p>{item.firstName} {item.lastName}</p>{!!item.minors?.length && <ul className="mt-2 space-y-2 text-xs text-gray-600" aria-label={`Minors registered by ${item.firstName} ${item.lastName}`}>{item.minors.map((minor, index) => <li key={index}>{minor.firstName} {minor.lastName} (minor)<br /><span className="break-all">{minor.email}</span></li>)}</ul>}</td><td className="p-2 break-all">{item.email || 'Not collected'}</td><td className="p-2">{item.eventDate}</td><td className="p-2">{new Date(item.submittedAt).toLocaleString()}</td><td className="p-2">{item.consentVersion}</td><td className="p-2">{item.status === 'deletion-requested' ? 'Deletion requested' : 'Registered'}</td><td className="p-2"><button type="button" disabled={disabled} aria-label={`Delete registration for ${item.firstName} ${item.lastName}`} onClick={() => { setDeleting(item.id); setReviewed(false); }} className="text-red-700 underline">Delete registration</button></td></tr>)}</tbody>
     </table></div>}
     {deleting && <div className="space-y-3 rounded border border-red-200 p-3">
-      <p>Delete {items.find(item => item.id === deleting)?.firstName} {items.find(item => item.id === deleting)?.lastName}’s registration? This removes their name, event details, and consent record from this site.</p>
+      <p>Delete {items.find(item => item.id === deleting)?.firstName} {items.find(item => item.id === deleting)?.lastName}’s registration? This removes their name, email, event details, consent record, and all minors included in this registration from this site.</p>
       <label className="flex items-start gap-2"><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} disabled={busy} className="mt-1" />I reviewed any exported or transferred copies and will handle those separately.</label>
       <button type="button" disabled={disabled || !reviewed} onClick={() => void run('delete')} className="rounded bg-red-700 px-3 py-2 text-white disabled:opacity-50">Confirm deletion</button>{' '}
       <button type="button" disabled={busy} onClick={() => setDeleting('')} className="rounded border px-3 py-2">Keep registration</button>

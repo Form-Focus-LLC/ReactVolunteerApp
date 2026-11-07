@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_EVENT_REGISTRATION, eventClockTime, guestRegistrationWindow, validateEventRegistration, validateGuestName } from '@watershed/shared';
+import { DEFAULT_EVENT_REGISTRATION, eventClockTime, guestRegistrationWindow, validateEventRegistration, validateGuestName, validateGuestParty } from '@watershed/shared';
 
 const registration = { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00', opensAt: '2027-06-01T09:00', closesAt: '2027-06-15T09:30' };
 const event = { date: '2027-06-15', time: '10:00', registration };
@@ -30,5 +30,13 @@ describe('guest event validation', () => {
     expect(validateGuestName('李')).toBe('李');
     expect(validateGuestName("O’Neil-Smith")).toBe('O’Neil-Smith');
     for (const value of ['', '<script>x</script>', '=HYPERLINK(x)', 'x'.repeat(81)]) expect(() => validateGuestName(value)).toThrow();
+  });
+  it('requires an email and both agreements for the registrant and every minor', () => {
+    const participant = { firstName: 'Jane', lastName: 'Neighbor', email: 'Jane@Example.Test', platformLiability: true, apfWaiver: true };
+    expect(validateGuestParty({ ...participant, minors: [participant] }).minors[0].email).toBe('jane@example.test');
+    for (const email of ['', 'not-an-email', 'name@example.test\nInjected', 'a'.repeat(255)]) expect(() => validateGuestParty({ ...participant, email })).toThrow(/email/);
+    expect(() => validateGuestParty({ ...participant, minors: [{ ...participant, apfWaiver: false }] })).toThrow(/both/);
+    expect(() => validateGuestParty({ ...participant, minors: Array(11).fill(participant) })).toThrow(/10 minors/);
+    expect(() => validateGuestParty({ ...participant, minors: 'invalid' })).toThrow();
   });
 });

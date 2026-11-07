@@ -1,6 +1,11 @@
 import { centralEmailTime } from './emailScheduling';
 
-export const GUEST_CONSENT_VERSION = '2026-11-06-v1';
+export const GUEST_CONSENT_VERSION = '2026-11-06-v2';
+export const APF_WAIVER_PATH = '/agreements/apf-adult-minor-waiver-e22ec427c44e.pdf';
+export const APF_WAIVER_SHA256 = 'e22ec427c44e839ae2ef3cb4f27ff5aea7e9aab78b960aab7d94be19a0764146';
+export const MAX_GUEST_MINORS = 10;
+export const PLATFORM_LIABILITY_LABEL = 'I agree to the Platform Liability Release';
+export const APF_WAIVER_LABEL = 'I agree to the APF Volunteer Liability Waiver';
 export const GIVEPULSE_TERMS_URL = 'https://www.givepulse.com/terms';
 export const GIVEPULSE_POLICIES_URL = 'https://www.givepulse.com/policies';
 export const GIVEPULSE_LIABILITY_URL = 'https://www.givepulse.com/site/liability';
@@ -86,4 +91,31 @@ export function validateGuestName(value: unknown): string {
   const name = value.normalize('NFC').trim().replace(/\s+/g, ' ');
   if (!name || !/[\p{L}\p{M}]/u.test(name) || !/^[\p{L}\p{M} .’'\-]+$/u.test(name)) throw new Error('Enter a name using letters, spaces, apostrophes, periods, or hyphens.');
   return name;
+}
+
+export type GuestParticipant = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  platformLiability: boolean;
+  apfWaiver: boolean;
+};
+
+export function validateGuestParticipant(value: unknown): GuestParticipant {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Enter the participant details.');
+  const input = value as Record<string, unknown>;
+  const firstName = validateGuestName(input.firstName);
+  const lastName = validateGuestName(input.lastName);
+  if (typeof input.email !== 'string' || input.email.length > 254) throw new Error('Enter a valid email address.');
+  const email = input.email.trim().toLowerCase();
+  if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) throw new Error('Enter a valid email address.');
+  if (input.platformLiability !== true || input.apfWaiver !== true) throw new Error('Agree to both liability releases for every participant.');
+  return { firstName, lastName, email, platformLiability: true, apfWaiver: true };
+}
+
+export function validateGuestParty(input: Record<string, unknown>): { participant: GuestParticipant; minors: GuestParticipant[] } {
+  const participant = validateGuestParticipant(input);
+  const minors = input.minors ?? [];
+  if (!Array.isArray(minors) || minors.length > MAX_GUEST_MINORS) throw new Error(`Add no more than ${MAX_GUEST_MINORS} minors per registration.`);
+  return { participant, minors: minors.map(validateGuestParticipant) };
 }

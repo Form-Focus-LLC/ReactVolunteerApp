@@ -3,9 +3,10 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp, type App as AdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { DEFAULT_EVENT_REGISTRATION, forumAuthorKey } from '@watershed/shared';
+import { APF_WAIVER_PATH, APF_WAIVER_SHA256, DEFAULT_EVENT_REGISTRATION, forumAuthorKey } from '@watershed/shared';
 import { signInThroughUi, waitForAuthenticatedProfile } from './helpers/auth';
 
 const projectId = 'demo-watershed';
@@ -116,29 +117,57 @@ test('visitor can use public navigation and forms with the inline document featu
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await expect(page.getByText('Trail Cleanup')).toBeVisible();
-  await page.getByRole('button', { name: /rsvp/i }).click();
+  await page.getByRole('button', { name: 'View event', exact: true }).click();
+  await page.getByRole('button', { name: 'Register for this event' }).click();
+  await page.getByRole('button', { name: /rsvp with a site account/i }).click();
   await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible();
 });
 
-test('guest signs up without an account, saves a receipt, and requests deletion', async ({ page }) => {
+test('guest signs up without an account, saves a receipt, and requests deletion', async ({ page }, testInfo) => {
   await testEnv.withSecurityRulesDisabled(async context => {
     await context.firestore().doc('events/event-1').update({
       date: '2099-06-15', time: '10:00',
-      registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00' },
+      registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00', givePulseUrl: 'https://www.givepulse.com/event/171043-preview' },
     });
   });
   const requestUrls: string[] = [];
   page.on('request', request => requestUrls.push(request.url()));
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/events/event-1');
-  const signup = page.getByRole('region', { name: 'Sign up without an account' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/events');
+  await page.getByRole('button', { name: 'View event', exact: true }).click();
+  await expect(page).toHaveURL(/\/events\/event-1$/);
+  await expect(page.getByRole('region', { name: 'Register here' })).toHaveCount(0);
+  const options = page.getByRole('complementary', { name: 'Event registration' });
+  const about = page.getByRole('region', { name: 'About this event' });
+  const [sideBox, aboutBox] = await Promise.all([options.boundingBox(), about.boundingBox()]);
+  expect(sideBox!.x).toBeGreaterThan(aboutBox!.x + aboutBox!.width);
+  await page.screenshot({ path: testInfo.outputPath('event-details-desktop.png'), fullPage: true });
+  await options.getByRole('button', { name: 'Register for this event' }).click();
+  await expect(options.getByRole('link', { name: /Register on GivePulse/ })).toHaveAttribute('href', 'https://www.givepulse.com/event/171043-preview');
+  await options.getByRole('button', { name: 'Register here', exact: true }).click();
+  const signup = page.getByRole('region', { name: 'Register here' });
   await expect(signup).toBeVisible();
-  await expect(signup.getByRole('textbox', { name: /email/i })).toHaveCount(0);
-  await expect(signup.getByRole('checkbox')).not.toBeChecked();
-  await signup.getByRole('textbox', { name: 'First name', exact: true }).fill('Guest');
-  await signup.getByRole('textbox', { name: 'Last name', exact: true }).fill('Neighbor');
-  await signup.getByRole('checkbox').check();
-  await signup.getByRole('button', { name: 'Submit guest registration' }).click();
+  const waiver = await page.request.get(APF_WAIVER_PATH);
+  expect(waiver.ok()).toBe(true);
+  expect(waiver.headers()['content-type']).toContain('application/pdf');
+  expect(createHash('sha256').update(await waiver.body()).digest('hex')).toBe(APF_WAIVER_SHA256);
+  const adult = signup.getByRole('group', { name: 'Your details' });
+  await expect(adult.getByRole('checkbox', { name: /Platform Liability/ })).not.toBeChecked();
+  await expect(adult.getByRole('checkbox', { name: /APF Volunteer/ })).not.toBeChecked();
+  await adult.getByRole('textbox', { name: 'First Name', exact: true }).fill('Guest');
+  await adult.getByRole('textbox', { name: 'Last Name', exact: true }).fill('Neighbor');
+  await adult.getByRole('textbox', { name: 'Email', exact: true }).fill('guest@example.test');
+  for (const checkbox of await adult.getByRole('checkbox').all()) await checkbox.check();
+  await signup.getByRole('button', { name: 'Add a minor' }).click();
+  const minor = signup.getByRole('group', { name: 'Minor 1' });
+  await minor.getByRole('textbox', { name: 'First Name', exact: true }).fill('Young');
+  await minor.getByRole('textbox', { name: 'Last Name', exact: true }).fill('Neighbor');
+  await minor.getByRole('textbox', { name: 'Email', exact: true }).fill('guest@example.test');
+  for (const checkbox of await minor.getByRole('checkbox').all()) await checkbox.check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('event-registration-mobile.png'), fullPage: true });
+  await signup.getByRole('button', { name: 'Submit registration' }).click();
   await expect(signup.getByRole('status')).toContainText('Your registration has been saved');
   const id = await signup.getByRole('textbox', { name: 'Registration receipt' }).inputValue();
   const code = await signup.getByRole('textbox', { name: 'Private deletion code' }).inputValue();
@@ -153,7 +182,7 @@ test('guest signs up without an account, saves a receipt, and requests deletion'
   await testEnv.withSecurityRulesDisabled(async context => {
     const record = (await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data();
     expect(record).toMatchObject({ firstName: 'Guest', lastName: 'Neighbor', status: 'registered' });
-    expect(record).not.toHaveProperty('email');
+    expect(record).toMatchObject({ email: 'guest@example.test', participantCount: 2, minors: [expect.objectContaining({ firstName: 'Young', email: 'guest@example.test', platformLiability: true, apfWaiver: true })] });
     expect(record).not.toHaveProperty('deletionToken');
   });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -238,7 +267,9 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   });
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
-  await page.getByRole('button', { name: /rsvp/i }).click();
+  await page.getByRole('button', { name: 'View event', exact: true }).click();
+  await page.getByRole('button', { name: 'Register for this event' }).click();
+  await page.getByRole('button', { name: /rsvp with a site account/i }).click();
   await page.getByRole('button', { name: /confirm rsvp/i }).click();
   await expect(page.getByRole('button', { name: /going/i })).toBeVisible();
 
@@ -669,9 +700,11 @@ test('home shows current activity and supports voting and RSVP on desktop and mo
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('home-mobile.png'), fullPage: true });
 
-  await events.getByRole('button', { name: 'RSVP', exact: true }).click();
+  await events.getByRole('button', { name: 'View event', exact: true }).click();
+  await page.getByRole('button', { name: 'Register for this event' }).click();
+  await page.getByRole('button', { name: /rsvp with a site account/i }).click();
   await expect(page.getByRole('dialog', { name: 'Sign In', exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/events\/upcoming$/);
 });
 
 test('sign-in failures stay friendly and recoverable', async ({ page }) => {

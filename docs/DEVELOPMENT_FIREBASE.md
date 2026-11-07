@@ -60,15 +60,28 @@ events retain their previous RSVP flow until an administrator enables it.
 The transfer summary and guest CSV support manual GivePulse entry only. Capacity
 is local to this site and is not synchronized with GivePulse.
 
-`submitGuestEventRegistration` accepts first name, last name, event ID, the
-current unchecked-by-default agreement, a random request ID, and a random
-deletion code. It requires App Check in deployed environments, but no account
-or email. Server timestamps, event date/title snapshots, consent version,
-policy URLs, liability text hash, and the deletion-code hash are recorded in
-`guestEventRegistrations`. Names and codes are not added to audit logs. Public
-rate limits use hashed connection IPs. The consent text is transcribed from the
-owner-supplied GivePulse screenshot; recording it locally is not a GivePulse
-registration or proof of City/GivePulse acceptance of this process.
+The event list links to a details page with a right-side registration panel.
+**Register for this event** reveals the administrator-provided GivePulse event
+hyperlink and **Register here**. The local form requires first name, last name,
+email (without verification), and two separate unchecked liability agreements.
+**Add a minor** repeats these fields, for a parent or legal guardian to complete.
+The guardian may use their email for the minor. Up to ten minors can be included
+in one registration; each participant consumes one local place atomically.
+
+`submitGuestEventRegistration` validates the entire party, the current consent
+version, a random request ID, and a private deletion code. It requires App Check
+in deployed environments, but no account or email verification. Server dates,
+event snapshots, names, emails, minors, both agreements, consent version,
+policy URLs, waiver document path and SHA-256, and the deletion-code hash are
+recorded in `guestEventRegistrations`. Names, emails, and codes are not added
+to audit logs. Public rate limits use hashed connection IPs.
+
+The supplied APF adult/minor waiver is shipped unchanged as a versioned static
+PDF in `app/public/agreements/`; the link opens the PDF directly from Hosting.
+It is not uploaded to Firebase Storage or sent through document callables.
+The platform and APF agreement links use the owner-specified GivePulse liability
+URL. Recording these agreements locally does not create a GivePulse profile.
+Previously saved consent versions remain historical records, not new agreements.
 
 The success screen offers a private text-file receipt download containing the
 event, submission date, receipt ID, and deletion code. The file is generated in
@@ -76,10 +89,10 @@ the browser only. The server stores a hash of the code, and the app does not
 automatically persist it in browser storage. Guests should keep the file private.
 
 `requestGuestEventDeletion` accepts the receipt and private code from the privacy
-page. A valid request marks the record for review and excludes it from exports;
+page. A valid request marks the entire party for review and excludes it from exports;
 invalid or missing records return the same non-identifying response. An MFA
 administrator uses **Events → Guest registrations** to export or delete records,
-including reviewing separately transferred copies. Lost-code requests go to the
+including all emails and minor details in that registration and reviewing separately transferred copies. CSV exports contain one row per participant and identify minors and their registrant. Lost-code requests go to the
 administrator by email. Account deletion does not identify guest submissions.
 The organizer roster shows loading and empty states, counts active registrations
 and pending deletion requests separately, and can filter to requests awaiting

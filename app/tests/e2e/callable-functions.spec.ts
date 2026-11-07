@@ -6,7 +6,7 @@ import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { forumAuthorKey, sanitizeCsvDocument } from '@watershed/shared';
+import { forumAuthorKey, sanitizeCsvDocument, GUEST_CONSENT_VERSION, APF_WAIVER_SHA256 } from '@watershed/shared';
 import AxeBuilder from '@axe-core/playwright';
 import { fileURLToPath } from 'node:url';
 import { signInThroughUi } from './helpers/auth';
@@ -2519,21 +2519,21 @@ const guestFixture = () => ({
   title: 'Guest creek cleanup', date: '2099-06-15', time: '10:00', location: 'Tillery Fields', description: 'A single-date volunteer event.',
   registration: { guestEnabled: true, endTime: '12:00', participantsNeeded: 20, opensAt: '', closesAt: '', addressNotes: 'Meet by the pond.', givePulseUrl: 'https://www.givepulse.com/event/963134-test', cancelled: false },
 });
-const guestPayload = (eventId: string) => ({ eventId, requestId: randomUUID().replaceAll('-', ''), deletionToken: randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', ''), firstName: 'Jane', lastName: 'Neighbor', consent: true, consentVersion: '2026-11-06-v1' });
+const guestPayload = (eventId: string) => ({ eventId, requestId: randomUUID().replaceAll('-', ''), deletionToken: randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', ''), firstName: 'Jane', lastName: 'Neighbor', email: 'jane@example.test', platformLiability: true, apfWaiver: true, consentVersion: GUEST_CONSENT_VERSION });
 
 test('guest event signup is unauthenticated, idempotent, server dated, and private', async ({ request }) => {
   const admin = await createSignedInUser({ admin: true });
   const event = await callFunction<{ id: string }>(request, 'saveEvent', guestFixture(), admin.token);
   const payload = guestPayload(event.id);
-  await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, consent: false }, undefined, /agree/i);
+  await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, platformLiability: false }, undefined, /agree/i);
   await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, consentVersion: 'old' }, undefined, /current/i);
   await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, firstName: '<script>x</script>' }, undefined, /name/i);
-  const [first, retry] = await Promise.all([0, 1].map(() => callFunction<{ id: string; submittedAt: string }>(request, 'submitGuestEventRegistration', { ...payload, submittedAt: '1900-01-01', email: 'ignored@example.test', userId: 'forged', status: 'approved' })));
+  const [first, retry] = await Promise.all([0, 1].map(() => callFunction<{ id: string; submittedAt: string }>(request, 'submitGuestEventRegistration', { ...payload, submittedAt: '1900-01-01', userId: 'forged', status: 'approved' })));
   expect(first).toEqual(retry);
   const record = await getDocData(`guestEventRegistrations/${first.id}`);
-  expect(record).toMatchObject({ firstName: 'Jane', lastName: 'Neighbor', eventDate: '2099-06-15', status: 'registered', consent: { accepted: true, version: '2026-11-06-v1' } });
+  expect(record).toMatchObject({ firstName: 'Jane', lastName: 'Neighbor', eventDate: '2099-06-15', status: 'registered', consent: { accepted: true, version: GUEST_CONSENT_VERSION, platformLiability: true, apfWaiver: true, apfWaiverSha256: APF_WAIVER_SHA256 } });
   expect(record?.submittedAt).not.toBe('1900-01-01');
-  expect(record).not.toHaveProperty('email');
+  expect(record).toHaveProperty('email', 'jane@example.test');
   expect(record).not.toHaveProperty('userId');
   expect(record).not.toHaveProperty('deletionToken');
   expect(record?.deletionTokenHash).toBe(createHash('sha256').update(payload.deletionToken).digest('hex'));
@@ -2598,4 +2598,38 @@ test('guest event deletion requires a private receipt, excludes exports, and blo
   await callFunction(request, 'deleteEvent', { id: event.id }, admin.token);
   expect(await collectionData('guestEventRegistrations')).toHaveLength(0);
   await expectCallableError(request, 'submitGuestEventRegistration', guestPayload(event.id), undefined, /no longer available/i);
+});
+
+test('guest event families require every agreement, reserve all places, export minors, and erase the entire party', async ({ request }) => {
+  const admin = await createSignedInUser({ admin: true });
+  const fixture = guestFixture(); fixture.registration.participantsNeeded = 2;
+  const event = await callFunction<{ id: string }>(request, 'saveEvent', fixture, admin.token);
+  const minor = { firstName: 'Young', lastName: 'Neighbor', email: 'jane@example.test', platformLiability: true, apfWaiver: true };
+  const payload = { ...guestPayload(event.id), minors: [minor] };
+  for (const invalid of [
+    { ...payload, email: '' },
+    { ...payload, apfWaiver: false },
+    { ...payload, minors: [{ ...minor, email: 'invalid' }] },
+    { ...payload, minors: [{ ...minor, platformLiability: false }] },
+    { ...payload, minors: [{ ...minor, apfWaiver: false }] },
+  ]) await expectCallableError(request, 'submitGuestEventRegistration', invalid, undefined, /email|agree/i);
+  await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, minors: [minor, minor] }, undefined, /not enough/i);
+  expect(await collectionData('guestEventRegistrations')).toHaveLength(0);
+  const result = await callFunction<{ id: string; participantCount: number }>(request, 'submitGuestEventRegistration', payload);
+  expect(result.participantCount).toBe(2);
+  expect(await callFunction(request, 'submitGuestEventRegistration', payload)).toEqual(result);
+  await expectCallableError(request, 'submitGuestEventRegistration', { ...payload, minors: [{ ...minor, email: 'changed@example.test' }] }, undefined, /receipt/i);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 2 });
+  await expectCallableError(request, 'submitGuestEventRegistration', guestPayload(event.id), undefined, /not enough/i);
+  const exported = await callFunction<{ csv: string; count: number }>(request, 'manageGuestEventRegistrations', { action: 'export', eventId: event.id }, admin.token);
+  expect(exported.count).toBe(2);
+  expect(exported.csv).toContain('Young');
+  expect(exported.csv).toContain('jane@example.test');
+  expect(exported.csv).toContain('Minor');
+  await callFunction(request, 'requestGuestEventDeletion', { id: result.id, deletionToken: payload.deletionToken, confirmed: true });
+  const excluded = await callFunction<{ count: number }>(request, 'manageGuestEventRegistrations', { action: 'export', eventId: event.id }, admin.token);
+  expect(excluded.count).toBe(0);
+  await callFunction(request, 'manageGuestEventRegistrations', { action: 'delete', eventId: event.id, id: result.id, confirmed: true }, admin.token);
+  await expectDocExists(`guestEventRegistrations/${result.id}`, false);
+  expect(await getDocData(`guestEventRegistrationState/${event.id}`)).toMatchObject({ count: 0 });
 });
