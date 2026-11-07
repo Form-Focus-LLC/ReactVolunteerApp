@@ -501,7 +501,10 @@ describe('plant guide external URL guards', () => {
     });
 
     images.forEach(image => {
-      expect(getSafeExternalUrl(image.getAttribute('src'))).not.toBeNull();
+      expect(image.getAttribute('src')).toMatch(/^\/(?:src\/)?assets\/.*\.webp$/);
+      expect(image).toHaveAttribute('loading', 'lazy');
+      expect(image).toHaveAttribute('width', '320');
+      expect(image).toHaveAttribute('height', '320');
       expect(image).toHaveAttribute('referrerpolicy', 'no-referrer');
     });
   });

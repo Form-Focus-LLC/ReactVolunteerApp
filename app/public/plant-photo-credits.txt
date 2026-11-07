@@ -1,0 +1,61 @@
+Friends of Tillery Fields: plant photograph credits
+
+These photographs retain their individual original licenses, not the application code license.
+Local thumbnails are resized to fit within 320 x 320 pixels and converted to WebP.
+They are not AI-generated or retouched. The page uses a square display crop.
+CC BY-SA thumbnails are distributed under their corresponding ShareAlike licenses.
+Original photographs, attribution details, and licenses are linked below.
+
+johnsongrass-growth.webp
+Warm-season growth
+Credit: Harry Rose, CC BY 2.0
+Source: https://commons.wikimedia.org/wiki/File:Sorghum_halepense_plant4_NWS_-_Flickr_-_Macleay_Grass_Man.jpg
+License: https://creativecommons.org/licenses/by/2.0
+
+johnsongrass-seedhead.webp
+Late summer seedheads
+Credit: Goodymeraj, CC0
+Source: https://commons.wikimedia.org/wiki/File:A_forage_plant.jpg
+License: https://creativecommons.org/publicdomain/zero/1.0/deed.en
+
+johnsongrass-rhizome.webp
+Fall rhizomes
+Credit: Moadeeb, CC BY-SA 4.0
+Source: https://commons.wikimedia.org/wiki/File:Sorghum_Halepense_Rhizome.jpg
+License: https://creativecommons.org/licenses/by-sa/4.0
+
+chinese-tallow-spring.webp
+Spring pods and flowers
+Credit: DanielCD, CC BY-SA 3.0
+Source: https://commons.wikimedia.org/wiki/File:ChineseTallowSeedpods.jpg
+License: https://creativecommons.org/licenses/by-sa/3.0/
+
+chinese-tallow-leaves.webp
+Summer leaves
+Credit: Sun Jiao, CC BY 4.0
+Source: https://commons.wikimedia.org/wiki/File:Triadica_sebifera-IMG_20180531_164952.jpg
+License: https://creativecommons.org/licenses/by/4.0
+
+chinese-tallow-fall.webp
+Fall color
+Credit: Larry Allain, public domain
+Source: https://www.usgs.gov/media/images/chinese-tallow-tree-triadica-sebifera
+License: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
+
+bastard-cabbage-leaf.webp
+Winter rosette leaves
+Credit: Harry Rose, CC BY 2.0
+Source: https://commons.wikimedia.org/wiki/File:Rapistrum_rugosum_leaf1_(14945663595).jpg
+License: https://creativecommons.org/licenses/by/2.0
+
+bastard-cabbage-flowers.webp
+Spring flowers
+Credit: Harry Rose, CC BY 2.0
+Source: https://commons.wikimedia.org/wiki/File:Rapistrum_rugosum_flower1_(14759246657).jpg
+License: https://creativecommons.org/licenses/by/2.0
+
+bastard-cabbage-pods.webp
+Summer seed pods
+Credit: Harry Rose, CC BY 2.0
+Source: https://commons.wikimedia.org/wiki/File:Rapistrum_rugosum_fruit5_(14922739956).jpg
+License: https://creativecommons.org/licenses/by/2.0

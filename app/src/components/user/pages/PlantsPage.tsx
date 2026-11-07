@@ -1,4 +1,13 @@
 // components/user/pages/PlantsPage.jsx
+import plantPhoto0 from '../../../assets/plants/johnsongrass-growth.webp';
+import plantPhoto1 from '../../../assets/plants/johnsongrass-seedhead.webp';
+import plantPhoto2 from '../../../assets/plants/johnsongrass-rhizome.webp';
+import plantPhoto3 from '../../../assets/plants/chinese-tallow-spring.webp';
+import plantPhoto4 from '../../../assets/plants/chinese-tallow-leaves.webp';
+import plantPhoto5 from '../../../assets/plants/chinese-tallow-fall.webp';
+import plantPhoto6 from '../../../assets/plants/bastard-cabbage-leaf.webp';
+import plantPhoto7 from '../../../assets/plants/bastard-cabbage-flowers.webp';
+import plantPhoto8 from '../../../assets/plants/bastard-cabbage-pods.webp';
 import { Leaf } from 'lucide-react';
 import { getSafeExternalUrl } from '../../../utils/safeExternalPlantUrls';
 
@@ -14,21 +23,21 @@ const invasivePlants = [
     seasonalImages: [
       {
         season: 'Warm-season growth',
-        src: 'https://commons.wikimedia.org/wiki/Special:FilePath/Sorghum%20halepense%20plant4%20NWS%20-%20Flickr%20-%20Macleay%20Grass%20Man.jpg?width=900',
+        src: plantPhoto0,
         alt: 'Johnsongrass foliage and upright stems during warm-season growth',
         credit: 'Harry Rose, CC BY 2.0',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:Sorghum_halepense_plant4_NWS_-_Flickr_-_Macleay_Grass_Man.jpg',
       },
       {
         season: 'Late summer seedheads',
-        src: 'https://commons.wikimedia.org/wiki/Special:FilePath/A%20forage%20plant.jpg?width=900',
+        src: plantPhoto1,
         alt: 'Johnsongrass seedhead and leaves',
         credit: 'Goodymeraj, CC0',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:A_forage_plant.jpg',
       },
       {
         season: 'Fall rhizomes',
-        src: 'https://commons.wikimedia.org/wiki/Special:FilePath/Sorghum%20Halepense%20Rhizome.jpg?width=800',
+        src: plantPhoto2,
         alt: 'Johnsongrass rhizome pulled from soil',
         credit: 'Moadeeb, CC BY-SA 4.0',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:Sorghum_Halepense_Rhizome.jpg',
@@ -46,21 +55,21 @@ const invasivePlants = [
     seasonalImages: [
       {
         season: 'Spring pods and flowers',
-        src: 'https://commons.wikimedia.org/wiki/Special:FilePath/ChineseTallowSeedpods.jpg?width=900',
+        src: plantPhoto3,
         alt: 'Chinese tallow spring seed pods and new inflorescence',
         credit: 'DanielCD, CC BY-SA 3.0',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:ChineseTallowSeedpods.jpg',
       },
       {
         season: 'Summer leaves',
-        src: 'https://commons.wikimedia.org/wiki/Special:FilePath/Triadica%20sebifera-IMG%2020180531%20164952.jpg?width=900',
+        src: plantPhoto4,
         alt: 'Chinese tallow summer leaves',
         credit: 'Sun Jiao, CC BY 4.0',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:Triadica_sebifera-IMG_20180531_164952.jpg',
       },
       {
         season: 'Fall color',
-        src: 'https://d9-wret.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/thumbnails/image/Triadica%20sebifera_2488.JPG',
+        src: plantPhoto5,
         alt: 'Chinese tallow tree with red fall leaves',
         credit: 'Larry Allain, public domain',
         sourceUrl: 'https://www.usgs.gov/media/images/chinese-tallow-tree-triadica-sebifera',
@@ -78,21 +87,21 @@ const invasivePlants = [
     seasonalImages: [
       {
         season: 'Winter rosette leaves',
-        src: 'https://commons.wikimedia.org/wiki/Special:FilePath/Rapistrum%20rugosum%20leaf1%20%2814945663595%29.jpg?width=800',
+        src: plantPhoto6,
         alt: 'Bastard cabbage lobed basal leaf',
         credit: 'Harry Rose, CC BY 2.0',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:Rapistrum_rugosum_leaf1_(14945663595).jpg',
       },
       {
         season: 'Spring flowers',
-        src: 'https://commons.wikimedia.org/wiki/Special:FilePath/Rapistrum%20rugosum%20flower1%20%2814759246657%29.jpg?width=900',
+        src: plantPhoto7,
         alt: 'Bastard cabbage yellow flowers',
         credit: 'Harry Rose, CC BY 2.0',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:Rapistrum_rugosum_flower1_(14759246657).jpg',
       },
       {
         season: 'Summer seed pods',
-        src: 'https://commons.wikimedia.org/wiki/Special:FilePath/Rapistrum%20rugosum%20fruit5%20%2814922739956%29.jpg?width=800',
+        src: plantPhoto8,
         alt: 'Bastard cabbage two-segment fruit pods',
         credit: 'Harry Rose, CC BY 2.0',
         sourceUrl: 'https://commons.wikimedia.org/wiki/File:Rapistrum_rugosum_fruit5_(14922739956).jpg',
@@ -122,21 +131,20 @@ export default function PlantsPage() {
             <article key={plant.scientificName} className="bg-white rounded-lg shadow-sm border border-gray-100 overflow-hidden flex flex-col">
               <div className="grid grid-cols-3 gap-px bg-gray-100">
                 {plant.seasonalImages.map(image => {
-                const safeImageSrc = getSafeExternalUrl(image.src);
                 const safeSourceUrl = getSafeExternalUrl(image.sourceUrl);
                 const figureContent = (
                   <>
                     <div className="aspect-square bg-emerald-50 overflow-hidden">
-                      {safeImageSrc && (
-                        <img
-                          src={safeImageSrc}
-                          alt={image.alt}
-                          className="h-full w-full object-cover"
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                        />
-                      )}
+                      <img
+                        src={image.src}
+                        width={320}
+                        height={320}
+                        alt={image.alt}
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                      />
                     </div>
                     <figcaption className="px-2 py-2 min-h-16">
                       <span className="block text-[11px] font-semibold text-gray-900 leading-tight">{image.season}</span>
@@ -201,6 +209,7 @@ export default function PlantsPage() {
           );
         })}
       </div>
+      <p className="text-xs text-gray-500"><a href="/plant-photo-credits.txt" className="underline underline-offset-2">Photo credits and licenses</a></p>
     </section>
   );
 }

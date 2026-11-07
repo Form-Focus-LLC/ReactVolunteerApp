@@ -42,7 +42,7 @@ const sections = [
       'Organizers may manually export guest event registrations and transfer participant names, email addresses, adult/minor relationships, event dates, submission dates, and consent records to GivePulse or the City of Austin for volunteer coordination. The guest form does not create a GivePulse profile or automatically send information to GivePulse. External records are governed by those organizations’ policies.',
       'We do not sell personal information.',
       'We share information with service providers that help operate the site, including Firebase and Google Cloud services for hosting, authentication, analytics, database, storage, security, and cloud functions.',
-      'When your browser loads maps, plant photos, or map icons, it requests some content directly from external providers, including OpenStreetMap, Wikimedia Commons, USGS-hosted images, and cdnjs. Those providers may receive your IP address and browser request details under their own policies.',
+      'Plant identification thumbnails are served as static files by this site. When your browser loads maps or map icons, it requests some content directly from external providers, including OpenStreetMap and cdnjs. Those providers may receive your IP address and browser request details under their own policies. Opening a photo credit or resource link takes you to the external provider’s site.',
       'We may disclose information if required by law, to protect rights and safety, to investigate abuse, or with your direction or consent.',
     ],
   },
