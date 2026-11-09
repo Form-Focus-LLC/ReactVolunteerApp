@@ -6,6 +6,7 @@
 // bookmarked, and re-entered with the browser back button.
 
 import { PUBLIC_DOCUMENTS_ENABLED } from '../features';
+import { getFoundingDocument } from '../foundingDocuments';
 
 export type UserPage =
   | 'home'
@@ -24,7 +25,7 @@ export type UserPage =
   | 'privacy'
   | 'cookies';
 
-type RouteParams = { eventId?: string; pollId?: string; documentId?: string; postId?: string };
+type RouteParams = { eventId?: string; pollId?: string; documentId?: string; postId?: string; foundingDocumentId?: string };
 
 export type AppRoute = {
   view: 'user' | 'admin';
@@ -82,7 +83,7 @@ const USER_PAGE_PATHS: Record<UserPage, string> = {
 
 export function normalizePage(page: string | null | undefined): UserPage {
   if (!page) return 'home';
-  if (!PUBLIC_DOCUMENTS_ENABLED && (page === 'documents' || page === 'documentDetail')) return 'home';
+  if (!PUBLIC_DOCUMENTS_ENABLED && (page === 'documents' || page === 'documentDetail')) return 'resources';
   if (PAGE_ALIASES[page]) return PAGE_ALIASES[page];
   return (Object.prototype.hasOwnProperty.call(USER_PAGE_PATHS, page) ? page : 'home') as UserPage;
 }
@@ -135,11 +136,18 @@ export function parseRoute(pathname: string): AppRoute {
   }
 
   if (segments[0] === 'documents') {
-    if (!PUBLIC_DOCUMENTS_ENABLED) return base;
+    if (!PUBLIC_DOCUMENTS_ENABLED) return { ...base, page: 'resources', path: '/resources' };
     const documentId = safeSegment(segments[1]);
     return documentId
       ? { ...base, page: 'documentDetail', params: { documentId }, path: `/documents/${documentId}` }
       : { ...base, page: 'documents', path: '/documents' };
+  }
+
+  if (segments[0] === 'resources') {
+    const document = segments[1] === 'founding-documents' ? getFoundingDocument(safeSegment(segments[2])) : undefined;
+    return document
+      ? { ...base, page: 'resources', params: { foundingDocumentId: document.id }, path: `/resources/founding-documents/${document.id}` }
+      : { ...base, page: 'resources', path: '/resources' };
   }
 
   const page = normalizePage(segments[0]);
@@ -151,6 +159,9 @@ export function pathForPage(
   params: RouteParams = {},
 ): string {
   const normalized = normalizePage(page);
+  if (normalized === 'resources' && getFoundingDocument(params.foundingDocumentId)) {
+    return `/resources/founding-documents/${params.foundingDocumentId}`;
+  }
   if (normalized === 'eventDetail' && params.eventId) return `/events/${params.eventId}`;
   if (normalized === 'pollDetail' && params.pollId) return `/polls/${params.pollId}`;
   if (normalized === 'forumDetail' && params.postId) return `/forum/${params.postId}`;

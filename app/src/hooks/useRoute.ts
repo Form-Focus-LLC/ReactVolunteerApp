@@ -42,11 +42,11 @@ export function useRoute(): { route: AppRoute; navigate: Navigate; goBack: GoBac
 
   const route = useMemo(() => parseRoute(path), [path]);
 
-  // Replace disabled deep links rather than leaving an unusable document URL
-  // in history. Also handles browser back/forward into an older bookmark.
+  // Founding documents moved to Resources. Replace old document URLs in
+  // history, including browser back/forward into an older bookmark.
   useEffect(() => {
     if (!PUBLIC_DOCUMENTS_ENABLED && /^\/+(documents|documentDetail)(?:[/?#]|$)/.test(path)) {
-      navigate('/', { replace: true });
+      navigate('/resources', { replace: true });
     }
   }, [path, navigate]);
 

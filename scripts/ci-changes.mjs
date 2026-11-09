@@ -100,7 +100,7 @@ export function fullyTestedRun(run, payload) {
   return ['Build and checks', 'Quality gate', ...[
     'accessibility', 'callable-functions-1', 'callable-functions-2', 'callable-functions-3',
     'callable-functions-4', 'callable-functions-5', 'email-scheduling', 'forum-admin-delete',
-    'forum-live-thread', 'notification-delivery', 'volunteer-journey',
+    'forum-live-thread', 'notification-delivery', 'public-resources', 'volunteer-journey',
   ].map(name => `Browser / ${name}`)].every(succeeded);
 }
 

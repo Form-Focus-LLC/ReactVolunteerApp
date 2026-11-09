@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 
 const mocks = vi.hoisted(() => ({
+  publicDocumentsEnabled: false,
   addDoc: vi.fn(),
   setDoc: vi.fn(),
   updateDoc: vi.fn(),
@@ -84,6 +85,11 @@ const mocks = vi.hoisted(() => ({
       about: { name: '', bio: '', imageUrl: '', imagePath: '' },
     },
   },
+}));
+
+vi.mock('../../src/features', async importOriginal => ({
+  ...await importOriginal<typeof import('../../src/features')>(),
+  get PUBLIC_DOCUMENTS_ENABLED() { return mocks.publicDocumentsEnabled; },
 }));
 
 vi.mock('firebase/firestore', () => ({
@@ -316,6 +322,7 @@ function AccountSwitchForumHarness() {
 }
 
 beforeEach(() => {
+  mocks.publicDocumentsEnabled = false;
   vi.clearAllMocks();
   mocks.addDoc.mockResolvedValue({ id: 'new-doc' });
   mocks.setDoc.mockResolvedValue(undefined);
@@ -405,6 +412,32 @@ beforeEach(() => {
 });
 
 describe('visitor navigation and public content', () => {
+  it('opens the navigation drawer, closes after selection, and restores focus on dismissal', async () => {
+    renderWithProvider(<UserView />);
+    const user = userEvent.setup();
+    const opener = screen.getByRole('button', { name: 'Open navigation' });
+    await user.click(opener);
+    expect(opener).toHaveAttribute('aria-expanded', 'true');
+    const drawer = screen.getByRole('dialog', { name: 'Site navigation' });
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(within(drawer).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+    await user.click(within(drawer).getByRole('link', { name: 'Resources' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Resources' })).toBeInTheDocument();
+    expect(opener).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(opener);
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(document.body.style.overflow).toBe('');
+
+    await user.click(opener);
+    await user.click(screen.getByRole('button', { name: 'Close navigation' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
   it('keeps About Me hidden until its footer link is opened', async () => {
     renderWithProvider(<UserView />);
     const user = userEvent.setup();
@@ -432,11 +465,19 @@ describe('visitor navigation and public content', () => {
     await user.click(screen.getByRole('link', { name: 'Events' }));
     expect(screen.getByText(/no upcoming events/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: /documents/i }));
-    expect(screen.getByText(/no documents posted yet/i)).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: /primary navigation/i }))
+      .queryByRole('link', { name: /documents/i })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'Resources' }));
     expect(screen.getByRole('heading', { name: 'Resources' })).toBeInTheDocument();
+    const foundingDocuments = within(screen.getByRole('region', { name: 'Founding documents' }));
+    expect(foundingDocuments.getByRole('link', { name: /restoration plan/i }))
+      .toHaveAttribute('href', '/resources/founding-documents/restoration-plan');
+    expect(foundingDocuments.getByRole('link', { name: /adopt a creek agreement/i }))
+      .toHaveAttribute('href', '/resources/founding-documents/adopt-a-creek-agreement');
+    expect(foundingDocuments.getAllByRole('link')).toHaveLength(2);
+    expect(mocks.getDocumentContentFn).not.toHaveBeenCalled();
+    expect(mocks.getBlob).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: /plants you may encounter/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /native & adapted landscape planting guide/i })).toHaveAttribute('href', 'https://txmg.org/milam/files/2023/09/Native-and-adapted-Landscape-Plants.pdf');
     expect(screen.getAllByText(/sorghum halepense/i).length).toBeGreaterThan(0);
@@ -446,6 +487,46 @@ describe('visitor navigation and public content', () => {
     expect(screen.getByAltText(/johnsongrass foliage/i)).toBeInTheDocument();
     expect(screen.getByText(/triadica sebifera/i)).toBeInTheDocument();
     expect(screen.getByText(/rapistrum rugosum/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Restoration Plan', 'restoration-plan'],
+    ['Adopt A Creek Agreement', 'adopt-a-creek-agreement'],
+  ])('opens %s from a static asset without native PDF controls', async (title, id) => {
+    const fetchPdf = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('pdf', {
+      headers: { 'Content-Type': 'application/pdf' },
+    }));
+    try {
+      window.history.replaceState({}, '', '/resources');
+      const { container } = renderWithProvider(<UserView />);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('link', { name: new RegExp(title, 'i') }));
+      expect(await screen.findByRole('document', { name: `${title} PDF preview` })).toBeInTheDocument();
+      expect(window.location.pathname).toBe(`/resources/founding-documents/${id}`);
+      expect(fetchPdf).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`/${id}\\.pdf$`)),
+        expect.objectContaining({ mode: 'same-origin', signal: expect.any(AbortSignal) }));
+      expect(container.querySelector('iframe, embed, object, a[download]')).toBeNull();
+      expect(screen.queryByRole('button', { name: /download|print/i })).not.toBeInTheDocument();
+      expect(mocks.getDocumentContentFn).not.toHaveBeenCalled();
+      expect(mocks.getBlob).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('link', { name: 'Back to Resources' }));
+      expect(screen.getByRole('region', { name: 'Founding documents' })).toBeInTheDocument();
+    } finally { fetchPdf.mockRestore(); }
+  });
+
+  it('recovers when a PDF asset returns the SPA fallback instead of a PDF', async () => {
+    const fetchPdf = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('<html>fallback</html>', { headers: { 'Content-Type': 'text/html' } }))
+      .mockResolvedValueOnce(new Response('pdf', { headers: { 'Content-Type': 'application/pdf' } }));
+    try {
+      window.history.replaceState({}, '', '/resources/founding-documents/restoration-plan');
+      renderWithProvider(<UserView />);
+      const user = userEvent.setup();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this document.');
+      expect(screen.queryByRole('document')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByRole('document', { name: 'Restoration Plan PDF preview' })).toBeInTheDocument();
+    } finally { fetchPdf.mockRestore(); }
   });
 
   it('links the invasive flora goal to the Plant ID guide', async () => {
@@ -1030,6 +1111,9 @@ describe('event and forum flows', () => {
 });
 
 describe('document and profile flows', () => {
+  // Retain coverage for the legacy viewer and uploads used by admin tooling.
+  beforeEach(() => { mocks.publicDocumentsEnabled = true; });
+
   it('uses the app PDF preview without a browser frame or download control', async () => {
     render(<DocumentViewer doc={{ id: 'doc-1', title: 'Cleanup PDF', name: 'cleanup.pdf', type: 'PDF', storagePath: 'documents/doc-1' }} onClose={() => {}} />);
 

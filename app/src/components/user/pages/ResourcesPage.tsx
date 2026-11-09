@@ -1,4 +1,9 @@
-import { BookOpen, ExternalLink, Leaf, Map, MapPin, Play, Trees, Waves } from 'lucide-react';
+import { BookOpen, ExternalLink, FileText, Leaf, Map, MapPin, Play, Trees, Waves } from 'lucide-react';
+import { useApp } from '../../../context/AppContext';
+import { foundingDocuments, getFoundingDocument } from '../../../foundingDocuments';
+import { pathForPage } from '../../../router/routes';
+import AppLink from '../../shared/AppLink';
+import FoundingDocumentPage from './FoundingDocumentPage';
 import PlantsPage from './PlantsPage';
 
 const resources = [
@@ -41,15 +46,40 @@ const resources = [
 ];
 
 export default function ResourcesPage() {
+  const { route } = useApp();
+  const document = getFoundingDocument(route.params.foundingDocumentId);
+  if (document) return <FoundingDocumentPage document={document} />;
+
   return (
     <div className="mx-auto max-w-6xl space-y-8">
       <header className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-800">
           <BookOpen className="text-teal-600" aria-hidden="true" />Resources
         </h1>
-        <p className="mt-2 max-w-3xl text-gray-600">Guides, maps, and a few things to help us learn about the plants, creeks, and land around us.</p>
+        <p className="mt-2 max-w-3xl text-gray-600">Our founding documents, guides, maps, and a few things to help us learn about the plants, creeks, and land around us.</p>
         <a href="#plant-id" className="mt-3 inline-block rounded text-sm font-medium text-teal-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">Jump to local plant identification</a>
       </header>
+
+      <section aria-labelledby="founding-documents-heading">
+        <h2 id="founding-documents-heading" className="mb-4 text-xl font-bold text-gray-800">Founding documents</h2>
+        <ul className="grid gap-5 sm:grid-cols-2">
+          {foundingDocuments.map(({ id, title, description }) => (
+            <li key={id}>
+              <AppLink to={pathForPage('resources', { foundingDocumentId: id })}
+                className="group flex h-full items-start gap-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm hover:border-teal-600 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700">
+                <FileText className="mt-1 shrink-0 text-teal-600" aria-hidden="true" />
+                <div>
+                  <p className="text-xs font-medium text-gray-500">PDF</p>
+                  <h3 className="mt-1 flex items-start gap-3 font-semibold text-teal-700 group-hover:underline underline-offset-4">
+                    {title}<ExternalLink size={16} className="mt-1 shrink-0" aria-hidden="true" />
+                  </h3>
+                  <p className="mt-2 text-sm leading-6 text-gray-600">{description}</p>
+                </div>
+              </AppLink>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <section aria-labelledby="resource-links-heading">
         <h2 id="resource-links-heading" className="mb-4 text-xl font-bold text-gray-800">Useful links</h2>

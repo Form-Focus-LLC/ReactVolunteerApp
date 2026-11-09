@@ -208,6 +208,7 @@ jobs:
           - { suite: forum-admin-delete, file: forum-admin-delete.spec.ts }
           - { suite: forum-live-thread, file: forum-live-thread.spec.ts }
           - { suite: notification-delivery, file: notification-delivery.spec.ts }
+          - { suite: public-resources, file: public-resources.spec.ts }
           - { suite: volunteer-journey, file: volunteer-journey.spec.ts }
     concurrency:
       group: ci-emulator-checks
@@ -306,7 +307,8 @@ jobs:
       always() && needs.quality-gate.result == 'success' &&
       needs.changes.outputs.deploy == 'true' &&
       github.event_name == 'push' &&
-      (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/staging')
+      (github.ref == 'refs/heads/dev' ||
+      (github.ref == 'refs/heads/staging' && vars.STAGING_AUTODEPLOY_ENABLED == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ github.ref_name == 'dev' && 'development' || 'staging' }}
@@ -391,11 +393,5 @@ jobs:
 
       - name: Deploy stable staging preview channel
         if: github.ref == 'refs/heads/staging'
-        env:
-          CHANNEL_ID: ${{ github.ref_name }}
         run: >-
-          node node_modules/firebase-tools/lib/bin/firebase.js
-          hosting:channel:deploy "$CHANNEL_ID"
-          --expires 30d
-          --project "$FIREBASE_PROJECT_ID"
-          --non-interactive
+          npm run deploy:dev -- --apply --hosting-only --preview-channel=staging

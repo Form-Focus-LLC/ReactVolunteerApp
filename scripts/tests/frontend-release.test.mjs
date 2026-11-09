@@ -334,5 +334,9 @@ test('browser files run serially from a reusable build and all gate deployment',
   assert.match(upload.with.name, /github.sha/);
   assert.match(upload.with.path, /functions\/src\/generatedConfig.ts/);
   assert.deepEqual(workflow.jobs['deploy-preview'].needs, ['changes', 'quality-gate']);
+  assert.match(workflow.jobs['deploy-preview'].if, /refs\/heads\/staging.*vars\.STAGING_AUTODEPLOY_ENABLED == 'true'/s);
+  const staging = workflow.jobs['deploy-preview'].steps.find(step => step.name === 'Deploy stable staging preview channel');
+  assert.equal(staging.if, "github.ref == 'refs/heads/staging'");
+  assert.equal(staging.run.trim(), 'npm run deploy:dev -- --apply --hosting-only --preview-channel=staging');
   assert.doesNotMatch(browser.steps.map(step => step.run || '').join('\n'), /npm run (build|lint|typecheck|test:coverage|test:rules)/);
 });

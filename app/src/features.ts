@@ -1,6 +1,6 @@
-// Public listings are server-filtered; bytes use the authorized content
-// callable. This does not publish previously private/unlisted records.
-export const PUBLIC_DOCUMENTS_ENABLED = true;
+// Founding documents are static PDF links on Resources. Keep the public
+// Storage-backed listing, viewer, and member uploads disabled.
+export const PUBLIC_DOCUMENTS_ENABLED = false;
 
 export const DEVELOPMENT_PREVIEW = import.meta.env.VITE_FIREBASE_PROJECT_ID === 'tillerystreettrail-dev';
 

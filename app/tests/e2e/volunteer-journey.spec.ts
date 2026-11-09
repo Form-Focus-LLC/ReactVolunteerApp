@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp, type App as AdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
@@ -21,6 +21,12 @@ const firestorePort = Number.isInteger(requestedFirestorePort)
   : 8080;
 let testEnv;
 let adminApp: AdminApp;
+
+async function openPrimaryNavigation(page: Page) {
+  const opener = page.getByRole('button', { name: 'Open navigation' });
+  if (await opener.isVisible()) await opener.click();
+  return page.getByRole('navigation', { name: 'Primary navigation' });
+}
 
 test.beforeAll(async () => {
   process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${firestorePort}`;
@@ -86,7 +92,7 @@ test.beforeEach(async () => {
   });
 });
 
-test('visitor can use public navigation and forms with the inline document feature', async ({ page }) => {
+test('visitor can use public navigation and forms with founding documents in Resources', async ({ page }) => {
   const suffix = Date.now();
 
   await page.goto('/');
@@ -115,7 +121,7 @@ test('visitor can use public navigation and forms with the inline document featu
   await page.getByRole('button', { name: /sign up/i }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Your newsletter request was received' })).toBeVisible();
 
-  await expect(primaryNavigation.getByRole('link', { name: /documents/i })).toBeVisible();
+  await expect(primaryNavigation.getByRole('link', { name: /documents/i })).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await expect(page.getByText('Trail Cleanup')).toBeVisible();
@@ -252,31 +258,73 @@ test('guest registration options respect cancellation and opening and closing ti
   }
 });
 
-test('document bookmarks open the app viewer without direct Storage downloads', async ({ page }) => {
+test('document bookmarks lead to static founding document previews without bucket requests or native controls', async ({ page }, testInfo) => {
   const documentRequests: string[] = [];
+  const previewErrors: string[] = [];
+  page.on('console', message => {
+    if (/blocked by CORS|violates.*Content Security Policy|Refused to.*(worker|connect)|Could not render/i.test(message.text())) {
+      previewErrors.push(message.text());
+    }
+  });
+  page.on('pageerror', error => previewErrors.push(error.message));
   page.on('request', request => {
-    if (/firebasestorage.googleapis.com|\/v0\/b\/.*missing-cleanup-packet/.test(request.url())) {
+    if (/firebasestorage.googleapis.com|\/v0\/b\/.*missing-cleanup-packet|\/(listPublicDocuments|getDocumentContent)(?:\?|$)/.test(request.url())) {
       documentRequests.push(request.url());
     }
   });
 
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
-    for (const path of ['/documents', '/documents/doc-1?from=bookmark']) {
-      await page.goto(path);
-      if (path.includes('doc-1')) {
-        await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toBeVisible();
-        await expect(page.getByRole('alert')).toContainText('Could not load this document');
-        await page.getByRole('button', { name: 'Close', exact: true }).click();
+    for (const bookmarkPath of ['/documents', '/documents/doc-1?from=bookmark']) {
+      await page.goto(bookmarkPath);
+      await expect(page).toHaveURL(/\/resources$/);
+      const foundingDocuments = page.getByRole('region', { name: 'Founding documents' });
+      await expect(foundingDocuments).toBeVisible();
+      for (const [title, filename] of [
+        ['Restoration Plan', 'restoration-plan'],
+        ['Adopt A Creek Agreement', 'adopt-a-creek-agreement'],
+      ]) {
+        const link = foundingDocuments.getByRole('link', { name: new RegExp(title, 'i') });
+        const href = await link.getAttribute('href');
+        expect(href).toBe(`/resources/founding-documents/${filename}`);
+        const pdfResponse = page.waitForResponse(response => new RegExp(`/assets/${filename}-[^/]+\\.pdf$`).test(response.url()));
+        await link.click();
+        const response = await pdfResponse;
+        expect(response.ok()).toBe(true);
+        expect(response.headers()['content-type']).toContain('application/pdf');
+        const preview = page.getByRole('document', { name: `${title} PDF preview` });
+        await expect(preview).toHaveAttribute('aria-busy', 'false');
+        await expect(preview.getByRole('img', { name: `Page 1 of ${title}` })).toBeVisible();
+        const file = await page.request.get(response.url());
+        expect(file.ok()).toBe(true);
+        const original = readFileSync(path.join(repoRoot, `app/src/assets/founding-documents/${filename}.pdf`));
+        expect(createHash('sha256').update(await file.body()).digest('hex'))
+          .toBe(createHash('sha256').update(original).digest('hex'));
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+        await expect(preview).toHaveAttribute('aria-busy', 'false');
+        await expect(preview.getByRole('img', { name: `Page 1 of ${title}` })).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath(`${filename}-${viewport.width}.png`) });
+        await expect(page.locator('iframe, embed, object, a[download]')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /download|print|read page text|show pdf image/i })).toHaveCount(0);
+        await page.getByRole('button', { name: 'Next PDF page' }).click();
+        await expect(preview).toHaveAttribute('aria-busy', 'false');
+        await expect(preview.getByRole('img', { name: `Page 2 of ${title}` })).toBeVisible();
+        await page.emulateMedia({ media: 'print' });
+        await expect(preview).toBeHidden();
+        await page.emulateMedia({ media: 'screen' });
+        await page.reload();
+        await expect(page.getByRole('document', { name: `${title} PDF preview` })).toHaveAttribute('aria-busy', 'false');
+        await page.getByRole('link', { name: 'Back to Resources' }).click();
       }
-      await expect(page.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible();
-      await page.getByRole('link', { name: 'Events', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await (await openPrimaryNavigation(page)).getByRole('link', { name: 'Events', exact: true }).click();
       await expect(page.getByText('Trail Cleanup')).toBeVisible();
       await page.goBack();
-      await expect(page).toHaveURL(/\/documents$/);
+      await expect(page).toHaveURL(/\/resources$/);
     }
   }
   expect(documentRequests).toEqual([]);
+  expect(previewErrors).toEqual([]);
 });
 
 test('signed-in visitor can create an account, RSVP, and post safely', async ({ page }) => {
@@ -649,9 +697,9 @@ test('account auth enforces password limits and supports reset, change, and fres
   await page.getByRole('button', { name: /account menu/i }).click();
   await page.getByRole('button', { name: /my profile/i }).click();
   await expect(page.getByRole('heading', { name: /account settings/i })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /upload a document/i })).toBeVisible();
-  await expect(page.locator('input[type="file"]')).toHaveCount(1);
-  await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: /documents/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /upload a document/i })).toHaveCount(0);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: /documents/i })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.getByText(/reset email sent\. check your inbox/i)).toBeVisible();

@@ -100,6 +100,7 @@ describe('PdfPreview rendering', () => {
 
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
     expect(screen.getByRole('img', { name: /page 1 of restoration plan/i })).toBe(tasks[0].canvas);
+    expect(screen.queryByRole('button', { name: /read page text|show pdf image/i })).not.toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /next pdf page/i }));

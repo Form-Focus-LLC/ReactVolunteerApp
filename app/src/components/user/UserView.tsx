@@ -1,6 +1,5 @@
 // components/user/UserView.jsx
 import { lazy, Suspense, useEffect, useRef } from 'react';
-import { Home, Calendar, MessageSquare, FileText, BookOpen, BarChart3, MessageCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import HomePage from './pages/HomePage';
 import EventsPage from './pages/EventsPage';
@@ -20,24 +19,15 @@ import RsvpModal from '../modals/RsvpModal';
 import NewPostModal from '../modals/NewPostModal';
 import ReportContentModal from '../modals/ReportContentModal';
 import AboutMe from './AboutMe';
-import AccountMenu from '../shared/AccountMenu';
+import PublicHeader from './PublicHeader';
 import AppLink from '../shared/AppLink';
 import VerifyEmailBanner from './VerifyEmailBanner';
 import { pathForPage } from '../../router/routes';
 import { DEVELOPMENT_PREVIEW, LOCAL_EMAIL_TEST_MODE, PUBLIC_DOCUMENTS_ENABLED } from '../../features';
 import { PRODUCTION_SITE_URL } from '@watershed/shared';
+import { getFoundingDocument } from '../../foundingDocuments';
 
 const EventMapModal = lazy(() => import('../modals/EventMapModal'));
-
-const navItems = [
-  { id: 'home', icon: Home, label: 'Home' },
-  { id: 'events', icon: Calendar, label: 'Events' },
-  { id: 'polls', icon: BarChart3, label: 'Polls' },
-  { id: 'forum', icon: MessageSquare, label: 'Forum' },
-  ...(PUBLIC_DOCUMENTS_ENABLED ? [{ id: 'documents', icon: FileText, label: 'Documents' }] : []),
-  { id: 'resources', icon: BookOpen, label: 'Resources' },
-  { id: 'feedback', icon: MessageCircle, label: 'Feedback' },
-];
 
 export default function UserView() {
   const mainRef = useRef<HTMLElement>(null);
@@ -50,10 +40,14 @@ export default function UserView() {
 
   useEffect(() => {
     if (previousPath.current !== null && previousPath.current !== route.path && !viewingDoc) {
-      mainRef.current?.focus();
+      if (route.params.foundingDocumentId) {
+        // Keep the document title and Back link below the sticky navigation.
+        mainRef.current?.focus({ preventScroll: true });
+        if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+      } else mainRef.current?.focus();
     }
     previousPath.current = route.path;
-  }, [route.path, viewingDoc]);
+  }, [route.path, route.params.foundingDocumentId, viewingDoc]);
 
   useEffect(() => {
     const siteName = 'Friends of Tillery Fields';
@@ -68,7 +62,7 @@ export default function UserView() {
       forumDetail: `Discussion | ${siteName}`,
       documents: `Documents | ${siteName}`,
       documentDetail: viewingDoc?.title ? `${viewingDoc.title} | ${siteName}` : `Document | ${siteName}`,
-      resources: `Resources | ${siteName}`,
+      resources: `${getFoundingDocument(route.params.foundingDocumentId)?.title || 'Resources'} | ${siteName}`,
       feedback: `Feedback | ${siteName}`,
       profile: `Profile | ${siteName}`,
       privacy: `Privacy Policy | ${siteName}`,
@@ -77,31 +71,12 @@ export default function UserView() {
     document.title = titles[page] || siteName;
     const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (canonical) canonical.href = `${PRODUCTION_SITE_URL}${route.path}`;
-  }, [page, route.path, viewingDoc?.title]);
+  }, [page, route.path, route.params.foundingDocumentId, viewingDoc?.title]);
 
   return (
     <div className="public-site-theme min-h-screen bg-gradient-to-br from-gray-100 via-amber-50 to-teal-50 text-gray-800">
       <a href="#main-content" className="skip-link">Skip to main content</a>
-      <header className="sticky top-0 z-[1800] bg-white/95 backdrop-blur border-b border-gray-200 shadow-sm">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6 lg:px-8">
-          <div aria-hidden="true" className="col-start-1 row-start-1" />
-          <nav aria-label="Primary navigation" className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1 sm:col-span-3 sm:justify-center sm:gap-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
-          {navItems.map(n => {
-            const active = page === n.id || page === `${n.id.replace(/s$/, '')}Detail`;
-            return (
-              <AppLink key={n.id} to={pathForPage(n.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex items-center gap-2 px-2 py-2 sm:px-3 rounded-lg text-sm font-medium whitespace-nowrap ${active ? 'bg-teal-100 text-teal-700' : 'text-gray-600 hover:bg-gray-100'}`}>
-                <n.icon size={18} />{n.label}
-              </AppLink>
-            );
-          })}
-          </nav>
-          <div className="col-start-2 row-start-1 justify-self-end sm:col-start-3">
-            <AccountMenu embedded />
-          </div>
-        </div>
-      </header>
+      <PublicHeader />
 
       {LOCAL_EMAIL_TEST_MODE && <p role="status" className="bg-amber-100 px-6 py-3 text-sm text-amber-950">Local test mode: disposable data, automatic email verification. Use fake emails and test passwords—not real credentials.</p>}
       {DEVELOPMENT_PREVIEW && <p role="status" className="bg-amber-100 px-6 py-3 text-sm text-amber-950">Development preview: test data only. Use an email address you control to verify your account.</p>}

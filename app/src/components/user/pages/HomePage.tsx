@@ -38,7 +38,7 @@ const faqs = [
   {
     q: 'What resources does this group have?',
     a: [
-      'This group is an official volunteer organization through Keep Austin Beautiful and Adopt A Creek. The Documents tab contains the Adopt A Creek Agreement, which explains the group’s responsibilities, and the Restoration Plan, which lists approved goals.',
+      'This group is an official volunteer organization through Keep Austin Beautiful and Adopt A Creek. The Founding documents section in Resources contains the Adopt A Creek Agreement, which explains the group’s responsibilities, and the Restoration Plan, which lists approved goals.',
       'The Restoration Plan is a starting point and can be updated with community input.',
       'On volunteer days, the city provides needed equipment, protective clothing, and services such as trash pickup through these programs. additionally, representatives from the city will be present to teach, guide, and assist volunteers.',
     ],
