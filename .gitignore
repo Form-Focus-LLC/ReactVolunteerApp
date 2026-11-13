@@ -37,3 +37,11 @@ app/.local-preview-dist/
 
 # Local emulator overrides must never be committed or cached.
 **/.secret.local
+
+# Local backup payloads and credentials must stay off Git.
+*.tsvb
+*.tsvb.sha256
+*.tsvb.partial
+**/encryption.key
+**/drive-oauth*.conf
+**/google-oauth-client.json
