@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, writeFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readdir, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { PROJECT, seal, unseal, exportFirestore, prune, collect, validateBundle } from '../local-backup.mjs';
+import { dirname, join } from 'node:path';
+import { PROJECT, seal, unseal, exportFirestore, prune, collect, collectPrivateDocuments, validateBundle } from '../local-backup.mjs';
 
 test('archive authenticates the contents and rejects corruption or the wrong key', () => {
   const key = randomBytes(32);
@@ -102,4 +102,83 @@ test('full collection requests supported index parameters and requires exportabl
   assert.equal(validateBundle(bundle).users, 1);
   omitHash = true;
   await assert.rejects(collect(google, brevo, repoRoot), /no exportable hash/);
+});
+
+const minimalGoogle = async (url, method = 'GET') => {
+  const u = new URL(url);
+  if (u.pathname.endsWith('/databases/(default)')) return { databaseEdition: 'STANDARD' };
+  if (u.pathname.endsWith('/config')) return { signIn: { hashConfig: { algorithm: 'SCRYPT' } } };
+  if (method === 'POST') return {};
+  if (u.hostname === 'secretmanager.googleapis.com') return { payload: { data: Buffer.from('test-key').toString('base64') } };
+  return {};
+};
+const minimalBrevo = async route => route.startsWith('contacts/attributes') ? {} : { count: 0, contacts: [], lists: [], folders: [] };
+
+test('private documents are read recursively in stable order, skipping symlinks, and an empty folder fails', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tillery-private-docs-'));
+  const outside = await mkdtemp(join(tmpdir(), 'tillery-outside-'));
+  try {
+    await assert.rejects(collectPrivateDocuments(dir), /folder is empty/);
+    await mkdir(join(dir, 'docs/security'), { recursive: true });
+    await writeFile(join(dir, 'TODO.md'), '# TODO\n');
+    await writeFile(join(dir, 'docs/security/audit.md'), 'finding');
+    await writeFile(join(outside, 'secret.txt'), 'must not be followed');
+    await symlink(join(outside, 'secret.txt'), join(dir, 'link.txt'));
+    const docs = await collectPrivateDocuments(dir);
+    assert.deepEqual(docs.map(d => d.path), ['TODO.md', 'docs/security/audit.md']);
+    assert.equal(Buffer.from(docs[1].dataBase64, 'base64').toString(), 'finding');
+    assert.equal(docs[1].size, 7);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test('archives carry private documents through seal, verification and extraction, and reject tampering or unsafe paths', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tillery-private-docs-'));
+  const restore = join(await mkdtemp(join(tmpdir(), 'tillery-restore-')), 'new');
+  try {
+    await mkdir(join(dir, 'docs/security'), { recursive: true });
+    await writeFile(join(dir, 'TODO.md'), 'next steps');
+    await writeFile(join(dir, 'docs/security/audit.md'), 'audit body');
+    const repoRoot = new URL('../../', import.meta.url).pathname;
+    const bundle = await collect(minimalGoogle, minimalBrevo, repoRoot, dir);
+    const key = randomBytes(32);
+    const opened = unseal(seal(bundle, key), key);
+    assert.equal(validateBundle(opened).privateDocuments, 2);
+
+    const withoutDocs = await collect(minimalGoogle, minimalBrevo, repoRoot);
+    delete withoutDocs.privateDocuments; // archives made before this feature
+    assert.equal(validateBundle(withoutDocs).privateDocuments, 0);
+
+    const tampered = structuredClone(opened);
+    tampered.privateDocuments[0].dataBase64 = Buffer.from('changed!!!').toString('base64');
+    assert.throws(() => validateBundle(tampered), /checksum mismatch/);
+    for (const path of ['../escape.md', '/etc/passwd', 'docs//x.md', 'docs/./x.md']) {
+      const unsafe = structuredClone(opened);
+      unsafe.privateDocuments[0].path = path;
+      assert.throws(() => validateBundle(unsafe), /Unsafe private document path/, path);
+    }
+
+    const configDir = await mkdtemp(join(tmpdir(), 'tillery-config-'));
+    const archiveDir = await mkdtemp(join(tmpdir(), 'tillery-archives-'));
+    const keyFile = join(configDir, 'encryption.key');
+    await writeFile(keyFile, key, { mode: 0o600 });
+    const configFile = join(configDir, 'config.json');
+    await writeFile(configFile, JSON.stringify({ project: PROJECT, repoRoot, keyFile, backupDirectory: archiveDir, retainDays: 30 }));
+    const archive = join(archiveDir, 'test.tsvb');
+    await writeFile(archive, seal(bundle, key));
+    const { main } = await import('../local-backup.mjs');
+    const previous = process.env.TILLERY_BACKUP_CONFIG;
+    process.env.TILLERY_BACKUP_CONFIG = configFile;
+    try { await main(['extract', archive, restore]); }
+    finally { if (previous === undefined) delete process.env.TILLERY_BACKUP_CONFIG; else process.env.TILLERY_BACKUP_CONFIG = previous; }
+    assert.equal(await readFile(join(restore, 'private-docs/docs/security/audit.md'), 'utf8'), 'audit body');
+    assert.equal(await readFile(join(restore, 'private-docs/TODO.md'), 'utf8'), 'next steps');
+    await rm(configDir, { recursive: true, force: true });
+    await rm(archiveDir, { recursive: true, force: true });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(dirname(restore), { recursive: true, force: true });
+  }
 });

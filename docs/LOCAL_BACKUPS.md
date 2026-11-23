@@ -66,6 +66,7 @@ streaming implementation before those limits are reached.
 | Cloud Storage | Current objects in `tillerystreettrail.firebasestorage.app`, their metadata and pinned generation content | Byte counts, provider MD5 when available, and SHA-256 are verified. Deleted/history generations are excluded. |
 | Brevo | All contacts in the connected Brevo account, returned opt-out/block flags, list memberships, lists, folders and attributes | Account-wide contact export; not campaigns/templates/history or every delivery suppression. Never automatically re-enable or subscribe contacts during recovery. |
 | Configuration | Database and bucket metadata, Auth project configuration, live Firestore indexes/field policies, and current checkout copies of Firebase config/rules/index files | Local files can differ from deployed rules. This is not a complete project/IAM/secrets/source-code backup. |
+| Private documents | Every regular file under `privateDocsDirectory` (`private-docs/` beside the repository): documents deliberately kept out of source control | SHA-256 verified. Symlinks are skipped; the run fails if the folder is empty or over 16 MiB. A day's archive reflects the folder at that day's first successful run. |
 
 Firestore is consistent at its recorded time. Auth, Storage and Brevo are read
 sequentially, so there is no transaction across all four sources. Pagination
@@ -85,9 +86,10 @@ node ~/.local/lib/tillery-backup/local-backup.mjs extract \
   /absolute/path/to/archive.tsvb /absolute/path/to/new-private-recovery-directory
 ```
 
-The destination contains `backup.json`, numbered files under `objects/`, and
+The destination contains `backup.json`, numbered files under `objects/`,
 `objects/index.json` mapping each number to the original bucket path and
-metadata. The tool never writes to Firebase or Brevo. Delete an unneeded drill
+metadata, and the private documents under `private-docs/` at their original
+relative paths. The tool never writes to Firebase or Brevo. Delete an unneeded drill
 directory after checking it. On another machine, install Node 22 or later and
 copy the installed script, key and config; adjust the local paths in config.
 `verify` and `extract` use Node built-ins and do not need Google credentials or

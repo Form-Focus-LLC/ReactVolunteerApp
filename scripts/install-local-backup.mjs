@@ -12,6 +12,8 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const configDir = join(homedir(), '.config/tillery-backup');
 const installDir = join(homedir(), '.local/lib/tillery-backup');
 const backupDirectory = join(homedir(), 'Backups/TilleryStreet/production');
+// Documents kept out of the public repository; included in every encrypted archive.
+const privateDocsDirectory = join(dirname(repoRoot), 'private-docs');
 const unitDir = join(homedir(), '.config/systemd/user');
 for (const dir of [configDir, installDir, backupDirectory, unitDir]) await mkdir(dir, { recursive: true, mode: 0o700 });
 const keyFile = join(configDir, 'encryption.key');
@@ -19,7 +21,7 @@ try { await writeFile(keyFile, randomBytes(32), { mode: 0o600, flag: 'wx' }); }
 catch (e) { if (e.code !== 'EEXIST') throw e; }
 assert.equal((await readFile(keyFile)).length, 32, 'Existing encryption key is invalid; do not overwrite it.');
 await chmod(keyFile, 0o600);
-const config = { project: 'tillerystreettrail', repoRoot, keyFile, backupDirectory, retainDays: 30 };
+const config = { project: 'tillerystreettrail', repoRoot, keyFile, backupDirectory, privateDocsDirectory, retainDays: 30 };
 const configFile = join(configDir, 'config.json');
 try { await writeFile(configFile, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 }); }
 catch (e) {

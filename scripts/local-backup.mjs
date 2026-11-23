@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 export const PROJECT = 'tillerystreettrail';
 const MAGIC = Buffer.from('TSVBK001');
 const MAX_BYTES = 128 * 1024 * 1024;
+const MAX_PRIVATE_DOCUMENT_BYTES = 16 * 1024 * 1024;
 const sha = data => createHash('sha256').update(data).digest('hex');
 const googlePath = name => name.split('/').map(encodeURIComponent).join('/');
 const dailyDate = date => new Intl.DateTimeFormat('en-CA', {
@@ -54,12 +55,46 @@ export function validateBundle(bundle) {
     assert.equal(sha(data), object.sha256, 'Storage object checksum mismatch.');
   }
   assert.equal(new Set(bundle.brevo.contacts.map(c => c.id)).size, bundle.brevo.contacts.length);
+  // Archives made before private documents were added have none.
+  const privateDocuments = bundle.privateDocuments ?? [];
+  assert.ok(Array.isArray(privateDocuments));
+  assert.equal(new Set(privateDocuments.map(d => d.path)).size, privateDocuments.length);
+  for (const doc of privateDocuments) {
+    assert.ok(typeof doc.path === 'string' && doc.path && !doc.path.startsWith('/') &&
+      !doc.path.split('/').some(part => !part || part === '.' || part === '..'), 'Unsafe private document path.');
+    const data = Buffer.from(doc.dataBase64, 'base64');
+    assert.equal(data.length, doc.size);
+    assert.equal(sha(data), doc.sha256, 'Private document checksum mismatch.');
+  }
   return {
     users: bundle.auth.users.length, documents: bundle.firestore.documents.length,
     objects: bundle.storage.objects.length,
     objectBytes: bundle.storage.objects.reduce((n, o) => n + Number(o.metadata.size), 0),
-    brevoContacts: bundle.brevo.contacts.length,
+    brevoContacts: bundle.brevo.contacts.length, privateDocuments: privateDocuments.length,
   };
+}
+
+// Regular files only, in a stable order. Symlinks are skipped so the backup
+// cannot be redirected outside the configured directory.
+export async function collectPrivateDocuments(directory) {
+  const documents = [];
+  let total = 0;
+  async function walk(relative) {
+    const entries = await readdir(join(directory, relative), { withFileTypes: true });
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const path = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await walk(path);
+      else if (entry.isFile()) {
+        const data = await readFile(join(directory, path));
+        total += data.length;
+        assert.ok(total <= MAX_PRIVATE_DOCUMENT_BYTES, 'Private documents exceed 16 MiB; keep large files outside the backed-up folder.');
+        documents.push({ path, size: data.length, sha256: sha(data), dataBase64: data.toString('base64') });
+      }
+    }
+  }
+  await walk('');
+  assert.ok(documents.length, 'The configured private documents folder is empty; check privateDocsDirectory.');
+  return documents;
 }
 
 export async function exportFirestore(google, readTime) {
@@ -95,7 +130,12 @@ export async function exportFirestore(google, readTime) {
   return { readTime, documents };
 }
 
-export async function collect(google, brevoFetch, repoRoot) {
+export async function collect(google, brevoFetch, repoRoot, privateDocsDirectory) {
+  let privateDocuments = [];
+  if (privateDocsDirectory) {
+    console.log('Reading private documents.');
+    privateDocuments = await collectPrivateDocuments(privateDocsDirectory);
+  }
   console.log('Reading database and Authentication configuration.');
   const database = await google(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)`);
   assert.equal(database.databaseEdition, 'STANDARD');
@@ -189,13 +229,14 @@ export async function collect(google, brevoFetch, repoRoot) {
     configuration[key] = items;
   }
   return { format: 'tillery-local-backup-v1', project: PROJECT, createdAt: new Date().toISOString(),
-    database, firestore, auth: { users }, authConfig, storage: { bucket, objects }, brevo, configuration,
+    database, firestore, auth: { users }, authConfig, storage: { bucket, objects }, brevo, configuration, privateDocuments,
     limitations: [
       'Firestore is consistent at readTime; Auth, Storage and Brevo are read sequentially, not in one transaction.',
       'Auth preserves the raw exported MFA fields; TOTP shared secrets are not guaranteed recoverable. Plan MFA re-enrollment.',
       'Storage includes current listed generations only, not deleted or historical generations.',
       'Brevo includes account-wide contacts, lists, folders, attributes and returned suppression flags, not campaign assets/history or every delivery suppression.',
       'Cloud secrets, OAuth provider secrets, IAM policies, deployed code and Cloud Scheduler configuration are not a full project backup.',
+      'Private documents are regular files from the configured folder at backup time; symlinks are skipped.',
     ] };
 }
 
@@ -280,6 +321,11 @@ export async function main(args = process.argv.slice(2)) {
       await writeFile(join(target, 'objects', 'index.json'), JSON.stringify(bundle.storage.objects.map((o, i) => ({
         file: String(i), metadata: o.metadata, sha256: o.sha256,
       })), null, 2), { mode: 0o600 });
+      for (const doc of bundle.privateDocuments ?? []) {
+        const file = join(target, 'private-docs', doc.path);
+        await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+        await writeFile(file, Buffer.from(doc.dataBase64, 'base64'), { mode: 0o600, flag: 'wx' });
+      }
     }
     console.log(JSON.stringify({ verified: true, ...counts }));
     return;
@@ -306,7 +352,7 @@ export async function main(args = process.argv.slice(2)) {
   let partial;
   try {
     const { google, brevo } = await clients(config.repoRoot);
-    const bundle = await collect(google, brevo, config.repoRoot);
+    const bundle = await collect(google, brevo, config.repoRoot, config.privateDocsDirectory);
     const counts = validateBundle(bundle);
     const bytes = seal(bundle, key);
     const name = `${new Date().toISOString().replaceAll(':', '-').replace('.', '-')}.tsvb`;
