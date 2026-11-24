@@ -33,7 +33,7 @@ describe('disabled document feature', () => {
     expect(mocks.unsubscribe).toHaveBeenCalledTimes(3);
   });
 
-  it('still loads public documents for local development', async () => {
+  it('still loads public documents when the legacy feature is explicitly enabled', async () => {
     mocks.enabled = true;
     const { result } = renderHook(() => usePublicData());
     await waitFor(() => expect(result.current.publicDocs).toEqual([{ id: 'doc-1' }]));
@@ -44,16 +44,16 @@ describe('disabled document feature', () => {
     window.history.replaceState({}, '', '/documents/doc-1?from=bookmark');
     const replace = vi.spyOn(window.history, 'replaceState');
     const { result } = renderHook(() => useRoute());
-    expect(result.current.route.page).toBe('home');
-    expect(window.location.pathname).toBe('/');
+    expect(result.current.route.page).toBe('resources');
+    expect(window.location.pathname).toBe('/resources');
     expect(window.location.search).toBe('');
-    expect(replace).toHaveBeenCalledWith(expect.any(Object), '', '/');
+    expect(replace).toHaveBeenCalledWith(expect.any(Object), '', '/resources');
     act(() => {
       window.history.pushState({}, '', '/documents');
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
-    expect(window.location.pathname).toBe('/');
-    expect(result.current.route.page).toBe('home');
+    expect(window.location.pathname).toBe('/resources');
+    expect(result.current.route.page).toBe('resources');
     replace.mockRestore();
   });
 });

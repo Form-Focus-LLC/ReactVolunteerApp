@@ -479,7 +479,7 @@ existing mocks (see findings).
     becomes a requirement, the natural place is a Storage `onFinalize` trigger next to the
     existing cleanup trigger (it needs an image library, which is not installable offline
     right now).
-13. **`cors.json` does not list a production domain yet** (still tracked in `TODO.md`).
+13. **`cors.json` does not list a production domain yet**.
     Direct-from-browser Storage uploads and reads for event images will need the launch
     domain added there.
 14. **`firestore.indexes.json` was git-ignored.** The manifest that `firebase.json`

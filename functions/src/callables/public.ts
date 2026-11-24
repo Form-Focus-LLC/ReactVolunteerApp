@@ -26,6 +26,14 @@ const PROFILE_MESSAGE_TOPICS = new Map([
   ['technical', 'Technical issue'],
 ]);
 
+const FEEDBACK_TOPICS = new Map([
+  ['feedback', 'General feedback'],
+  ['complaint', 'Complaint'],
+  ['suggestion', 'Suggestion'],
+  ['bug', 'Bug or feature not working'],
+  ['group', 'Group feedback'],
+]);
+
 export const submitVolunteerSignup = observedOnCall('submitVolunteerSignup', 'functions/src/callables/public.ts', callableOptions, async (request) => {
   await enforceRateLimit({ key: `volunteerSignup:${clientIp(request)}`, max: 5, windowSeconds: 3600 });
 
@@ -77,6 +85,51 @@ export const subscribeMailingList = observedOnCall('subscribeMailingList', 'func
     tx.create(indexRef, { contactIds: [ref.id], createdAt: FieldValue.serverTimestamp() });
   });
   return { ok: true, pendingConfirmation: false };
+});
+
+export const submitFeedback = observedOnCall('submitFeedback', 'functions/src/callables/public.ts', callableOptions, async (request) => {
+  await enforceRateLimit({ key: `publicFeedback:${clientIp(request)}`, max: 5, windowSeconds: 3600 });
+  await enforceRateLimit({ key: 'publicFeedbackGlobal', max: 100, windowSeconds: 3600 });
+
+  const topic = typeof request.data?.topic === 'string' ? request.data.topic : '';
+  const topicLabel = FEEDBACK_TOPICS.get(topic);
+  if (!topicLabel) throw new HttpsError('invalid-argument', 'Choose a feedback topic.');
+
+  const contactMode = request.data?.contactMode;
+  if (contactMode !== 'anonymous' && contactMode !== 'email') {
+    throw new HttpsError('invalid-argument', 'Choose anonymous feedback or an email response.');
+  }
+  if (contactMode === 'anonymous' && request.data?.email) {
+    throw new HttpsError('invalid-argument', 'Anonymous feedback cannot include an email address.');
+  }
+  const email = contactMode === 'email' ? sanitizeEmail(request.data?.email) : '';
+  if (contactMode === 'email' && !email) {
+    throw new HttpsError('invalid-argument', 'Enter a valid email address for a response.');
+  }
+
+  const rawMessage = request.data?.message;
+  if (typeof rawMessage !== 'string' || rawMessage.length > 2000) {
+    throw new HttpsError('invalid-argument', 'Feedback must be 2,000 characters or fewer.');
+  }
+  const check = detectMalicious(rawMessage);
+  if (check.blocked) throw new HttpsError('invalid-argument', `Invalid feedback: ${check.reason}`);
+  const message = sanitizeMultiline(rawMessage);
+  if (message.length < 10) throw new HttpsError('invalid-argument', 'Please enter at least 10 characters of feedback.');
+
+  await db.collection('profileMessages').add({
+    source: 'public-feedback',
+    userId: null,
+    userName: contactMode === 'anonymous' ? 'Anonymous visitor' : '',
+    userEmail: email,
+    contactMode,
+    topic,
+    topicLabel,
+    message,
+    status: 'new',
+    emailNotificationStatus: 'pending',
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  return { ok: true };
 });
 
 export const submitProfileMessage = observedOnCall('submitProfileMessage', 'functions/src/callables/public.ts', callableOptions, async (request) => {

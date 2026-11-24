@@ -1,3 +1,4 @@
+import { DEFAULT_EVENT_REGISTRATION, eventClockTime } from '@watershed/shared';
 import type { FormEvent, ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
@@ -289,13 +290,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const openNewEvent = () => {
-    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
+    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '', registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true } });
     setEditingEventId(null); setEventError(''); setEventNotice(''); setShowEventModal(true);
   };
 
   const openEditEvent = (event: any) => {
     setEventForm({
-      title: event.title || '', date: event.date || '', time: event.time || '',
+      title: event.title || '', date: event.date || '', time: eventClockTime(event.time) || event.time || '',
+      registration: event.registration,
       location: event.location || '', lat: event.lat ?? null, lng: event.lng ?? null,
       description: event.description || '',
     });
@@ -304,7 +306,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const saveEvent = async (event: FormEvent) => {
     event.preventDefault(); setEventError(''); setEventNotice('');
-    const clean = sanitizeEventForm(eventForm);
+    let clean: ReturnType<typeof sanitizeEventForm>;
+    try { clean = sanitizeEventForm(eventForm); }
+    catch (error) { setEventError((error as Error).message); return; }
     if (!clean.title || !clean.location) { setEventError('A valid title and location are required.'); return; }
     const titleCheck = detectMalicious(clean.title);
     const descriptionCheck = detectMalicious(clean.description);
@@ -327,7 +331,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const deleteEvent = async (id: string) => {
     try { await runBackendTask('Deleting event...', () => deleteEventFn({ id })); }
-    catch (error) { reportFailure(error, 'desktop-delete-event', { id }); }
+    catch (error) { reportFailure(error, 'desktop-delete-event', { id }); throw error; }
   };
 
   const approveDoc = async (id: string) => {

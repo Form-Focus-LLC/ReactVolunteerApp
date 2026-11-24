@@ -9,6 +9,19 @@ vi.mock('../../src/features', () => ({
 beforeEach(() => { featureFlags.documents = true; });
 
 describe('clean URL routes', () => {
+  it('keeps old plant guide links working after moving to Resources', () => {
+    expect(parseRoute('/resources')).toMatchObject({ page: 'resources', path: '/resources' });
+    expect(parseRoute('/plants')).toMatchObject({ page: 'resources', path: '/resources' });
+    expect(pathForPage('plants')).toBe('/resources');
+    expect(pathForPage('resources')).toBe('/resources');
+    expect(parseRoute('/resources/founding-documents/restoration-plan')).toMatchObject({
+      page: 'resources', params: { foundingDocumentId: 'restoration-plan' }, path: '/resources/founding-documents/restoration-plan',
+    });
+    expect(pathForPage('resources', { foundingDocumentId: 'adopt-a-creek-agreement' }))
+      .toBe('/resources/founding-documents/adopt-a-creek-agreement');
+    expect(parseRoute('/resources/founding-documents/missing')).toMatchObject({ page: 'resources', params: {}, path: '/resources' });
+  });
+
   it('parses collection and detail pages without hashes', () => {
     expect(parseRoute('/about')).toMatchObject({ page: 'about', params: {}, path: '/about' });
     expect(parseRoute('/documents')).toMatchObject({ page: 'documents', params: {}, path: '/documents' });
@@ -44,13 +57,13 @@ describe('clean URL routes', () => {
     expect(parseRoute('/admin/logs')).toMatchObject({ view: 'admin', adminTab: 'logs', path: '/admin/logs' });
   });
 
-  it('blocks document routes and generated links when the public feature is gated', () => {
+  it('sends old document routes and generated links to Resources', () => {
     featureFlags.documents = false;
     for (const path of ['/documents', '/documents/doc-123', '/documents/?source=old#page=2', '/documentDetail']) {
-      expect(parseRoute(path)).toMatchObject({ view: 'user', page: 'home', params: {}, path: '/' });
+      expect(parseRoute(path)).toMatchObject({ view: 'user', page: 'resources', params: {}, path: '/resources' });
     }
-    expect(pathForPage('documents')).toBe('/');
-    expect(pathForPage('documentDetail', { documentId: 'doc-123' })).toBe('/');
+    expect(pathForPage('documents')).toBe('/resources');
+    expect(pathForPage('documentDetail', { documentId: 'doc-123' })).toBe('/resources');
   });
 
   it('keeps admin document/storage maintenance available with the public feature gated', () => {

@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 
 // Native modal dialogs make the background inert, contain keyboard focus,
 // support Escape, and return focus to the opening control on close.
-export default function AccessibleDialog({ children, label, onClose, fullscreen = false }: {
-  children: ReactNode; label: string; onClose: () => void; fullscreen?: boolean;
+export default function AccessibleDialog({ children, label, onClose, fullscreen = false, placement = 'center' }: {
+  children: ReactNode; label: string; onClose: () => void; fullscreen?: boolean; placement?: 'center' | 'left';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -21,6 +21,11 @@ export default function AccessibleDialog({ children, label, onClose, fullscreen 
   }, []);
   return createPortal(<dialog ref={ref} aria-modal="true" aria-label={label}
     onCancel={event => { event.preventDefault(); onClose(); }}
+    onClick={event => {
+      if (placement !== 'left' || event.target !== event.currentTarget) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
+    }}
     onKeyDown={event => {
       if (event.key !== 'Tab') return;
       const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')]
@@ -30,7 +35,7 @@ export default function AccessibleDialog({ children, label, onClose, fullscreen 
       if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }}
-    className={`${fullscreen ? 'document-dialog' : 'panel-dialog'} public-site-theme`}>
+    className={`${placement === 'left' ? 'navigation-drawer' : fullscreen ? 'document-dialog' : 'panel-dialog'} public-site-theme`}>
     {children}
   </dialog>, document.body);
 }

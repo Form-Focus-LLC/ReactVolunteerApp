@@ -1,12 +1,15 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp, type App as AdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { forumAuthorKey } from '@watershed/shared';
+import { APF_WAIVER_PATH, APF_WAIVER_SHA256, DEFAULT_EVENT_REGISTRATION, forumAuthorKey } from '@watershed/shared';
 import { signInThroughUi, waitForAuthenticatedProfile } from './helpers/auth';
+import { failCallableOnce, fillGuestParticipant, openLocalGuestForm } from './helpers/guest-events';
 
 const projectId = 'demo-watershed';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -18,6 +21,12 @@ const firestorePort = Number.isInteger(requestedFirestorePort)
   : 8080;
 let testEnv;
 let adminApp: AdminApp;
+
+async function openPrimaryNavigation(page: Page) {
+  const opener = page.getByRole('button', { name: 'Open navigation' });
+  if (await opener.isVisible()) await opener.click();
+  return page.getByRole('navigation', { name: 'Primary navigation' });
+}
 
 test.beforeAll(async () => {
   process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${firestorePort}`;
@@ -83,7 +92,7 @@ test.beforeEach(async () => {
   });
 });
 
-test('visitor can use public navigation and forms with the inline document feature', async ({ page }) => {
+test('visitor can use public navigation and forms with founding documents in Resources', async ({ page }) => {
   const suffix = Date.now();
 
   await page.goto('/');
@@ -94,60 +103,228 @@ test('visitor can use public navigation and forms with the inline document featu
   await page.getByRole('contentinfo').getByRole('link', { name: /about me/i }).click();
   await expect(page.getByRole('region', { name: /about me/i })).toContainText('River Lead');
   await expect(page.getByRole('region', { name: /about me/i }).locator('img')).toHaveCount(0);
-  await page.getByRole('link', { name: /home/i }).click();
-  await expect(page.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeVisible();
+  await primaryNavigation.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Friends of Tillery Fields' })).toBeVisible();
   await expect(page.getByText(/restoration plan priorities/i)).toBeVisible();
 
-  await page.getByRole('link', { name: 'Plant ID', exact: true }).click();
-  await expect(page).toHaveURL(/\/plants$/);
+  await page.getByRole('link', { name: 'Resources', exact: true }).click();
+  await expect(page).toHaveURL(/\/resources$/);
   await expect(page.getByText(/triadica sebifera/i)).toBeVisible();
   await expect(page.getByText('Warm-season growth', { exact: true })).toBeVisible();
   await expect(page.getByText('Fall color', { exact: true })).toBeVisible();
   await expect(page.getByText('Summer seed pods', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: /home/i }).click();
+  await primaryNavigation.getByRole('link', { name: 'Home', exact: true }).click();
 
   await page.getByPlaceholder('Name').fill('Visitor Tester');
-  await page.getByPlaceholder('Email').first().fill(`visitor_${suffix}@example.test`);
+  await page.getByPlaceholder('Email').fill(`visitor_${suffix}@example.test`);
+  await page.getByRole('checkbox', { name: /newsletters/i }).check();
   await page.getByRole('button', { name: /sign up/i }).click();
-  await expect(page.getByText(/thanks for signing up/i)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Your newsletter request was received' })).toBeVisible();
 
-  await page.getByPlaceholder('Email').nth(1).fill(`newsletter_${suffix}@example.test`);
-  await page.getByRole('button', { name: /subscribe/i }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Your newsletter signup has been received' })).toBeVisible();
-
-  await expect(primaryNavigation.getByRole('link', { name: /documents/i })).toBeVisible();
+  await expect(primaryNavigation.getByRole('link', { name: /documents/i })).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
   await expect(page.getByText('Trail Cleanup')).toBeVisible();
-  await page.getByRole('button', { name: /rsvp/i }).click();
+  await page.getByRole('button', { name: 'View event', exact: true }).click();
+  await page.getByRole('button', { name: 'Register for this event' }).click();
+  await page.getByRole('button', { name: /rsvp with a site account/i }).click();
   await expect(page.getByRole('heading', { name: /sign in/i })).toBeVisible();
 });
 
-test('document bookmarks open the app viewer without direct Storage downloads', async ({ page }) => {
+test('guest signs up without an account, saves a receipt, and requests deletion', async ({ page }, testInfo) => {
+  process.env.FIREBASE_STORAGE_EMULATOR_HOST = `127.0.0.1:${Number(process.env.E2E_STORAGE_PORT || 9199)}`;
+  const bucket = getAdminStorage(adminApp).bucket('demo-watershed.appspot.com');
+  const imagePath = 'events/event-1/previewphoto.png';
+  const thumbnailPath = 'events/event-1/previewphoto_thumb.png';
+  await Promise.all([
+    bucket.file(imagePath).save(readFileSync(path.join(repoRoot, 'app/public/icons/icon-512.png')), { resumable: false, metadata: { contentType: 'image/png', metadata: { firebaseStorageDownloadTokens: 'demo-cover-image' } } }),
+    bucket.file(thumbnailPath).save(readFileSync(path.join(repoRoot, 'app/public/icons/icon-192.png')), { resumable: false, metadata: { contentType: 'image/png', metadata: { firebaseStorageDownloadTokens: 'demo-cover-thumbnail' } } }),
+  ]);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc('events/event-1').update({
+      date: '2099-06-15', time: '10:00',
+      images: [{ id: 'previewphoto', storagePath: imagePath, thumbnailPath, caption: 'Preview event cover' }], coverImageId: 'previewphoto',
+      registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00', givePulseUrl: 'https://www.givepulse.com/event/171043-preview' },
+    });
+  });
+  const requestUrls: string[] = [];
+  page.on('request', request => requestUrls.push(request.url()));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/events');
+  const thumbnail = page.getByRole('img', { name: 'Preview event cover', exact: true });
+  await expect(thumbnail).toBeVisible();
+  await expect(thumbnail).toHaveAttribute('src', /previewphoto_thumb/);
+  await expect.poll(() => thumbnail.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(192);
+  await page.getByRole('button', { name: 'View event', exact: true }).click();
+  await expect(page).toHaveURL(/\/events\/event-1$/);
+  await expect(page.getByRole('region', { name: 'Register here' })).toHaveCount(0);
+  const cover = page.getByRole('img', { name: 'Preview event cover', exact: true });
+  await expect(cover).toBeVisible();
+  await expect(cover).toHaveAttribute('src', /previewphoto\.png/);
+  await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(512);
+  const options = page.getByRole('complementary', { name: 'Event registration' });
+  const about = page.getByRole('region', { name: 'About this event' });
+  const [sideBox, aboutBox] = await Promise.all([options.boundingBox(), about.boundingBox()]);
+  expect(sideBox!.x).toBeGreaterThan(aboutBox!.x + aboutBox!.width);
+  await page.screenshot({ path: testInfo.outputPath('event-details-desktop.png'), fullPage: true });
+  await options.getByRole('button', { name: 'Register for this event' }).click();
+  await expect(options.getByRole('link', { name: /Register on GivePulse \(preferred\)/ })).toHaveAttribute('href', 'https://www.givepulse.com/event/171043-preview');
+  await options.getByRole('button', { name: 'Register here', exact: true }).click();
+  const signup = page.getByRole('region', { name: 'Register here' });
+  await expect(signup).toBeVisible();
+  await expect(signup.getByText(/All entries are required by GivePulse/)).toBeVisible();
+  const waiver = await page.request.get(APF_WAIVER_PATH);
+  expect(waiver.ok()).toBe(true);
+  expect(waiver.headers()['content-type']).toContain('application/pdf');
+  expect(createHash('sha256').update(await waiver.body()).digest('hex')).toBe(APF_WAIVER_SHA256);
+  const adult = signup.getByRole('group', { name: 'Your details' });
+  await expect(adult.getByRole('checkbox', { name: /Platform Liability/ })).not.toBeChecked();
+  await expect(adult.getByRole('checkbox', { name: /APF Volunteer/ })).not.toBeChecked();
+  await expect(adult.getByRole('checkbox', { name: /Adult and Minor Liability/ })).not.toBeChecked();
+  // Native validation must stop incomplete submissions before a callable is sent.
+  await signup.getByRole('button', { name: 'Submit registration' }).click();
+  expect(requestUrls.filter(url => url.includes('/submitGuestEventRegistration'))).toHaveLength(0);
+  for (const input of await adult.locator('input').all()) await expect(input).toHaveAttribute('required', '');
+  await adult.getByRole('textbox', { name: 'First Name', exact: true }).fill('Guest');
+  await adult.getByRole('textbox', { name: 'Last Name', exact: true }).fill('Neighbor');
+  await adult.getByRole('textbox', { name: 'Email', exact: true }).fill('guest@example.test');
+  for (const checkbox of await adult.getByRole('checkbox').all()) await checkbox.check();
+  await signup.getByRole('button', { name: 'Add a minor' }).click();
+  const minor = signup.getByRole('group', { name: 'Minor 1' });
+  await minor.getByRole('textbox', { name: 'First Name', exact: true }).fill('Young');
+  await minor.getByRole('textbox', { name: 'Last Name', exact: true }).fill('Neighbor');
+  await minor.getByRole('textbox', { name: 'Email', exact: true }).fill('guest@example.test');
+  await signup.getByRole('button', { name: 'Submit registration' }).click();
+  expect(requestUrls.filter(url => url.includes('/submitGuestEventRegistration'))).toHaveLength(0);
+  for (const input of await minor.locator('input').all()) await expect(input).toHaveAttribute('required', '');
+  for (const checkbox of await minor.getByRole('checkbox').all()) await checkbox.check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('event-registration-mobile.png'), fullPage: true });
+  await signup.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(signup.getByRole('status')).toContainText('Your registration has been saved');
+  const id = await signup.getByRole('textbox', { name: 'Registration receipt' }).inputValue();
+  const code = await signup.getByRole('textbox', { name: 'Private deletion code' }).inputValue();
+  const downloadPending = page.waitForEvent('download');
+  await signup.getByRole('button', { name: 'Save private receipt' }).click();
+  const download = await downloadPending;
+  expect(download.suggestedFilename()).toBe('tillery-event-receipt.txt');
+  const downloaded = readFileSync((await download.path())!, 'utf8');
+  expect(downloaded).toContain(`Registration receipt: ${id}`);
+  expect(downloaded).toContain(`Private deletion code: ${code}`);
+  expect(downloaded).toContain('Trail Cleanup');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const record = (await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data();
+    expect(record).toMatchObject({ firstName: 'Guest', lastName: 'Neighbor', status: 'registered' });
+    expect(record).toMatchObject({ email: 'guest@example.test', participantCount: 2, consent: { adultMinorRelease: true }, minors: [expect.objectContaining({ firstName: 'Young', email: 'guest@example.test', platformLiability: true, apfWaiver: true, adultMinorRelease: true })] });
+    expect(record).not.toHaveProperty('deletionToken');
+  });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await signup.getByRole('link', { name: 'Privacy and deletion requests' }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const deletion = page.getByRole('region', { name: 'Delete a guest event registration' });
+  await deletion.getByRole('textbox', { name: 'Registration receipt' }).fill(id);
+  await deletion.getByRole('textbox', { name: 'Private deletion code' }).fill(code);
+  await deletion.getByRole('checkbox').check();
+  await deletion.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(deletion.getByRole('status')).toContainText('your deletion request is now with the organizers');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data().status).toBe('deletion-requested');
+  });
+  await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
+  expect(requestUrls.some(url => url.includes(code))).toBe(false);
+});
+
+test('guest registration options respect cancellation and opening and closing times', async ({ page }) => {
+  const registration = { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00' };
+  for (const [patch, message] of [
+    [{ cancelled: true }, 'This event has been cancelled.'],
+    [{ opensAt: '2099-06-01T10:00' }, 'Registration has not opened yet.'],
+    [{ closesAt: '2020-06-01T10:00' }, 'Registration has closed.'],
+  ] as const) {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await context.firestore().doc('events/event-1').update({ date: '2099-06-15', time: '10:00', registration: { ...registration, ...patch } });
+    });
+    await page.goto('/events/event-1');
+    const options = page.getByRole('complementary', { name: 'Event registration' });
+    await expect(options).toContainText(message);
+    const register = options.getByRole('button', { name: 'Register for this event' });
+    if ('cancelled' in patch) await expect(register).toBeDisabled();
+    else {
+      await register.click();
+      await expect(options.getByRole('button', { name: 'Register here', exact: true })).toBeDisabled();
+    }
+    await expect(page.getByRole('region', { name: 'Register here' })).toHaveCount(0);
+  }
+});
+
+test('document bookmarks lead to static founding document previews without bucket requests or native controls', async ({ page }, testInfo) => {
   const documentRequests: string[] = [];
+  const previewErrors: string[] = [];
+  page.on('console', message => {
+    if (/blocked by CORS|violates.*Content Security Policy|Refused to.*(worker|connect)|Could not render/i.test(message.text())) {
+      previewErrors.push(message.text());
+    }
+  });
+  page.on('pageerror', error => previewErrors.push(error.message));
   page.on('request', request => {
-    if (/firebasestorage.googleapis.com|\/v0\/b\/.*missing-cleanup-packet/.test(request.url())) {
+    if (/firebasestorage.googleapis.com|\/v0\/b\/.*missing-cleanup-packet|\/(listPublicDocuments|getDocumentContent)(?:\?|$)/.test(request.url())) {
       documentRequests.push(request.url());
     }
   });
 
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
-    for (const path of ['/documents', '/documents/doc-1?from=bookmark']) {
-      await page.goto(path);
-      if (path.includes('doc-1')) {
-        await expect(page.getByRole('dialog', { name: /cleanup packet/i })).toBeVisible();
-        await expect(page.getByRole('alert')).toContainText('Could not load this document');
-        await page.getByRole('button', { name: 'Close', exact: true }).click();
+    for (const bookmarkPath of ['/documents', '/documents/doc-1?from=bookmark']) {
+      await page.goto(bookmarkPath);
+      await expect(page).toHaveURL(/\/resources$/);
+      const foundingDocuments = page.getByRole('region', { name: 'Founding documents' });
+      await expect(foundingDocuments).toBeVisible();
+      for (const [title, filename] of [
+        ['Restoration Plan', 'restoration-plan'],
+        ['Adopt A Creek Agreement', 'adopt-a-creek-agreement'],
+      ]) {
+        const link = foundingDocuments.getByRole('link', { name: new RegExp(title, 'i') });
+        const href = await link.getAttribute('href');
+        expect(href).toBe(`/resources/founding-documents/${filename}`);
+        const pdfResponse = page.waitForResponse(response => new RegExp(`/assets/${filename}-[^/]+\\.pdf$`).test(response.url()));
+        await link.click();
+        const response = await pdfResponse;
+        expect(response.ok()).toBe(true);
+        expect(response.headers()['content-type']).toContain('application/pdf');
+        const preview = page.getByRole('document', { name: `${title} PDF preview` });
+        await expect(preview).toHaveAttribute('aria-busy', 'false');
+        await expect(preview.getByRole('img', { name: `Page 1 of ${title}` })).toBeVisible();
+        const file = await page.request.get(response.url());
+        expect(file.ok()).toBe(true);
+        const original = readFileSync(path.join(repoRoot, `app/src/assets/founding-documents/${filename}.pdf`));
+        expect(createHash('sha256').update(await file.body()).digest('hex'))
+          .toBe(createHash('sha256').update(original).digest('hex'));
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+        await expect(preview).toHaveAttribute('aria-busy', 'false');
+        await expect(preview.getByRole('img', { name: `Page 1 of ${title}` })).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath(`${filename}-${viewport.width}.png`) });
+        await expect(page.locator('iframe, embed, object, a[download]')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /download|print|read page text|show pdf image/i })).toHaveCount(0);
+        await page.getByRole('button', { name: 'Next PDF page' }).click();
+        await expect(preview).toHaveAttribute('aria-busy', 'false');
+        await expect(preview.getByRole('img', { name: `Page 2 of ${title}` })).toBeVisible();
+        await page.emulateMedia({ media: 'print' });
+        await expect(preview).toBeHidden();
+        await page.emulateMedia({ media: 'screen' });
+        await page.reload();
+        await expect(page.getByRole('document', { name: `${title} PDF preview` })).toHaveAttribute('aria-busy', 'false');
+        await page.getByRole('link', { name: 'Back to Resources' }).click();
       }
-      await expect(page.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible();
-      await page.getByRole('link', { name: 'Events', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await (await openPrimaryNavigation(page)).getByRole('link', { name: 'Events', exact: true }).click();
       await expect(page.getByText('Trail Cleanup')).toBeVisible();
       await page.goBack();
-      await expect(page).toHaveURL(/\/documents$/);
+      await expect(page).toHaveURL(/\/resources$/);
     }
   }
   expect(documentRequests).toEqual([]);
+  expect(previewErrors).toEqual([]);
 });
 
 test('signed-in visitor can create an account, RSVP, and post safely', async ({ page }) => {
@@ -189,7 +366,9 @@ test('signed-in visitor can create an account, RSVP, and post safely', async ({ 
   });
 
   await page.getByRole('link', { name: 'Events', exact: true }).click();
-  await page.getByRole('button', { name: /rsvp/i }).click();
+  await page.getByRole('button', { name: 'View event', exact: true }).click();
+  await page.getByRole('button', { name: 'Register for this event' }).click();
+  await page.getByRole('button', { name: /rsvp with a site account/i }).click();
   await page.getByRole('button', { name: /confirm rsvp/i }).click();
   await expect(page.getByRole('button', { name: /going/i })).toBeVisible();
 
@@ -518,9 +697,9 @@ test('account auth enforces password limits and supports reset, change, and fres
   await page.getByRole('button', { name: /account menu/i }).click();
   await page.getByRole('button', { name: /my profile/i }).click();
   await expect(page.getByRole('heading', { name: /account settings/i })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /upload a document/i })).toBeVisible();
-  await expect(page.locator('input[type="file"]')).toHaveCount(1);
-  await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: /documents/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /upload a document/i })).toHaveCount(0);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: /documents/i })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.getByText(/reset email sent\. check your inbox/i)).toBeVisible();
@@ -582,18 +761,20 @@ test('home shows current activity and supports voting and RSVP on desktop and mo
   const join = page.getByRole('region', { name: 'Join the effort' });
   const goals = page.getByRole('region', { name: 'Our Goals' });
   const area = page.getByRole('region', { name: 'Service Area' });
-  await expect(join.locator('form')).toHaveCount(2);
+  const updates = page.getByRole('region', { name: 'Announcements & newsletters' });
+  await expect(join.locator('form')).toHaveCount(1);
   await expect.poll(async () => {
-    const [missionBox, eventsBox, pollsBox, goalsBox, areaBox, joinBox] = await Promise.all(
-      [mission, events, polls, goals, area, join].map(locator => locator.boundingBox()),
+    const [missionBox, eventsBox, pollsBox, goalsBox, areaBox, updatesBox, joinBox] = await Promise.all(
+      [mission, events, polls, goals, area, updates, join].map(locator => locator.boundingBox()),
     );
-    if (!missionBox || !eventsBox || !pollsBox || !goalsBox || !areaBox || !joinBox) return false;
+    if (!missionBox || !eventsBox || !pollsBox || !goalsBox || !areaBox || !updatesBox || !joinBox) return false;
     return eventsBox.x > missionBox.x
       && pollsBox.x === eventsBox.x
       && pollsBox.y > eventsBox.y
       && areaBox.x === missionBox.x
       && goalsBox.x > areaBox.x
-      && joinBox.y > goalsBox.y
+      && updatesBox.y > goalsBox.y
+      && joinBox.y > updatesBox.y
       && areaBox.y - (missionBox.y + missionBox.height) < 80;
   }).toBe(true);
   await expect(events.getByRole('heading', { name: 'Neighborhood Creek Cleanup' })).toBeVisible();
@@ -618,9 +799,11 @@ test('home shows current activity and supports voting and RSVP on desktop and mo
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('home-mobile.png'), fullPage: true });
 
-  await events.getByRole('button', { name: 'RSVP', exact: true }).click();
+  await events.getByRole('button', { name: 'View event', exact: true }).click();
+  await page.getByRole('button', { name: 'Register for this event' }).click();
+  await page.getByRole('button', { name: /rsvp with a site account/i }).click();
   await expect(page.getByRole('dialog', { name: 'Sign In', exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/events\/upcoming$/);
 });
 
 test('sign-in failures stay friendly and recoverable', async ({ page }) => {
@@ -684,3 +867,172 @@ for (const votingMode of ['multiple', 'ranked']) {
     await page.screenshot({ path: testInfo.outputPath(`${votingMode}-desktop.png`), fullPage: true });
   });
 }
+
+async function seedGuestEvent(registration = {}) {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc('events/event-1').update({ date: '2099-06-15', time: '10:00',
+      registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true, endTime: '12:00', ...registration } });
+  });
+}
+
+test('guest event retries a lost success response without duplicating consent, dates, or capacity', async ({ page }) => {
+  await seedGuestEvent();
+  const payloads: any[] = [];
+  let originalRecord: any;
+  await page.route('**/submitGuestEventRegistration', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    payloads.push(route.request().postDataJSON().data);
+    if (payloads.length !== 1) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await testEnv.withSecurityRulesDisabled(async context => {
+      originalRecord = (await context.firestore().doc(`guestEventRegistrations/${payloads[0].requestId}`).get()).data();
+    });
+    await route.abort('failed');
+  });
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  const before = Date.now();
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('alert')).toBeVisible();
+  await expect(form.getByRole('textbox', { name: 'First Name', exact: true })).toHaveValue('Guest');
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+  expect(payloads).toHaveLength(2);
+  expect(payloads[0]).toEqual(payloads[1]);
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const records = await db.collection('guestEventRegistrations').get();
+    expect(records.size).toBe(1);
+    const saved = records.docs[0].data();
+    expect(saved).toEqual(originalRecord);
+    expect(saved.consent).toMatchObject({ platformLiability: true, apfWaiver: true, adultMinorRelease: true, acceptedAt: saved.submittedAt });
+    expect(Date.parse(saved.submittedAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(saved.submittedAt)).toBeLessThanOrEqual(Date.now());
+    expect((await db.doc('guestEventRegistrationState/event-1').get()).data().count).toBe(1);
+  });
+});
+
+test('guest event blocks duplicate submits while pending and keeps receipt available when download fails', async ({ page }) => {
+  await seedGuestEvent();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let submissions = 0;
+  await page.route('**/submitGuestEventRegistration', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    submissions++;
+    await gate;
+    await route.continue();
+  });
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('button', { name: 'Saving registration…' })).toBeDisabled();
+  await form.locator('form').evaluate((element: HTMLFormElement) => { element.requestSubmit(); element.requestSubmit(); });
+  release();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+  expect(submissions).toBe(1);
+  const receipt = await form.getByRole('textbox', { name: 'Registration receipt' }).inputValue();
+  await page.evaluate(() => { (window as any).savedObjectURL = URL.createObjectURL; URL.createObjectURL = () => { throw new Error('Test download blocked'); }; });
+  await form.getByRole('button', { name: 'Save private receipt' }).click();
+  await expect(form.getByRole('alert')).toContainText('Copy the receipt and private deletion code');
+  await expect(form.getByRole('textbox', { name: 'Registration receipt' })).toHaveValue(receipt);
+  await page.evaluate(() => { URL.createObjectURL = (window as any).savedObjectURL; delete (window as any).savedObjectURL; });
+  const download = page.waitForEvent('download');
+  await form.getByRole('button', { name: 'Save private receipt' }).click();
+  expect((await download).suggestedFilename()).toBe('tillery-event-receipt.txt');
+});
+
+test('guest event recovers from a full event without losing participant details', async ({ page }) => {
+  await seedGuestEvent({ participantsNeeded: 1 });
+  await testEnv.withSecurityRulesDisabled(context => context.firestore().doc('guestEventRegistrationState/event-1').set({ count: 1 }));
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('alert')).toContainText('not enough');
+  await expect(form.getByRole('textbox', { name: 'Email', exact: true })).toHaveValue('guest@example.test');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    expect((await context.firestore().collection('guestEventRegistrations').get()).size).toBe(0);
+    await context.firestore().doc('guestEventRegistrationState/event-1').update({ count: 0 });
+  });
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+});
+
+test('guest event minor fields remain independent, removal is precise, and the ten-minor limit is enforced', async ({ page }) => {
+  await seedGuestEvent();
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  for (let i = 0; i < 10; i++) await form.getByRole('button', { name: 'Add a minor' }).click();
+  await expect(form.getByRole('button', { name: 'Add a minor' })).toBeDisabled();
+  await form.getByRole('group', { name: 'Minor 2', exact: true }).getByRole('textbox', { name: 'First Name', exact: true }).fill('Retained');
+  await form.getByRole('button', { name: 'Remove minor 1', exact: true }).click();
+  await expect(form.getByRole('group', { name: 'Minor 1', exact: true }).getByRole('textbox', { name: 'First Name', exact: true })).toHaveValue('Retained');
+  await expect(form.getByRole('button', { name: 'Add a minor' })).toBeEnabled();
+  for (let i = 9; i > 1; i--) await form.getByRole('button', { name: `Remove minor ${i}`, exact: true }).click();
+  await fillGuestParticipant(form.getByRole('group', { name: 'Minor 1', exact: true }), 'Retained');
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('2 participants registered');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const saved = (await context.firestore().collection('guestEventRegistrations').get()).docs[0].data();
+    expect(saved.minors).toHaveLength(1);
+    expect(saved.minors[0]).toMatchObject({ firstName: 'Retained', platformLiability: true, apfWaiver: true, adultMinorRelease: true });
+  });
+});
+
+test('guest event deletion preserves the private code after an outage and allows a safe retry', async ({ page }) => {
+  await seedGuestEvent();
+  const form = await openLocalGuestForm(page);
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+  const id = await form.getByRole('textbox', { name: 'Registration receipt' }).inputValue();
+  const code = await form.getByRole('textbox', { name: 'Private deletion code' }).inputValue();
+  await page.goto('/privacy');
+  await failCallableOnce(page, 'requestGuestEventDeletion');
+  const deletion = page.getByRole('region', { name: 'Delete a guest event registration' });
+  await deletion.getByRole('textbox', { name: 'Registration receipt' }).fill(id);
+  await deletion.getByRole('textbox', { name: 'Private deletion code' }).fill(code);
+  await expect(deletion.getByRole('button', { name: 'Request deletion' })).toBeDisabled();
+  await deletion.getByRole('checkbox').check();
+  await deletion.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(deletion.getByRole('alert')).toBeVisible();
+  await expect(deletion.getByRole('textbox', { name: 'Private deletion code' })).toHaveValue(code);
+  await testEnv.withSecurityRulesDisabled(async context => expect((await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data().status).toBe('registered'));
+  await deletion.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(deletion.getByRole('status')).toContainText('your deletion request is now with the organizers');
+  await expect(deletion.getByRole('textbox', { name: 'Private deletion code' })).toHaveValue('');
+  await testEnv.withSecurityRulesDisabled(async context => expect((await context.firestore().doc(`guestEventRegistrations/${id}`).get()).data().status).toBe('deletion-requested'));
+});
+
+test('guest event handles missing events and unavailable images without hiding registration', async ({ page }) => {
+  await page.goto('/events/missing-event');
+  await expect(page.getByText(/That event is no longer available/)).toBeVisible();
+  await seedGuestEvent();
+  await testEnv.withSecurityRulesDisabled(context => context.firestore().doc('events/event-1').update({
+    images: [{ id: 'missingphoto', storagePath: 'events/event-1/missingphoto.png', caption: 'Unavailable cover' }], coverImageId: 'missingphoto',
+  }));
+  const form = await openLocalGuestForm(page);
+  await expect(page.getByRole('img', { name: 'Unavailable cover (image unavailable)' })).toBeVisible();
+  await fillGuestParticipant(form.getByRole('group', { name: 'Your details' }));
+  await form.getByRole('button', { name: 'Submit registration' }).click();
+  await expect(form.getByRole('status')).toContainText('Your registration has been saved');
+});
+
+
+test('guest event GivePulse option opens the configured event without creating a local registration', async ({ page, context }) => {
+  const url = 'https://www.givepulse.com/event/171043-preview';
+  await seedGuestEvent({ givePulseUrl: url });
+  await context.route(url, route => route.fulfill({ contentType: 'text/html', body: '<h1>GivePulse navigation test</h1>' }));
+  await page.goto('/events/event-1');
+  const options = page.getByRole('complementary', { name: 'Event registration' });
+  await options.getByRole('button', { name: 'Register for this event' }).click();
+  const popupPending = page.waitForEvent('popup');
+  await options.getByRole('link', { name: /Register on GivePulse.*preferred/ }).click();
+  const popup = await popupPending;
+  await expect(popup).toHaveURL(url);
+  expect(await popup.evaluate(() => window.opener === null)).toBe(true);
+  await expect(page.getByRole('region', { name: 'Register here' })).toHaveCount(0);
+  await testEnv.withSecurityRulesDisabled(async dbContext => expect((await dbContext.firestore().collection('guestEventRegistrations').get()).size).toBe(0));
+  await popup.close();
+});

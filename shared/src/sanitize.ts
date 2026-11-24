@@ -1,4 +1,5 @@
 // Input sanitization and security utilities.
+import { validateEventRegistration, type EventRegistration } from './guestEvents';
 
 export const LIMITS = {
   name: 80,
@@ -50,6 +51,7 @@ export type PostFormInput = {
 };
 
 export type EventFormInput = {
+  registration?: unknown;
   title?: unknown;
   date?: unknown;
   time?: unknown;
@@ -264,6 +266,7 @@ export function sanitizePostForm(data: PostFormInput): { title: string; content:
 }
 
 export function sanitizeEventForm(data: EventFormInput): {
+  registration?: EventRegistration;
   title: string;
   date: unknown;
   time: string;
@@ -278,6 +281,7 @@ export function sanitizeEventForm(data: EventFormInput): {
     time: enforceLimit(sanitizeText(data.time), LIMITS.eventTime),
     location: enforceLimit(sanitizeText(data.location), LIMITS.eventLocation),
     description: enforceLimit(sanitizeMultiline(data.description), LIMITS.eventDescription),
+    ...(data.registration !== undefined ? { registration: validateEventRegistration(data.registration, data.date, data.time) } : {}),
     lat: typeof data.lat === 'number' && data.lat >= -90 && data.lat <= 90 ? data.lat : null,
     lng: typeof data.lng === 'number' && data.lng >= -180 && data.lng <= 180 ? data.lng : null,
   };

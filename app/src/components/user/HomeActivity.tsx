@@ -1,6 +1,6 @@
 import { logError } from '../../utils/logError';
 import { useEffect, useState } from 'react';
-import { BarChart3, Calendar, Loader2 } from 'lucide-react';
+import { BarChart3, Calendar, ExternalLink, Loader2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { fetchPolls, type PollView } from '../../services/polls';
 import { currentPolls, upcomingEvents } from '../../utils/homeActivity';
@@ -76,6 +76,18 @@ export default function HomeActivity() {
 
   return (
     <aside aria-label="Community activity" className="min-w-0 space-y-6 xl:col-start-2 xl:row-start-1 xl:row-span-2">
+      <section aria-labelledby="home-givepulse-heading" className="min-w-0 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+        <h2 id="home-givepulse-heading" className="text-lg font-semibold text-gray-800">Our GivePulse page</h2>
+        <p className="mt-2 text-sm text-gray-600">
+          You can sign up through our group page on GivePulse, or use the guest sign-up on events that offer it here. GivePulse also lists other volunteer groups and events around Austin.
+        </p>
+        <a href="https://www.givepulse.com/group/2211019-Friends-of-Tillery-Fields"
+          target="_blank" rel="noopener noreferrer"
+          className="mt-3 inline-flex items-start gap-2 rounded text-sm font-medium text-teal-700 underline underline-offset-4 hover:text-teal-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-700">
+          <span>Visit Friends of Tillery Fields on GivePulse<span className="sr-only"> (opens in a new tab)</span></span>
+          <ExternalLink size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+        </a>
+      </section>
       <section aria-labelledby="home-events-heading" className="min-w-0 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 id="home-events-heading" className="flex items-center gap-2 text-xl font-bold text-gray-800">
@@ -83,7 +95,7 @@ export default function HomeActivity() {
           </h2>
           <AppLink to={pathForPage('events')} className="text-sm font-medium text-teal-700 underline underline-offset-4">All events</AppLink>
         </div>
-        <p className="mb-4 text-sm text-gray-600">Join a cleanup or meet your neighbors. RSVP right here.</p>
+        <p className="mb-4 text-sm text-gray-600">Open an event for details and sign-up options, including guest registration where available.</p>
         {upcoming.length === 0
           ? <p className="rounded-xl bg-gray-50 p-5 text-sm text-gray-500">No upcoming events are scheduled. Check back soon for our next gathering.</p>
           : <div className="space-y-4">{upcoming.map(event => <EventCard key={event.id} event={event} />)}</div>}

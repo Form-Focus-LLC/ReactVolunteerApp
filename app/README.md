@@ -59,19 +59,53 @@ when displayed/exported; no migration of stored logs is required. Clear filters
 and use **Load all** to search beyond the recent entries. New live entries keep
 appearing after history is loaded.
 
-## Document feature launch gate
+## Founding documents
 
-Public documents are temporarily disabled in production builds, including the
-stable `dev` Hosting preview, while the PDF rendering issue is investigated.
-`src/features.ts` enables them only on the local Vite development server.
-Deployed builds omit the Documents navigation, viewer, profile uploads, and
-document listing requests; old document page URLs redirect to Home.
+Resources links to site preview pages for the Restoration Plan and signed Adopt A
+Creek Agreement. The original PDF bytes are copied into
+`src/assets/founding-documents/`. Vite emits content-hashed PDF URLs in `/assets/`,
+served by Firebase Hosting with a one-year immutable cache policy. The PDFs are
+requested only when a visitor opens a preview; the preview fetches the PDF from
+the same origin and renders it with the existing PDF.js component. It has no
+download or print controls, and the preview is hidden in print layouts. This
+hides the normal controls but cannot prevent saving a public PDF or taking a
+screenshot. These previews do not use Firebase Storage or the document-content
+callable. Serving the bytes still uses Hosting transfer.
 
-Admin document and Storage maintenance remain available. This is a UI feature
-gate, not a privacy change: it does not delete files, unpublish documents, revoke
-download URLs, or change Firebase permissions. Repair and verify PDF rendering
-before removing the gate. Production-build E2E tests cover the disabled state;
-unit/integration tests retain coverage for local document functionality.
+`src/features.ts` disables the public Documents navigation, viewer, profile
+uploads, and document listing requests in every build. Old document page URLs
+redirect to Resources. Admin document and Storage maintenance remain available;
+existing stored records, objects, and permissions are unchanged. Tests for
+retained document functionality explicitly enable the legacy feature.
+
+## Public navigation
+
+The header uses one compact row. Below 1024px, the menu button opens a left-side
+navigation drawer; wider windows show the links inline. The drawer closes on
+link selection, Escape, backdrop click, or expansion to desktop width. Native
+dialog behavior contains focus and restores it to the menu button on dismissal.
+PDF previews retain page navigation without the retired text-extraction control.
+
+## Browser coverage for public resources and navigation
+
+| Area | Happy paths | Failure and recovery paths |
+| --- | --- | --- |
+| Founding documents | Both unchanged PDFs render, change pages, reload, and open from their hrefs in new tabs; desktop/mobile views and print hiding are checked. | HTTP 503, HTML fallback, and network failures recover through Try again; corrupt PDFs show an error and allow returning to another document; leaving a pending request aborts it without a stale error. |
+| Document routes | Old collection/detail bookmarks reach Resources. | Unknown and encoded invalid document IDs render Resources without fetching arbitrary files. |
+| Header and drawer | Compact desktop header; drawer at tablet/phone widths; active links, focus containment/restoration, Escape, close button, backdrop, and link selection. | A failed page backend does not block navigation; browser history and crossing the exact 1024px breakpoint close the drawer and release scroll locking. |
+| Document controls and requests | PDF page navigation remains available. | Download, print, and retired text-extraction controls stay absent; no Storage or document-content/list callable requests occur in the resource recovery suite. |
+
+The cases live in `tests/e2e/public-resources.spec.ts`,
+`tests/e2e/volunteer-journey.spec.ts`, and `tests/e2e/accessibility.spec.ts`.
+The `public-resources` suite is a required CI browser job and is included in the
+successful-run attestation before a deployment can be reused.
+
+Staging runs the blocking CI checks. Its automatic preview deployment is opt-in
+through the repository variable `STAGING_AUTODEPLOY_ENABLED=true` and requires a
+deployment identity authorized for the staging branch/environment. Authorized
+operators can publish the tested revision with
+`FIREBASE_PROJECT_ID=tillerystreettrail-dev node scripts/deploy-development.mjs --apply --hosting-only --preview-channel=staging`.
+This targets only the isolated development project's Hosting preview channel.
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 

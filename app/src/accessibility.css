@@ -11,6 +11,10 @@ button { min-height: 24px; min-width: 24px; }
 .panel-dialog[open] { display: flex; align-items: safe center; justify-content: center; }
 .panel-dialog::backdrop { background: rgb(0 0 0 / 50%); }
 .panel-dialog > div { max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.navigation-drawer { margin: 0; padding: 0; border: 0; width: min(20rem, calc(100vw - 3rem)); height: 100dvh; max-width: 100vw; max-height: 100dvh; }
+.navigation-drawer[open] { display: flex; animation: navigation-drawer-enter 180ms ease-out; }
+.navigation-drawer::backdrop { background: rgb(0 0 0 / 45%); }
+@keyframes navigation-drawer-enter { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

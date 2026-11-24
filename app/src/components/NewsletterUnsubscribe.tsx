@@ -30,7 +30,7 @@ export default function NewsletterUnsubscribe() {
       <h1 className="text-2xl font-bold">Newsletter preferences</h1>
       {done ? <p role="status">You’ve been unsubscribed from newsletters. Separately requested event reminders are unchanged.</p>
         : !valid ? <p role="alert">Open the unsubscribe link in your newsletter to change your preference.</p>
-          : <><p>Stop receiving Friends of Tillery Street newsletters? Separately requested event reminders will stay enabled.</p>
+          : <><p>Stop receiving Friends of Tillery Fields newsletters? Separately requested event reminders will stay enabled.</p>
             <button disabled={busy} onClick={unsubscribe} className="rounded-lg bg-emerald-800 px-4 py-3 text-white disabled:opacity-50">{busy ? 'Saving…' : 'Unsubscribe from newsletters'}</button></>}
       {error && <p role="alert">{error}</p>}
       <a href="/" className="block underline">Return to the website</a>

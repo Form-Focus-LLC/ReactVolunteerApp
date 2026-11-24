@@ -37,7 +37,7 @@
   "scripts": {
     "verify:config": "node scripts/verify-emulator-config.mjs",
     "verify:preview-domains": "node scripts/verify-preview-domain-policy.mjs",
-    "verify:runtime-identities": "node scripts/verify-runtime-identities.mjs",
+    "verify:runtime-identities": "node scripts/verify-runtime-identities.mjs && node scripts/deploy-security-functions.mjs",
     "verify:storage-auth": "node scripts/verify-storage-runtime-auth.mjs",
     "audit:production": "npm audit --omit=dev && npm --prefix functions audit --omit=dev --workspaces=false",
     "lint": "npm run lint --workspace app && npm run lint --workspace functions",

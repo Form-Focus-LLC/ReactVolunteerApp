@@ -45,7 +45,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('home activity cards', () => {
-  it('shows upcoming events in date order and supports RSVP without leaving home', async () => {
+  it('shows upcoming events in date order and opens event details before registration', async () => {
     mocks.ctx.events = [
       { id: 'later', title: 'Native planting', date: '2026-09-20', time: '10 AM', location: 'Pond' },
       { id: 'past', title: 'Old cleanup', date: '2026-09-13' },
@@ -56,8 +56,9 @@ describe('home activity cards', () => {
     expect(within(events).getAllByRole('heading', { level: 3 }).map(item => item.textContent))
       .toEqual(['Creek cleanup', 'Native planting']);
     expect(screen.queryByText('Old cleanup')).not.toBeInTheDocument();
-    await userEvent.click(within(events).getAllByRole('button', { name: 'RSVP' })[0]);
-    expect(mocks.ctx.toggleRsvp).toHaveBeenCalledWith('today');
+    await userEvent.click(within(events).getAllByRole('button', { name: 'View event' })[0]);
+    expect(mocks.ctx.goToEvent).toHaveBeenCalledWith('today');
+    expect(mocks.ctx.toggleRsvp).not.toHaveBeenCalled();
     expect(mocks.ctx.navigate).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'All events' })).toHaveAttribute('href', '/events');
     await screen.findByText(/no polls are open/i);

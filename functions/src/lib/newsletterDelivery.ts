@@ -9,7 +9,7 @@ import { mailingAddressIndexRef, mailingRecordId } from './mailingContacts';
 import { mailingEligibility } from '../../../shared/src/mailingAudience';
 import { mailingSuppressed, newsletterSuppressionScope } from '../../../shared/src/mailingPolicy';
 import { sanitizeEmail } from '../shared';
-import { brevo, BrevoFailure, newsletterConfigured, newsletterEmulated, newsletterHtml, newsletterSender, type NewsletterContent } from './brevoCampaigns';
+import { brevo, BrevoFailure, newsletterConfigured, newsletterEmulated, newsletterHtml, newsletterReplyTo, newsletterSender, type NewsletterContent } from './brevoCampaigns';
 
 export const deliverySettings = () => db.doc('systemState/newsletterDelivery');
 export const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -195,6 +195,7 @@ export async function createSubscriberCampaign(content: NewsletterContent, id: s
   if (!count) throw new BrevoFailure(true, 'No eligible newsletter recipients remain.');
   const campaign = await brevo<{ id: number }>('emailCampaigns', {
     name: `Newsletter ${id}`, sender: newsletterSender, subject: content.subject,
+    replyTo: newsletterReplyTo,
     htmlContent: subscriberNewsletterHtml(content), recipients: { listIds: [list.id] },
     mirrorActive: false,
   });

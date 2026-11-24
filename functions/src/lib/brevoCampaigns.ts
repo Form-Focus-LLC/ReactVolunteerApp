@@ -11,8 +11,9 @@ export const brevoApiKey = process.env.WATERSHED_NEWSLETTERS_ENABLED === 'true'
   ? defineSecret('BREVO_API_KEY') : undefined;
 export const newsletterSecrets = brevoApiKey ? [brevoApiKey] : [];
 export const newsletterSender = {
-  name: 'Friends of Tillery Street', email: 'no-reply@tillerystreetvolunteers.org',
+  name: 'Friends of Tillery Fields', email: 'no-reply@tillerystreetvolunteers.org',
 };
+export const newsletterReplyTo = 'tilleryvolunteeradmin@gmail.com';
 export const newsletterEmulated = () => process.env.FUNCTIONS_EMULATOR === 'true';
 export const newsletterConfigured = () => newsletterEmulated() || !!brevoApiKey?.value().trim();
 
@@ -108,6 +109,7 @@ export async function createNewsletterTest(content: NewsletterContent, requestId
   if (newsletterEmulated()) return 1;
   const result = await brevo<{ id: number }>('emailCampaigns', {
     name: `[TEST ${projectId}] ${requestId}`, sender: newsletterSender,
+    replyTo: newsletterReplyTo,
     subject: `[TEST] ${content.subject}`, htmlContent: newsletterHtml(content),
     // Deliberately no recipients, schedule or sendNow endpoint in this release.
   });

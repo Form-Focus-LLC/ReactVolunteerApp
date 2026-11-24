@@ -1,14 +1,28 @@
 // components/admin/AdminEvents.tsx
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Calendar, Edit2, ExternalLink, Flag, Images, MessageSquare, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '@runtime/app-context';
 import AdminEventImages from './AdminEventImages';
 import EventComments from '../events/EventComments';
+import AdminGuestRegistrations from './AdminGuestRegistrations';
 
 export default function AdminEvents() {
   const { events, openNewEvent, openEditEvent, deleteEvent, goToEvent, eventCommentReports = [] } = useApp();
   const [imagesFor, setImagesFor] = useState('');
   const [commentsFor, setCommentsFor] = useState('');
+  const [guestsFor, setGuestsFor] = useState('');
+  const [deletingEventId, setDeletingEventId] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const pendingDelete = useRef(false);
+  async function removeEvent(id: string) {
+    if (pendingDelete.current) return;
+    pendingDelete.current = true;
+    setDeletingEventId(id);
+    setDeleteError('');
+    try { await deleteEvent(id); }
+    catch { setDeleteError('Could not delete event. Please try again.'); }
+    finally { pendingDelete.current = false; setDeletingEventId(''); }
+  }
 
   const reportsByEvent = (eventId: string) => (eventCommentReports || []).filter(
     report => report.eventId === eventId && report.status !== 'resolved',
@@ -31,6 +45,7 @@ export default function AdminEvents() {
       </div>
 
       <div className="space-y-4 p-6">
+        {deleteError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{deleteError}</p>}
         {events.map((event) => {
           const images = Array.isArray(event.images) ? event.images : [];
           return (
@@ -55,6 +70,7 @@ export default function AdminEvents() {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setGuestsFor(current => current === event.id ? '' : event.id)} aria-expanded={guestsFor === event.id} className="rounded-lg px-3 py-2 text-sm text-teal-700 hover:bg-teal-50">Guest registrations</button>
                   <button
                     type="button"
                     onClick={() => setImagesFor(current => (current === event.id ? '' : event.id))}
@@ -88,7 +104,8 @@ export default function AdminEvents() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteEvent(event.id)}
+                    onClick={() => void removeEvent(event.id)}
+                    disabled={!!deletingEventId}
                     aria-label={`Delete ${event.title}`}
                     className="rounded-lg p-2 text-red-500 hover:bg-red-50"
                   >
@@ -98,6 +115,7 @@ export default function AdminEvents() {
               </div>
 
               {imagesFor === event.id && <AdminEventImages event={event} />}
+              {guestsFor === event.id && <AdminGuestRegistrations key={event.id} eventId={event.id} />}
               {commentsFor === event.id && (
                 <>
                   {reportsByEvent(event.id).length > 0 && (

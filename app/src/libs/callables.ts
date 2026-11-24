@@ -5,8 +5,12 @@ export const deleteOwnAccountDataFn = httpsCallable(functions, 'deleteOwnAccount
 export const submitVolunteerSignupFn = httpsCallable(functions, 'submitVolunteerSignup');
 export const subscribeMailingListFn = httpsCallable(functions, 'subscribeMailingList');
 export const submitProfileMessageFn = httpsCallable(functions, 'submitProfileMessage');
+export const submitFeedbackFn = httpsCallable(functions, 'submitFeedback');
 export const submitRsvpFn = httpsCallable(functions, 'submitRsvp');
 export const cancelRsvpFn = httpsCallable(functions, 'cancelRsvp');
+export const submitGuestEventRegistrationFn = httpsCallable(functions, 'submitGuestEventRegistration');
+export const requestGuestEventDeletionFn = httpsCallable(functions, 'requestGuestEventDeletion');
+export const manageGuestEventRegistrationsFn = httpsCallable(functions, 'manageGuestEventRegistrations');
 export const submitForumPostFn = httpsCallable(functions, 'submitForumPost');
 export const submitReplyFn = httpsCallable(functions, 'submitReply');
 export const castVoteFn = httpsCallable(functions, 'castVote');
@@ -48,6 +52,7 @@ export const saveAdminUserProfileFn = httpsCallable(functions, 'saveAdminUserPro
 export const adminAnonymizeForumPostsFn = httpsCallable(functions, 'adminAnonymizeForumPosts');
 export const adminDeleteUserDataFn = httpsCallable(functions, 'adminDeleteUserData', { timeout: 540_000 });
 export const replyToProfileMessageFn = httpsCallable(functions, 'replyToProfileMessage');
+export const markFeedbackReviewedFn = httpsCallable(functions, 'markFeedbackReviewed');
 export const saveSiteContentFn = httpsCallable(functions, 'saveSiteContent');
 export const recordAdminLogsExportFn = httpsCallable(functions, 'recordAdminLogsExport');
 
@@ -95,6 +100,10 @@ export const manageEmailScheduleFn = httpsCallable(functions, 'manageEmailSchedu
 export const saveNewsletterDraftFn = httpsCallable(functions, 'saveNewsletterDraft');
 export const sendNewsletterTestFn = httpsCallable(functions, 'sendNewsletterTest', { timeout: 130_000 });
 export const sendNewsletterFn = httpsCallable(functions, 'sendNewsletter', { timeout: 550_000 });
+export const listPublicUpdatesFn = httpsCallable(functions, 'listPublicUpdates');
+export const publishAnnouncementFn = httpsCallable(functions, 'publishAnnouncement');
+export const publishNewsletterToSiteFn = httpsCallable(functions, 'publishNewsletterToSite');
+export const unpublishPublicUpdateFn = httpsCallable(functions, 'unpublishPublicUpdate');
 
 // FunctionsError.message carries the server-side HttpsError message.
 export function callableErrorMessage(err: unknown, fallback: string): string {

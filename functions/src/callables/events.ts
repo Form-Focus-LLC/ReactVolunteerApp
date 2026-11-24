@@ -17,6 +17,7 @@ export const submitRsvp = observedOnCall('submitRsvp', 'functions/src/callables/
 
   const eventSnap = await db.collection('events').doc(eventId).get();
   if (!eventSnap.exists) throw new HttpsError('not-found', 'Event not found.');
+  if (eventSnap.data()?.registration?.guestEnabled) throw new HttpsError('failed-precondition', 'Use this event’s guest registration form or GivePulse link.');
 
   const clean = sanitizeRsvpForm(request.data ?? {});
   if (!clean.name) throw new HttpsError('invalid-argument', 'Please enter a valid name.');
@@ -35,6 +36,10 @@ export const submitRsvp = observedOnCall('submitRsvp', 'functions/src/callables/
   }
   const ref = db.collection('rsvps').doc();
   await db.runTransaction(async tx => {
+    const currentEvent = await tx.get(eventSnap.ref);
+    if (!currentEvent.exists || currentEvent.data()?.deleting) throw new HttpsError('not-found', 'Event no longer available.');
+    if (currentEvent.data()?.registration?.cancelled) throw new HttpsError('failed-precondition', 'This event has been cancelled.');
+    if (currentEvent.data()?.registration?.guestEnabled) throw new HttpsError('failed-precondition', 'Use this event’s guest registration form or GivePulse link.');
     const dup = await tx.get(db.collection('rsvps').where('userId', '==', uid).where('eventId', '==', eventId).limit(1));
     if (!dup.empty) throw new HttpsError('already-exists', 'You have already RSVPed to this event.');
     const schedule = emailSchedules().doc(reminderScheduleId(eventId, uid));

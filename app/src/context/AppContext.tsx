@@ -1,3 +1,4 @@
+import { DEFAULT_EVENT_REGISTRATION, eventClockTime } from '@watershed/shared';
 // context/AppContext.jsx
 import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -52,7 +53,7 @@ import {
   approvePendingForumReplyFn, deletePendingForumReplyFn,
   deleteOverlayFn, toggleOverlayPublishedFn, approveOverlayUploadFn, rejectOverlayUploadFn,
   deleteOverlayUploadFn, toggleUserModerationFn, saveAdminUserProfileFn,
-  adminAnonymizeForumPostsFn, adminDeleteUserDataFn, replyToProfileMessageFn,
+  adminAnonymizeForumPostsFn, adminDeleteUserDataFn, replyToProfileMessageFn, markFeedbackReviewedFn,
 } from '../libs/callables';
 
 const AppContext = createContext<any>(null);
@@ -142,11 +143,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [hiddenGroupIds, setHiddenGroupIds] = useState([]);
   const [hiddenItemKeys, setHiddenItemKeys] = useLocalStorageState('hiddenItemKeys', []);
 
-  const [form, setForm] = useState({ name: '', email: '', phone: '' });
+  const [form, setForm] = useState({ name: '', email: '', phone: '', newsletterOptIn: false });
   const [mailForm, setMailForm] = useState('');
   const [authForm, setAuthForm] = useState({ email: '', password: '', confirmPassword: '' });
   const [rsvpForm, setRsvpForm] = useState({ eventId: null, name: '', email: '', comments: '', emailReminder: false });
-  const [eventForm, setEventForm] = useState({
+  const [eventForm, setEventForm] = useState<any>({
     title: '',
     date: '',
     time: '',
@@ -193,6 +194,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [showImportModal, setShowImportModal] = useState(false);
   const [authMode, setAuthMode] = useState('signin');
   const [submitted, setSubmitted] = useState(false);
+  const [signupNotice, setSignupNotice] = useState('');
+  const [newsletterRetryEmail, setNewsletterRetryEmail] = useState('');
+  const [newsletterRetryBusy, setNewsletterRetryBusy] = useState(false);
   const [mailSubmitted, setMailSubmitted] = useState(false);
   const [authError, setAuthError] = useState('');
   const [mfaChallenge, setMfaChallenge] = useState<TotpSignInChallenge | null>(null);
@@ -325,12 +329,42 @@ const handleSignup = async (e) => {
   if (nameCheck.blocked) { setSignupError(`Invalid input: ${nameCheck.reason}`); return; }
   try {
     await runBackendTask('Submitting volunteer signup...', () => submitVolunteerSignupFn(clean));
-    setForm({ name: '', email: '', phone: '' });
+    setForm({ name: '', email: '', phone: '', newsletterOptIn: false });
+    setSignupNotice(form.newsletterOptIn
+      ? 'Thanks for volunteering! Saving your newsletter request...'
+      : 'Thanks for signing up!');
     setSubmitted(true);
-    setTimeout(() => setSubmitted(false), 3000);
+    setNewsletterRetryEmail('');
+    if (form.newsletterOptIn) {
+      try {
+        await runBackendTask('Subscribing to newsletters...', () => subscribeMailingListFn({ email: clean.email }));
+        setSignupNotice('Thanks for volunteering! Your newsletter request was received.');
+      } catch (newsletterError) {
+        setSignupNotice('Thanks for volunteering! Your newsletter request could not be saved.');
+        setNewsletterRetryEmail(clean.email);
+        logError(newsletterError, 'handleSignupNewsletter', { source: 'app/src/context/AppContext.tsx' });
+        return;
+      }
+    }
+    setTimeout(() => setSubmitted(false), 5000);
   } catch (err) {
     setSignupError(callableErrorMessage(err, 'Something went wrong. Please try again.'));
     logError(err, 'handleSignup', { source: 'app/src/context/AppContext.tsx' });
+  }
+};
+
+const handleNewsletterRetry = async () => {
+  if (!newsletterRetryEmail || newsletterRetryBusy) return;
+  setNewsletterRetryBusy(true);
+  try {
+    await runBackendTask('Subscribing to newsletters...', () => subscribeMailingListFn({ email: newsletterRetryEmail }));
+    setNewsletterRetryEmail('');
+    setSignupNotice('Thanks for volunteering! Your newsletter request was received.');
+    setTimeout(() => setSubmitted(false), 5000);
+  } catch (err) {
+    logError(err, 'handleNewsletterRetry', { source: 'app/src/context/AppContext.tsx' });
+  } finally {
+    setNewsletterRetryBusy(false);
   }
 };
 
@@ -806,7 +840,9 @@ const submitReport = async (e) => {
     setEventError('');
     setEventNotice('');
 
-    const clean = sanitizeEventForm(eventForm);
+    let clean: ReturnType<typeof sanitizeEventForm>;
+    try { clean = sanitizeEventForm(eventForm); }
+    catch (error) { setEventError((error as Error).message); return; }
     if (!clean.title) { setEventError('Please enter a valid title.'); return; }
     if (!clean.location) { setEventError('Please enter a valid location.'); return; }
 
@@ -836,7 +872,7 @@ const submitReport = async (e) => {
 
   const deleteEvent = async (id) => {
     try { await runBackendTask('Deleting event...', () => deleteEventFn({ id })); }
-    catch (err) { logError(err, 'deleteEvent', { source: 'app/src/context/AppContext.tsx',  id }); }
+    catch (err) { logError(err, 'deleteEvent', { source: 'app/src/context/AppContext.tsx',  id }); throw err; }
   };
 
   const approveDoc = async (id) => {
@@ -1046,7 +1082,7 @@ const submitReport = async (e) => {
   };
 
   const openNewEvent = () => {
-    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '' });
+    setEventForm({ title: '', date: '', time: '', location: '', lat: null, lng: null, description: '', registration: { ...DEFAULT_EVENT_REGISTRATION, guestEnabled: true } });
     setEditingEventId(null);
     setEventError('');
     setEventNotice('');
@@ -1057,7 +1093,8 @@ const submitReport = async (e) => {
     setEventForm({
       title: evt.title || '',
       date: evt.date || '',
-      time: evt.time || '',
+      time: eventClockTime(evt.time) || evt.time || '',
+      registration: evt.registration,
       location: evt.location || '',
       lat: evt.lat ?? null,
       lng: evt.lng ?? null,
@@ -1164,11 +1201,18 @@ const submitReport = async (e) => {
     await runBackendTask('Sending reply...', () => replyToProfileMessageFn({ id, reply: clean }));
   };
 
+  const markFeedbackReviewed = async (id) => {
+    if (!isAdmin) throw new Error('Admin access is required.');
+    if (!id) throw new Error('Missing feedback.');
+    await runBackendTask('Marking feedback reviewed...', () => markFeedbackReviewedFn({ id }));
+  };
+
   const value = {
     adminSendPasswordReset,
     adminDeleteUserData,
     adminAnonymizeForumPosts,
     replyToProfileMessage,
+    markFeedbackReviewed,
     saveAdminUserProfile,
     runBackendTask,
     backendBusy: backendTasks.length > 0,
@@ -1297,6 +1341,9 @@ const submitReport = async (e) => {
     setAuthMode,
     submitted,
     setSubmitted,
+    signupNotice,
+    newsletterRetryEmail,
+    newsletterRetryBusy,
     mailSubmitted,
     setMailSubmitted,
     authError,
@@ -1356,6 +1403,7 @@ const submitReport = async (e) => {
     cancelMfaSignIn,
     handleSignOut,
     handleSignup,
+    handleNewsletterRetry,
     handleMailingList,
     toggleRsvp,
     handleRsvpSubmit,

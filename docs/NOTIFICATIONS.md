@@ -2,6 +2,8 @@
 
 Members can opt in, per topic, to **push notifications** in their browser (Chrome, Edge, Firefox, Safari; Android; iPhone/iPad after **Add to Home Screen**). The daily digest email code is present, but member email controls and live email delivery are deferred until the sender setup is complete.
 
+Public feedback is also retained in the MFA-admin message inbox. The `notifyFeedbackByEmail` Firestore trigger uses the project's Brevo API key to send a plain-text notification to `tilleryvolunteeradmin@gmail.com` from the verified site sender. If the visitor provides an email address, it is set as Reply-To. This path is independent of newsletter campaign sending and the SMTP digest switch. The feedback document records whether Brevo accepted the notification; if delivery is unavailable or unconfirmed, the admin inbox remains the source of the submission. The trigger does not automatically retry an uncertain provider outcome, avoiding duplicate notifications.
+
 Topics: replies in threads the member started or replied in, new forum posts, and new volunteer events. Everything is off by default. Members manage push under **Profile → Notifications**.
 
 For real-service preview testing, use the separate development project described in [DEVELOPMENT_FIREBASE.md](DEVELOPMENT_FIREBASE.md). Its email delivery stays disabled until its Brevo SMTP key and login are configured; browser push does not depend on email delivery.

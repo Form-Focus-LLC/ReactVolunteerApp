@@ -51,6 +51,82 @@ Functions deploy in batches of ten. If a first deployment is interrupted, verify
 
 ## Desktop administrator preview
 
+### Guest event registration (November 6, 2026)
+
+The single-date volunteer event editor includes Central start/end times, local
+guest capacity, registration open/close times, address notes, cancellation, and
+an optional GivePulse event link. New events offer guest registration; existing
+events retain their previous RSVP flow until an administrator enables it.
+The transfer summary and guest CSV support manual GivePulse entry only. Capacity
+is local to this site and is not synchronized with GivePulse.
+
+The event list links to a details page with a right-side registration panel.
+**Register for this event** reveals the administrator-provided GivePulse event
+hyperlink and **Register here**. GivePulse is marked as preferred. The local form requires first name, last name,
+email (without verification), and three separate unchecked liability agreements.
+**Add a minor** repeats these fields, for a parent or legal guardian to complete.
+The guardian may use their email for the minor. Up to ten minors can be included
+in one registration; each participant consumes one local place atomically.
+
+`submitGuestEventRegistration` validates the entire party, the current consent
+version, a random request ID, and a private deletion code. It requires App Check
+in deployed environments, but no account or email verification. Server dates,
+event snapshots, names, emails, minors, all three agreements, consent version,
+policy URLs, waiver document path and SHA-256, and the deletion-code hash are
+recorded in `guestEventRegistrations`. Names, emails, and codes are not added
+to audit logs. Public rate limits use hashed connection IPs.
+
+The supplied APF adult/minor waiver is shipped unchanged as a versioned static
+PDF in `app/public/agreements/`; the link opens the PDF directly from Hosting.
+It is not uploaded to Firebase Storage or sent through document callables.
+The platform and APF agreement links use the owner-specified GivePulse liability
+URL. Recording these agreements locally does not create a GivePulse profile.
+Previously saved consent versions remain historical records, not new agreements.
+
+The success screen offers a private text-file receipt download containing the
+event, submission date, receipt ID, and deletion code. The file is generated in
+the browser only. The server stores a hash of the code, and the app does not
+automatically persist it in browser storage. Guests should keep the file private.
+
+`requestGuestEventDeletion` accepts the receipt and private code from the privacy
+page. A valid request marks the entire party for review and excludes it from exports;
+invalid or missing records return the same non-identifying response. An MFA
+administrator uses **Events → Guest registrations** to export or delete records,
+including all emails and minor details in that registration and reviewing separately transferred copies. CSV exports contain one row per participant and identify minors and their registrant. Lost-code requests go to the
+administrator by email. Account deletion does not identify guest submissions.
+The organizer roster shows loading and empty states, counts active registrations
+and pending deletion requests separately, and can filter to requests awaiting
+review. Deletion requests appear first in the list.
+
+`guestEventRegistrationState` serializes capacity updates and closes intake
+before event cleanup. `guestEventRegistrationErased` retains only a random
+receipt ID and an `erased` marker to reject stale submission retries. All three
+collections remain behind the existing default-deny Firestore rules, including
+for admin SDK clients in the browser; admin listing/export/deletion is callable
+only. No new Storage objects or custom indexes are required.
+
+Deploy the three new callables together with `saveEvent`, `submitRsvp`, and
+`deleteEvent` before publishing the frontend. They inherit the existing callable
+CORS policy, App Check enforcement, public HTTP invoker, and `tsv-data` runtime
+identity; no additional origin or secret is needed. Use the existing development
+release tooling and runtime-identity/invoker checks. No guest data is sent to
+GivePulse automatically, and this feature has no email or newsletter trigger.
+
+After publishing the dev site, run `node scripts/verify-guest-event-preview.mjs`
+to compare the served build and static waiver with local artifacts and verify
+guest endpoint CORS and missing/invalid App Check denials. This check performs
+no successful registration or deletion writes. See
+[the event security review](security/2026-11-06-event-registration-audit.md) for
+coverage and remaining limitations.
+
+Focused disposable-emulator verification:
+
+```bash
+E2E_FILE=tests/e2e/callable-functions.spec.ts E2E_GREP='guest event' npm run test:e2e
+```
+
+### Desktop launch
+
 From the repository root, launch the desktop app with its browser sign-in page set to dev:
 
 ```bash
@@ -85,7 +161,7 @@ the duplicate-Firebase initialization error.
 
 ## GitHub previews
 
-The `dev` branch CI job uses the `development` GitHub Environment to deploy the dev backend plus its persistent dev site after the quality gate. The operator applied `configure-dev-ci-permissions.mjs --apply` on 2026-10-16, and the first complete GitHub-authenticated deployment passed in [run 38989290564](https://github.com/mjohnsonatx/ReactVolunteerApp/actions/runs/38989290564) for `b169fa59`. Local deployment uses the authenticated operator instead. Its Firebase variables must all reference `tillerystreettrail-dev`, including `VITE_RECAPTCHA_PROVIDER=enterprise`. Google authentication uses the Environment's `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`; no service-account key belongs in the repository. The provider restricts that identity to this repository, `refs/heads/dev`, and the `development` Environment.
+The `dev` branch CI job uses the `development` GitHub Environment to deploy the dev backend plus its persistent dev site after the quality gate. The operator applied `configure-dev-ci-permissions.mjs --apply` on 2026-10-16, and the first complete GitHub-authenticated deployment passed in [run 38989290564](https://github.com/Form-Focus-LLC/ReactVolunteerApp-private-archive/actions/runs/38989290564) (in the private pre-2026-11-23 archive repository) for `b169fa59`. Local deployment uses the authenticated operator instead. Its Firebase variables must all reference `tillerystreettrail-dev`, including `VITE_RECAPTCHA_PROVIDER=enterprise`. Google authentication uses the Environment's `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`; no service-account key belongs in the repository. The provider restricts that identity to this repository, `refs/heads/dev`, and the `development` Environment.
 
 Staging continues to use its existing preview-channel job. Production deployment still requires its separate main-branch workflows.
 
@@ -110,7 +186,7 @@ configuration above resolved the lookup failure without additional IAM grants.
 The build/test CI job runs on GitHub and needs no GCP deployment identity. To enable automatic dev deployment, create these resources in `tillerystreettrail-dev`:
 
 1. The deployment service account `tillery-volunteer-group@tillerystreettrail-dev.iam.gserviceaccount.com`.
-2. A global Workload Identity Pool and GitHub OIDC provider using issuer `https://token.actions.githubusercontent.com`. Its trust condition must require repository `mjohnsonatx/ReactVolunteerApp`, branch `refs/heads/dev`, and subject `repo:mjohnsonatx/ReactVolunteerApp:environment:development` (prefer additionally pinning the immutable repository/owner IDs).
+2. A global Workload Identity Pool and GitHub OIDC provider using issuer `https://token.actions.githubusercontent.com`. Its trust condition must pin repository ID `1469369437`, owner ID `353571132` and repository `Form-Focus-LLC/ReactVolunteerApp`, then require branch `refs/heads/dev` with subject `repo:Form-Focus-LLC@353571132/ReactVolunteerApp@1469369437:environment:development` (GitHub's immutable subject format), or `refs/heads/staging` with the matching `environment:staging` subject.
 3. A `roles/iam.workloadIdentityUser` binding on that service account for the restricted GitHub principal, plus dev-only deployment grants for Hosting, Functions, rules, indexes, and scheduled jobs. Limit `roles/iam.serviceAccountUser` to the six dev runtime accounts, the dev build account, and the legacy App Engine account required by the installed Firebase CLI's deployment precheck. Remove that legacy account's unused Editor grant before permitting CI to act as it. Existing service agents and runtime permissions are provisioned separately; CI does not need project IAM administration or a downloaded service-account key.
 
 Put the provider's full `projects/274454283920/locations/global/workloadIdentityPools/.../providers/...` resource name in `GCP_WORKLOAD_IDENTITY_PROVIDER`, and the deployment account email in `GCP_DEPLOY_SERVICE_ACCOUNT`. Both are GitHub `development` Environment variables. Restrict that Environment to the `dev` branch. Validate the applied role bindings with a deployment under that identity. See [Google's GitHub authentication guide](https://github.com/google-github-actions/auth#workload-identity-federation-through-a-service-account) and [Firebase deployment permissions](https://firebase.google.com/docs/projects/iam/permissions).

@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 
 // Activity cards have their own integration coverage, including data loading and actions.
 vi.mock('../../src/components/user/HomeActivity', () => ({ default: () => <section aria-label="Home activity" /> }));
+vi.mock('../../src/services/publicUpdates', () => ({
+  listPublicUpdates: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+}));
 
 const mocks = vi.hoisted(() => ({
   state: {
@@ -16,14 +19,14 @@ const mocks = vi.hoisted(() => ({
     publishedOverlayGroups: [],
     effectiveVisibleIds: [],
     submitted: false,
+    signupNotice: '',
+    newsletterRetryEmail: '',
+    newsletterRetryBusy: false,
     signupError: '',
-    mailSubmitted: false,
-    mailError: '',
   },
   handleSignup: vi.fn(),
-  handleMailingList: vi.fn(),
+  handleNewsletterRetry: vi.fn(),
   setSignupError: vi.fn(),
-  setMailError: vi.fn(),
   setPage: vi.fn(),
   toggleOverlayGroup: vi.fn(),
   mapProps: [] as any[],
@@ -33,8 +36,7 @@ vi.mock('../../src/context/AppContext', async () => {
   const React = await import('react');
   return {
     useApp: () => {
-      const [form, setForm] = React.useState({ name: '', email: '', phone: '' });
-      const [mailForm, setMailForm] = React.useState('');
+      const [form, setForm] = React.useState({ name: '', email: '', phone: '', newsletterOptIn: false });
       const [openFaq, setOpenFaq] = React.useState(null);
       const [effectiveVisibleIds, setEffectiveVisibleIds] = React.useState(mocks.state.effectiveVisibleIds);
 
@@ -48,6 +50,9 @@ vi.mock('../../src/context/AppContext', async () => {
           setEffectiveVisibleIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
         },
         submitted: mocks.state.submitted,
+        signupNotice: mocks.state.signupNotice,
+        newsletterRetryEmail: mocks.state.newsletterRetryEmail,
+        newsletterRetryBusy: mocks.state.newsletterRetryBusy,
         signupError: mocks.state.signupError,
         form,
         setForm,
@@ -56,15 +61,7 @@ vi.mock('../../src/context/AppContext', async () => {
           event.preventDefault();
           mocks.handleSignup({ ...form });
         },
-        mailSubmitted: mocks.state.mailSubmitted,
-        mailForm,
-        setMailForm,
-        mailError: mocks.state.mailError,
-        setMailError: mocks.setMailError,
-        handleMailingList: (event) => {
-          event.preventDefault();
-          mocks.handleMailingList(mailForm);
-        },
+        handleNewsletterRetry: mocks.handleNewsletterRetry,
         openFaq,
         setOpenFaq,
         setPage: mocks.setPage,
@@ -101,13 +98,13 @@ beforeEach(() => {
   mocks.state.publishedOverlayGroups = [];
   mocks.state.effectiveVisibleIds = [];
   mocks.state.submitted = false;
+  mocks.state.signupNotice = '';
+  mocks.state.newsletterRetryEmail = '';
+  mocks.state.newsletterRetryBusy = false;
   mocks.state.signupError = '';
-  mocks.state.mailSubmitted = false;
-  mocks.state.mailError = '';
   mocks.handleSignup.mockClear();
-  mocks.handleMailingList.mockClear();
+  mocks.handleNewsletterRetry.mockClear();
   mocks.setSignupError.mockClear();
-  mocks.setMailError.mockClear();
   mocks.setPage.mockClear();
   mocks.toggleOverlayGroup.mockClear();
   mocks.mapProps = [];
@@ -117,32 +114,36 @@ describe('HomePage landing content', () => {
   it('renders the full public landing page with safe fallback content', async () => {
     render(<HomePage />);
 
-    expect(screen.getByRole('heading', { name: /creek & watershed clean-up/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Friends of Tillery Fields' })).toBeInTheDocument();
     expect(screen.getByText(/restore tillery fields/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /service area/i })).toBeInTheDocument();
     expect(await screen.findByTestId('map-view')).toHaveAttribute('data-visible-groups', '');
     expect(screen.getByText(/restoration plan priorities/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /remove invasive flora/i })).toHaveAttribute('href', '/plants');
     expect(screen.getByRole('heading', { name: /volunteer/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /newsletter/i })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /email me friends of tillery fields newsletters/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /faq/i })).toBeInTheDocument();
   });
 
-  it('puts the mission before live activity and combines both signup forms in one section', () => {
+  it('puts announcements above the combined volunteer and newsletter signup', () => {
     render(<HomePage />);
     const mission = screen.getByRole('region', { name: 'Our Mission' });
     const activity = screen.getByRole('region', { name: 'Home activity' });
     const join = screen.getByRole('region', { name: 'Join the effort' });
+    const updates = screen.getByRole('region', { name: 'Announcements & newsletters' });
+    const faq = screen.getByRole('heading', { name: 'FAQ' });
     const goals = screen.getByRole('region', { name: 'Our Goals' });
     const area = screen.getByRole('region', { name: 'Service Area' });
 
     expect(mission.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(activity.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(area.compareDocumentPosition(goals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(goals.compareDocumentPosition(join) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(join.querySelectorAll('form')).toHaveLength(2);
+    expect(goals.compareDocumentPosition(updates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(updates.compareDocumentPosition(join) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(join.compareDocumentPosition(faq) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(join.querySelectorAll('form')).toHaveLength(1);
     expect(within(join).getByRole('heading', { name: 'Volunteer' })).toBeInTheDocument();
-    expect(within(join).getByRole('heading', { name: 'Newsletter' })).toBeInTheDocument();
+    expect(within(join).getByRole('checkbox', { name: /newsletters/i })).not.toBeChecked();
   });
 
   it('renders CMS-supplied mission and goals as the current editable content', () => {
@@ -191,13 +192,13 @@ describe('HomePage landing content', () => {
     render(<HomePage />);
     const user = userEvent.setup();
 
-    expect(screen.getByText(/check email morning-of/i)).not.toBeVisible();
+    expect(screen.getByText(/organizes volunteers to help beautify and enrich tillery fields/i)).not.toBeVisible();
 
-    await user.click(screen.getByRole('button', { name: /what if it rains/i }));
-    expect(screen.getByText(/check email morning-of/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /what is the purpose of this group/i }));
+    expect(screen.getByText(/organizes volunteers to help beautify and enrich tillery fields/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /what if it rains/i }));
-    expect(screen.getByText(/check email morning-of/i)).not.toBeVisible();
+    await user.click(screen.getByRole('button', { name: /what is the purpose of this group/i }));
+    expect(screen.getByText(/organizes volunteers to help beautify and enrich tillery fields/i)).not.toBeVisible();
     expect(screen.getByRole('heading', { name: /volunteer/i })).toBeInTheDocument();
   });
 });
@@ -208,7 +209,7 @@ describe('HomePage public forms', () => {
     const user = userEvent.setup();
 
     await user.type(screen.getByPlaceholderText('Name'), 'Jane Walker');
-    await user.type(screen.getAllByPlaceholderText('Email')[0], 'jane@example.com');
+    await user.type(screen.getByPlaceholderText('Email'), 'jane@example.com');
     await user.type(screen.getByPlaceholderText(/phone/i), '512-555-0110');
     await user.click(screen.getByRole('button', { name: /sign up/i }));
 
@@ -217,36 +218,35 @@ describe('HomePage public forms', () => {
       name: 'Jane Walker',
       email: 'jane@example.com',
       phone: '512-555-0110',
+      newsletterOptIn: false,
     }));
   });
 
-  it('submits newsletter signup values through the landing form', async () => {
+  it('sends newsletter opt-in with the same volunteer email', async () => {
     render(<HomePage />);
     const user = userEvent.setup();
 
-    await user.type(screen.getAllByPlaceholderText('Email')[1], 'updates@example.com');
-    await user.click(screen.getByRole('button', { name: /subscribe/i }));
+    await user.type(screen.getByPlaceholderText('Name'), 'Jane Walker');
+    await user.type(screen.getByPlaceholderText('Email'), 'updates@example.com');
+    await user.click(screen.getByRole('checkbox', { name: /newsletters/i }));
+    await user.click(screen.getByRole('button', { name: /sign up/i }));
 
-    expect(mocks.setMailError).toHaveBeenCalledWith('');
-    await waitFor(() => expect(mocks.handleMailingList).toHaveBeenCalledWith('updates@example.com'));
+    await waitFor(() => expect(mocks.handleSignup).toHaveBeenCalledWith({
+      name: 'Jane Walker', email: 'updates@example.com', phone: '', newsletterOptIn: true,
+    }));
   });
 
-  it('surfaces provider success and error states on the landing page', () => {
+  it('surfaces provider success and error states on the landing page', async () => {
     mocks.state.signupError = 'Please enter a valid email address.';
-    mocks.state.mailError = 'Something went wrong. Please try again.';
     const { rerender } = render(<HomePage />);
+    expect(await screen.findByText(/No announcements yet/)).toBeInTheDocument();
 
     expect(screen.getByText(/please enter a valid email address/i)).toBeInTheDocument();
-    expect(screen.getByText(/something went wrong/i)).toBeInTheDocument();
-
     mocks.state.submitted = true;
-    mocks.state.mailSubmitted = true;
+    mocks.state.signupNotice = 'Thanks for volunteering! Your newsletter request was received.';
     mocks.state.signupError = '';
-    mocks.state.mailError = '';
     rerender(<HomePage />);
 
-    expect(screen.getAllByText(/thanks for signing up/i)).toHaveLength(2);
-    expect(screen.getByRole('status')).toHaveTextContent('Your newsletter signup has been received');
-    expect(screen.queryByText(/confirm this mailbox before sending newsletters/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Your newsletter request was received');
   });
 });

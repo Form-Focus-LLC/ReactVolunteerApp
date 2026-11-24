@@ -103,8 +103,7 @@ try {
       await page.setViewportSize({ width: 320, height: 720 });
       await page.waitForTimeout(200);
       await ready();
-      await page.getByRole('button', { name: 'Read page text' }).click();
-      assert.ok((await page.getByRole('region', { name: 'Text of page 2', exact: true }).innerText()).length);
+      assert.equal(await page.getByRole('button', { name: /Read page text|Show PDF image/ }).count(), 0);
       assert.ok(await dialog.evaluate(node => node.scrollWidth <= window.innerWidth + 1), 'Expanded preview overflows mobile viewport');
       await page.screenshot({ path: path.join(output, `upload-${index + 1}-mobile.png`), fullPage: true });
       const a11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']).analyze();
@@ -160,16 +159,12 @@ try {
         }
       }
     }
-    // Text mode must remain selectable/readable without a download, including
-    // on phone screens. This is not a semantic PDF accessibility certification.
+    // The retired extraction controls must stay absent on phone screens.
     await page.setViewportSize({ width: 320, height: 720 });
-    await page.getByRole('button', { name: 'Read page text' }).click();
-    await page.getByRole('region', { name: 'Text of page 1', exact: true }).waitFor();
-    assert.ok(await page.getByRole('region', { name: 'Text of page 1', exact: true }).innerText(), 'Missing PDF text view');
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'PDF text view overflows the viewport');
-    await page.screenshot({ path: path.join(output, `fixture-${index + 1}-mobile-text.png`), fullPage: true });
-    await page.getByRole('button', { name: 'Show PDF image' }).click();
     await verifyPage();
+    assert.equal(await page.getByRole('button', { name: /Read page text|Show PDF image/ }).count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'PDF preview overflows the viewport');
+    await page.screenshot({ path: path.join(output, `fixture-${index + 1}-mobile.png`) });
     assert.deepEqual(errors, [], 'PDF runtime errors');
     console.log(`${path.basename(fixture)}: ${hashes.size} page/size combinations, ${renderedPages} renders, identical pixels on revisits; ${assets.size} runtime assets loaded.`);
     console.log([...assets].join('\n'));

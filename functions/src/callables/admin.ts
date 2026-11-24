@@ -6,6 +6,7 @@ import { callableOptions, identityCallableOptions, mediaCallableOptions } from '
 import { requireAdmin } from '../lib/guards';
 import { db, adminStorage } from '../lib/firebaseAdmin';
 import { recordAdminAction } from '../lib/adminAudit';
+import { eraseEventGuestRegistrations } from './guestEvents';
 import { archiveMailingContacts } from '../lib/mailingContacts';
 import {
   anonymizeForumPosts,
@@ -185,7 +186,9 @@ export const removeMailingListEntry = observedOnCall('removeMailingListEntry', '
 
 export const saveEvent = observedOnCall('saveEvent', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
   requireAdmin(request);
-  const clean = sanitizeEventForm(request.data ?? {});
+  let clean: ReturnType<typeof sanitizeEventForm>;
+  try { clean = sanitizeEventForm(request.data ?? {}); }
+  catch (error) { throw new HttpsError('invalid-argument', (error as Error).message); }
   if (!clean.title) throw new HttpsError('invalid-argument', 'Please enter a valid title.');
   if (!clean.location) throw new HttpsError('invalid-argument', 'Please enter a valid location.');
   assertCleanText('Title', clean.title);
@@ -212,6 +215,12 @@ export const deleteEvent = observedOnCall('deleteEvent', 'functions/src/callable
   const eventRef = db.collection('events').doc(id);
   const event = await eventRef.get();
   if (!event.exists) throw new HttpsError('not-found', 'Event not found.');
+
+  // Close the transaction-locked guest gate before cleanup so a racing signup
+  // cannot recreate a personal record after its event has been removed.
+  await db.collection('guestEventRegistrationState').doc(id).set({ closed: true }, { merge: true });
+  await eventRef.update({ deleting: true });
+  await eraseEventGuestRegistrations(id);
 
   // Remove dependent records before the public event disappears. This keeps
   // navigation badges and admin queues from retaining orphaned work items.
@@ -557,6 +566,9 @@ export const replyToProfileMessage = observedOnCall('replyToProfileMessage', 'fu
   const ref = db.collection('profileMessages').doc(id);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Message not found.');
+  if (snap.data()?.source === 'public-feedback') {
+    throw new HttpsError('failed-precondition', 'Guest feedback must be answered through the provided email address.');
+  }
 
   const adminProfile = (await db.collection('users').doc(uid).get()).data() ?? {};
   const adminName = enforceLimit(sanitizeText(adminProfile.userName || 'Team'), LIMITS.userName) || 'Team';
@@ -573,6 +585,24 @@ export const replyToProfileMessage = observedOnCall('replyToProfileMessage', 'fu
     action: 'profile-message.reply', summary: 'Replied to member message', resourceType: 'profile-message', resourceId: id,
   });
   return { ok: true, status: 'replied' };
+});
+
+export const markFeedbackReviewed = observedOnCall('markFeedbackReviewed', 'functions/src/callables/admin.ts', callableOptions, async (request) => {
+  const { uid } = requireAdmin(request);
+  const id = requireId(request.data?.id, 'feedback id');
+  const ref = db.collection('profileMessages').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data()?.source !== 'public-feedback') {
+    throw new HttpsError('not-found', 'Feedback not found.');
+  }
+  if (snap.data()?.status !== 'reviewed') {
+    await ref.update({ status: 'reviewed', reviewedAt: FieldValue.serverTimestamp(), reviewedBy: uid });
+    await recordAdminAction(request, {
+      action: 'feedback.review', summary: 'Marked public feedback as reviewed',
+      resourceType: 'profile-message', resourceId: id,
+    });
+  }
+  return { ok: true };
 });
 
 export const saveSiteContent = observedOnCall('saveSiteContent', 'functions/src/callables/admin.ts', callableOptions, async (request) => {

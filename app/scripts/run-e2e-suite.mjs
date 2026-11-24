@@ -22,6 +22,7 @@ function positiveIntegerArgument(name) {
   return ['--repeat-each', String(value)];
 }
 const repeatEachArguments = positiveIntegerArgument('E2E_REPEAT_EACH');
+const shardArguments = process.env.E2E_SHARD ? ['--shard', process.env.E2E_SHARD] : [];
 
 function exitResult(child) {
   return new Promise((resolve, reject) => {
@@ -84,6 +85,7 @@ try {
     ...(process.env.E2E_FILE ? [process.env.E2E_FILE] : []),
     ...(process.env.E2E_GREP ? ['--grep', process.env.E2E_GREP] : []),
     ...repeatEachArguments,
+    ...shardArguments,
   ], {
     cwd: appDir,
     env: { ...process.env, E2E_APP_PORT: String(appPort) },

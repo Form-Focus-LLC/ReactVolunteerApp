@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 const h = vi.hoisted(() => ({ load: vi.fn(), detail: vi.fn() }));
 vi.mock('../../src/services/newsletters', () => ({ loadNewsletterHistory: h.load, loadNewsletterHistoryDetail: h.detail }));
+vi.mock('../../src/services/publicUpdates', () => ({ publishNewsletterToSite: vi.fn() }));
+vi.mock('../../src/libs/callables', () => ({ callableErrorMessage: (_error: unknown, fallback: string) => fallback }));
 import AdminNewsletterHistory from '../../src/components/admin/AdminNewsletterHistory';
 beforeEach(() => { h.load.mockReset(); h.detail.mockReset(); });
 it('shows real outcomes, pages tied records without duplicates, and opens retained content', async () => {

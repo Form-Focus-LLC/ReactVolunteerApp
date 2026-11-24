@@ -20,9 +20,11 @@ export function changesSince(base, head, cwd = process.cwd()) {
 }
 
 const backendJobName = 'Verify and deploy production backend';
-const backendApplySteps = [
-  'Deploy Functions in reviewed batches',
-  'Deploy Firestore and Storage policy',
+const backendApplyStepSets = [
+  // Keep recognizing protected deployments made before backend stages split.
+  ['Deploy Functions in reviewed batches', 'Deploy Firestore and Storage policy'],
+  // The new policy job depends on all eleven successful Functions batch jobs.
+  ['Verify deployed Functions and HTTP invocation policies', 'Deploy Firestore and Storage policy'],
 ];
 
 async function hasSuccessfulBackendDeployment(env, run) {
@@ -48,10 +50,10 @@ async function hasSuccessfulBackendDeployment(env, run) {
   if (job.status !== 'completed' || job.conclusion !== 'success'
       || job.head_sha !== run.head_sha || job.run_attempt !== run.run_attempt) return false;
   if (!Array.isArray(job.steps)) throw new Error('Backend deployment job lookup omitted deployment steps');
-  return backendApplySteps.every(name => {
+  return backendApplyStepSets.some(names => names.every(name => {
     const steps = job.steps.filter(step => step.name === name);
     return steps.length === 1 && steps[0].status === 'completed' && steps[0].conclusion === 'success';
-  });
+  }));
 }
 
 export async function selectScope(env = process.env, diff = changesSince) {

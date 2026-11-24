@@ -36,6 +36,8 @@ Manual and automatic dev deployments share a non-cancelling deployment concurren
 
 For a frontend that depends on new backend APIs, deploy those backend changes first. The protected backend workflow checks out and deploys the exact selected main SHA and rejects stale branch tips, making its successful workflow run the immutable baseline consumed by the frontend gate. This action intentionally never provisions backend changes. **Deploy Production Hosting** is a deprecated compatibility workflow; use **Deploy Frontend Only**. If the legacy workflow is invoked, it now enforces the same exact-main CI and backend-attestation gates before publishing.
 
+The backend workflow validates the release, runs each of the 11 reviewed Functions batches as an ordered protected job, then verifies the deployed Functions and invoker policies before publishing Firestore/Storage policy. If a stage fails, inspect its log and fix the cause, then use **Re-run failed jobs** on that workflow run. GitHub retains successful earlier jobs and reruns the failed job and its dependent jobs on the original SHA. Each deploy job rejects a stale `main` tip, so start a new release if `main` has advanced.
+
 ## CI runtimes and binary caches
 
 Project commands use Node **22.23.1**, and deployed Functions use **nodejs22**. The GitHub actions for checkout, language setup, artifacts, caching, and Google authentication use their own **Node 24** runtime. Updating those actions removes their Node 20 deprecation warning without changing the project's Node version.

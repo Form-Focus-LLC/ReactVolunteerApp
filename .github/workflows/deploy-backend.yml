@@ -18,16 +18,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify-and-deploy:
-    name: Verify and deploy production backend
+  verify:
+    name: Validate production backend release
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     environment: production-backend
+    permissions:
+      contents: read
+      actions: read
     env:
       FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
       FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
-
     steps:
       - name: Validate release request
         env:
@@ -53,11 +55,7 @@ jobs:
             functions/package-lock.json
 
       - name: Validate deployment variables
-        run: |
-          if [[ -z "$FIREBASE_PROJECT_ID" ]]; then
-            echo "Missing GitHub Environment variable: FIREBASE_PROJECT_ID" >&2
-            exit 1
-          fi
+        run: test "$FIREBASE_PROJECT_ID" = tillerystreettrail
 
       - name: Require successful main CI for this exact production commit
         env:
@@ -87,15 +85,135 @@ jobs:
           node scripts/deploy-security-functions.mjs
           node scripts/deploy-production-policy.mjs
 
-      # Keep deployment credentials out of the quality gate and emulator runs.
+  batch-1:
+    name: Functions batch 1
+    needs: verify
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 1 }
+
+  batch-2:
+    name: Functions batch 2
+    needs: batch-1
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 2 }
+
+  batch-3:
+    name: Functions batch 3
+    needs: batch-2
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 3 }
+
+  batch-4:
+    name: Functions batch 4
+    needs: batch-3
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 4 }
+
+  batch-5:
+    name: Functions batch 5
+    needs: batch-4
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 5 }
+
+  batch-6:
+    name: Functions batch 6
+    needs: batch-5
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 6 }
+
+  batch-7:
+    name: Functions batch 7
+    needs: batch-6
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 7 }
+
+  batch-8:
+    name: Functions batch 8
+    needs: batch-7
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 8 }
+
+  batch-9:
+    name: Functions batch 9
+    needs: batch-8
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 9 }
+
+  batch-10:
+    name: Functions batch 10
+    needs: batch-9
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 10 }
+
+  batch-11:
+    name: Functions batch 11
+    needs: batch-10
+    uses: ./.github/workflows/deploy-backend-batch.yml
+    with: { batch: 11 }
+
+  policy:
+    name: Verify and deploy production backend
+    needs: batch-11
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production-backend
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    steps:
+      - name: Check out the selected main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Reject a stale production backend commit
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          test "$FIREBASE_PROJECT_ID" = tillerystreettrail
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.1
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit
+
+      - name: Install standalone Functions dependencies
+        working-directory: functions
+        run: npm ci --workspaces=false --no-audit
+
+      - name: Build the reviewed Functions inventory
+        run: npm run build --workspace functions
+
       - name: Authenticate to Google Cloud for deployment
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
-      - name: Deploy Functions in reviewed batches
-        run: node scripts/deploy-security-functions.mjs --apply
+      - name: Verify deployed Functions and HTTP invocation policies
+        run: |
+          node scripts/security-cloud.mjs repair-http-invokers --apply
+          node scripts/security-cloud.mjs verify-functions
+          node scripts/security-cloud.mjs inspect-http-invokers
 
       - name: Deploy Firestore and Storage policy
         run: node scripts/deploy-production-policy.mjs --apply
+
+  release:
+    name: Publish backend release
+    needs: policy
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      component: backend

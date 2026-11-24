@@ -166,6 +166,58 @@ async function verifyFunctions() {
   }
   console.log(`Verified ${live.length} active Functions and their explicit runtime identities.`);
 }
+async function httpInvokerPolicies() {
+  // The Firebase SDK does not carry CallableOptions.invoker into callable
+  // endpoint metadata. Check Cloud Run IAM directly so a missing allUsers
+  // binding cannot surface as a misleading browser CORS failure.
+  const expected = require('../functions/lib/functions/src/index.js');
+  const live = await functionsInventory();
+  assert.equal(live.length, Object.keys(expected).length, 'Live/source function count differs');
+  const deployedNames = new Set(live.map(fn => fn.name.split('/').pop()));
+  const names = Object.entries(expected)
+    .filter(([, fn]) => fn.__endpoint.callableTrigger
+      || fn.__endpoint.httpsTrigger?.invoker?.includes('public'))
+    .map(([name]) => name);
+  const policies = [];
+  for (let i = 0; i < names.length; i += 10) {
+    policies.push(...await Promise.all(names.slice(i, i + 10).map(async name => {
+      assert.ok(deployedNames.has(name), `${name} is not deployed`);
+      const service = `https://run.googleapis.com/v2/projects/${project}/locations/${region}/services/${name.toLowerCase()}`;
+      return { name, service, policy: await request(`${service}:getIamPolicy`) };
+    })));
+  }
+  return policies;
+}
+function permitsPublicInvocation(policy) {
+  return policy.bindings?.some(binding => binding.role === 'roles/run.invoker'
+    && binding.members?.includes('allUsers') && !binding.condition) || false;
+}
+async function inspectHttpInvokers() {
+  const policies = await httpInvokerPolicies();
+  const missing = policies.filter(({ policy }) => !permitsPublicInvocation(policy)).map(({ name }) => name);
+  console.log(JSON.stringify({ checked: policies.length, missing }, null, 2));
+  assert.equal(missing.length, 0, 'HTTP Functions missing public Cloud Run invocation');
+}
+async function repairHttpInvokers() {
+  assert.equal(process.env.FIREBASE_PROJECT_ID, project, 'Set the explicit project before repairing HTTP invocation');
+  const policies = await httpInvokerPolicies();
+  const missing = policies.filter(({ policy }) => !permitsPublicInvocation(policy));
+  const onlyArgument = process.argv.find(value => value.startsWith('--only='));
+  if (onlyArgument) {
+    const approved = new Set(onlyArgument.slice('--only='.length).split(','));
+    assert.ok(approved.size > 0 && !approved.has(''), 'Specify nonempty HTTP Function names');
+    assert.ok([...approved].every(name => policies.some(policy => policy.name === name)), 'Unrecognized HTTP Function in --only');
+    assert.ok(missing.every(({ name }) => approved.has(name)), 'Unreviewed HTTP Function is missing public invocation');
+  }
+  for (const { name, service, policy } of missing) {
+    bind(policy, 'roles/run.invoker', ['allUsers']);
+    await request(`${service}:setIamPolicy`, 'POST', { policy });
+    const updated = await request(`${service}:getIamPolicy`);
+    assert.ok(permitsPublicInvocation(updated), `${name} invocation repair did not persist`);
+    console.log(`Repaired public invocation: ${name}`);
+  }
+  console.log(`Verified public invocation for ${policies.length} HTTP Functions; repaired ${missing.length}.`);
+}
 async function retireEditor() {
   await verifyFunctions();
   const live = await functionsInventory();
@@ -509,9 +561,9 @@ async function inspect() {
     appCheck: services.services?.map(s => ({ service: s.name.split('/').pop(), enforcement: s.enforcementMode })),
   }, null, 2));
 }
-const actions = { provision, password, domains, 'inspect-domains': inspectDomains, 'inspect-document-files': inspectDocumentFiles, 'inspect-document-records': inspectDocumentRecords, 'inspect-document-sanitization-logs': inspectDocumentSanitizationLogs, 'inspect-cli-operator': inspectCliOperator, 'inspect-document-cors': inspectDocumentCors, 'verify-functions': verifyFunctions, 'retire-editor': retireEditor, 'enforce-appcheck': enforceAppCheck, 'inspect-delivery': inspectDelivery, 'inspect-appcheck': inspectAppCheck, 'inspect-metrics': inspectMetrics, 'inspect-database': inspectDatabase, 'inspect-resource-policies': inspectResourcePolicies, inspect };
+const actions = { provision, password, domains, 'inspect-domains': inspectDomains, 'inspect-http-invokers': inspectHttpInvokers, 'repair-http-invokers': repairHttpInvokers, 'inspect-document-files': inspectDocumentFiles, 'inspect-document-records': inspectDocumentRecords, 'inspect-document-sanitization-logs': inspectDocumentSanitizationLogs, 'inspect-cli-operator': inspectCliOperator, 'inspect-document-cors': inspectDocumentCors, 'verify-functions': verifyFunctions, 'retire-editor': retireEditor, 'enforce-appcheck': enforceAppCheck, 'inspect-delivery': inspectDelivery, 'inspect-appcheck': inspectAppCheck, 'inspect-metrics': inspectMetrics, 'inspect-database': inspectDatabase, 'inspect-resource-policies': inspectResourcePolicies, inspect };
 assert.ok(actions[command], `Unknown command: ${command}`);
-if (!['inspect', 'inspect-domains', 'inspect-document-files', 'inspect-document-records', 'inspect-document-sanitization-logs', 'inspect-cli-operator', 'inspect-document-cors', 'inspect-delivery', 'inspect-appcheck', 'inspect-metrics', 'inspect-database', 'inspect-resource-policies', 'verify-functions'].includes(command) && !apply) {
+if (!['inspect', 'inspect-domains', 'inspect-http-invokers', 'inspect-document-files', 'inspect-document-records', 'inspect-document-sanitization-logs', 'inspect-cli-operator', 'inspect-document-cors', 'inspect-delivery', 'inspect-appcheck', 'inspect-metrics', 'inspect-database', 'inspect-resource-policies', 'verify-functions'].includes(command) && !apply) {
   console.log(`Plan: ${command} for ${project}. Pass --apply to perform the reviewed change.`);
 } else {
   try { await actions[command](); }
