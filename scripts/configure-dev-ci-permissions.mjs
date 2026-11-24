@@ -10,7 +10,11 @@ const member = `serviceAccount:${deployer}`;
 const legacy = `${project}@appspot.gserviceaccount.com`;
 const customRole = `projects/${project}/roles/firebaseDevCiMetadata`;
 const provider = `projects/${number}/locations/global/workloadIdentityPools/github/providers/my-repo`;
-const condition = "assertion.repository == 'mjohnsonatx/ReactVolunteerApp' && assertion.ref == 'refs/heads/dev' && assertion.sub == 'repo:mjohnsonatx/ReactVolunteerApp:environment:development'";
+// GitHub's immutable OIDC subject embeds the owner and repository IDs.
+const repoSubject = 'repo:Form-Focus-LLC@353571132/ReactVolunteerApp@1469369437';
+const condition = "assertion.repository_id == '1469369437' && assertion.repository_owner_id == '353571132' && assertion.repository == 'Form-Focus-LLC/ReactVolunteerApp'"
+  + ` && ((assertion.ref == 'refs/heads/dev' && assertion.sub == '${repoSubject}:environment:development')`
+  + ` || (assertion.ref == 'refs/heads/staging' && assertion.sub == '${repoSubject}:environment:staging'))`;
 const accounts = [
   ...['data', 'identity', 'media', 'polls', 'appcheck', 'notify'].map(name => `tsv-${name}@${project}.iam.gserviceaccount.com`),
   `${number}-compute@developer.gserviceaccount.com`,
@@ -122,7 +126,7 @@ async function inspect() {
   assert.equal(trust?.state, 'ACTIVE', 'Provider is not active.');
   assert.ok(!trust.disabled, 'Provider is disabled.');
   assert.equal(trust.oidc?.issuerUri, 'https://token.actions.githubusercontent.com');
-  assert.equal(trust.attributeCondition?.replaceAll(/\s+/g, ''), condition.replaceAll(/\s+/g, ''), 'Provider must restrict repository, dev branch, and development environment.');
+  assert.equal(trust.attributeCondition?.replaceAll(/\s+/g, ''), condition.replaceAll(/\s+/g, ''), 'Provider must pin the repository IDs and restrict dev/staging branches to their Environments.');
   assert.equal(trust.attributeMapping?.['attribute.repository'], 'assertion.repository');
   assert.equal(trust.attributeMapping?.['google.subject'], 'assertion.sub');
   for (const email of [deployer, ...accounts]) {

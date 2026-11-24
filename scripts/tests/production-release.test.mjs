@@ -6,7 +6,7 @@ import {
 
 const sha = 'a'.repeat(40);
 const env = {
-  GITHUB_REPOSITORY: 'mjohnsonatx/ReactVolunteerApp',
+  GITHUB_REPOSITORY: 'Form-Focus-LLC/ReactVolunteerApp',
   GITHUB_SHA: sha,
   GITHUB_RUN_ID: '12345',
   GITHUB_REF: 'refs/heads/main',
@@ -45,7 +45,7 @@ test('publishes the deployed SHA with generated notes and a branded title', asyn
     if (route.endsWith('/tags?per_page=100&page=1')) return response([{ name: 'v1.1.0' }]);
     if (route.endsWith('/releases/generate-notes')) return response({ body: '## Changes\n- New homepage' });
     if (route.endsWith('/releases')) return response({ tag_name: 'v1.1.1', target_commitish: sha,
-      html_url: 'https://github.com/mjohnsonatx/ReactVolunteerApp/releases/tag/v1.1.1' }, 201);
+      html_url: 'https://github.com/Form-Focus-LLC/ReactVolunteerApp/releases/tag/v1.1.1' }, 201);
     throw new Error(`Unexpected route ${route}`);
   } });
   assert.equal(result.tag, 'v1.1.1');

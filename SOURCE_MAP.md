@@ -15,7 +15,6 @@ Generated on 2026-07-10 from the live tracked repository tree. This map covers p
 - `package-lock.json` - Locks the root workspace dependency graph.
 - `skills-lock.json` - Tracks installed Firebase-related Codex/agent skill metadata.
 - `SOURCE_MAP.md` - Provides this one-line-per-file project map.
-- `TODO.md` - Tracks small launch-readiness follow-ups such as getting a domain and proper contact email address.
 - `volunteer_page.txt` - Preserves an older single-file volunteer page implementation/reference.
 
 ## `.claude/`
