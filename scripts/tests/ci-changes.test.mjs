@@ -32,7 +32,7 @@ test('push and PR triggers always report the required gate while change policy s
     assert.deepEqual(workflow.on[event].branches, ['dev', 'staging', 'main']);
     assert.equal(workflow.on[event]['paths-ignore'], undefined);
   }
-  for (const file of ['README.md', 'TODO.md', 'docs/release.md', 'docs/security/audit.json', 'doc/notes.txt',
+  for (const file of ['README.md', 'TODO.md', 'LICENSE', 'LICENSE.txt', 'docs/release.md', 'docs/security/audit.json', 'doc/notes.txt',
     'scripts/TODO.txt', '.agents/skills/test/SKILL.md', '.vscode/settings.json', '.editorconfig', '.github/ISSUE_TEMPLATE/bug.yml']) {
     assert.equal(isNonCodePath(file), true, file);
   }
