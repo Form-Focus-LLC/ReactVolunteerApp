@@ -59,7 +59,8 @@ browser and callable integration suites, before a pull request can be merged.
 Contributions are welcome. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
 External contributors normally fork the repository and open a pull request
 against `dev`. Maintainers review and promote tested changes through `staging`
-to `main`.
+to `main`. Workflows from outside collaborators start only after a maintainer
+approves the run, so an unapproved fork cannot consume Actions time.
 
 Report security vulnerabilities privately as described in
 [`SECURITY.md`](SECURITY.md), not in a public issue.
