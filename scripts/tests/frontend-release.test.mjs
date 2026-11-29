@@ -325,8 +325,9 @@ test('browser files run serially from a reusable build and all gate deployment',
   assert.deepEqual([...new Set(entries.map(entry => entry.file.replace('.spec.ts', '')))].sort(), files);
   assert.deepEqual(entries.filter(entry => entry.file === 'callable-functions.spec.ts').map(entry => entry.shard),
     ['1/5', '2/5', '3/5', '4/5', '5/5']);
-  assert.deepEqual(gate.needs, ['changes', 'checks', 'browser']);
+  assert.deepEqual(gate.needs, ['promotion-policy', 'changes', 'checks', 'browser']);
   assert.match(gate.if, /always\(\)/);
+  assert.match(gate.steps[0].run, /PROMOTION_RESULT.*success/);
   assert.match(gate.steps[0].run, /CHECKS_RESULT.*success.*BROWSER_RESULT.*success/);
   const upload = checks.steps.find(step => step.name === 'Save browser build for retries');
   const download = browser.steps.find(step => step.name === "Restore this run's verified browser build");
