@@ -20,7 +20,12 @@ All protected branches require the repository's `Quality gate` to pass and all
 review conversations to be resolved. Contributors cannot merge into `dev`,
 `staging`, or `main` unless a maintainer grants them write access. Maintainers
 decide whether and when a pull request is merged and promote tested changes
-through `staging` to `main`.
+through `staging` to `main`. The required gate accepts promotion pull requests
+to `staging` only from this repository's `dev` branch, and pull requests to
+`main` only from this repository's `staging` branch.
+
+Workflows from outside collaborators require maintainer approval before they
+run. Unapproved fork pull requests therefore do not consume Actions time.
 
 ## Development setup
 

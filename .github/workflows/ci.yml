@@ -10,6 +10,34 @@ permissions:
   contents: read
 
 jobs:
+  promotion-policy:
+    name: Promotion policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Enforce the protected branch promotion path
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_NAME" = pull_request || exit 0
+          case "$BASE_REF" in
+            main)
+              test "$HEAD_REPOSITORY" = "$REPOSITORY"
+              test "$HEAD_REF" = staging
+              ;;
+            staging)
+              test "$HEAD_REPOSITORY" = "$REPOSITORY"
+              test "$HEAD_REF" = dev
+              ;;
+            dev) ;;
+            *) exit 1 ;;
+          esac
+
   changes:
     name: Detect meaningful changes
     runs-on: ubuntu-latest
@@ -250,17 +278,19 @@ jobs:
 
   quality-gate:
     name: Quality gate
-    needs: [changes, checks, browser]
+    needs: [promotion-policy, changes, checks, browser]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Require successful checks and every browser suite
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
+          PROMOTION_RESULT: ${{ needs.promotion-policy.result }}
           RUN_FULL: ${{ needs.changes.outputs.run_full }}
           CHECKS_RESULT: ${{ needs.checks.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
+          test "$PROMOTION_RESULT" = success || exit 1
           test "$CHANGES_RESULT" = success || exit 1
           case "$RUN_FULL" in
             true) test "$CHECKS_RESULT" = success && test "$BROWSER_RESULT" = success ;;

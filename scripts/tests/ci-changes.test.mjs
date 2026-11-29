@@ -165,27 +165,45 @@ test('CI/test-only inputs validate without deployment, runtime/configuration inp
   }
 });
 
-test('quality gate rejects failed/cancelled detection or suites; deployment requires successful gate', () => {
-  const { changes, checks, browser, 'quality-gate': gate, 'deploy-preview': deploy } = workflow.jobs;
+test('quality gate rejects invalid promotion paths, failed detection, or failed suites', () => {
+  const { 'promotion-policy': promotion, changes, checks, browser, 'quality-gate': gate, 'deploy-preview': deploy } = workflow.jobs;
   assert.equal(changes.permissions.actions, 'read');
+  assert.match(promotion.steps[0].run, /main\)\s+test "\$HEAD_REPOSITORY" = "\$REPOSITORY"\s+test "\$HEAD_REF" = staging/);
+  assert.match(promotion.steps[0].run, /staging\)\s+test "\$HEAD_REPOSITORY" = "\$REPOSITORY"\s+test "\$HEAD_REF" = dev/);
+  for (const [event, headRepository, head, base, success] of [
+    ['push', '', '', '', true],
+    ['pull_request', 'owner/repo', 'staging', 'main', true],
+    ['pull_request', 'fork/repo', 'staging', 'main', false],
+    ['pull_request', 'owner/repo', 'feature', 'main', false],
+    ['pull_request', 'owner/repo', 'dev', 'staging', true],
+    ['pull_request', 'fork/repo', 'dev', 'staging', false],
+    ['pull_request', 'fork/repo', 'feature', 'dev', true],
+  ]) {
+    const result = spawnSync('bash', ['-c', promotion.steps[0].run], { env: { ...process.env,
+      EVENT_NAME: event, REPOSITORY: 'owner/repo', HEAD_REPOSITORY: headRepository,
+      HEAD_REF: head, BASE_REF: base } });
+    assert.equal(result.status === 0, success, [event, headRepository, head, base].join('/'));
+  }
   assert.equal(checks.if, "needs.changes.outputs.run_full == 'true'");
   assert.equal(browser.if, checks.if);
-  assert.deepEqual(gate.needs, ['changes', 'checks', 'browser']);
+  assert.deepEqual(gate.needs, ['promotion-policy', 'changes', 'checks', 'browser']);
   assert.deepEqual(deploy.needs, ['changes', 'quality-gate']);
   assert.match(deploy.if, /needs.quality-gate.result == 'success'/);
   assert.match(deploy.if, /needs.changes.outputs.deploy == 'true'/);
-  for (const [detect, full, build, browsers, success] of [
-    ['success', 'true', 'success', 'success', true],
-    ['success', 'false', 'skipped', 'skipped', true],
-    ['failure', 'false', 'skipped', 'skipped', false],
-    ['cancelled', 'false', 'skipped', 'skipped', false],
-    ['success', '', 'skipped', 'skipped', false],
-    ['success', 'true', 'success', 'failure', false],
-    ['success', 'true', 'skipped', 'skipped', false],
-    ['success', 'false', 'success', 'failure', false],
+  for (const [promotionResult, detect, full, build, browsers, success] of [
+    ['success', 'success', 'true', 'success', 'success', true],
+    ['success', 'success', 'false', 'skipped', 'skipped', true],
+    ['failure', 'success', 'false', 'skipped', 'skipped', false],
+    ['success', 'failure', 'false', 'skipped', 'skipped', false],
+    ['success', 'cancelled', 'false', 'skipped', 'skipped', false],
+    ['success', 'success', '', 'skipped', 'skipped', false],
+    ['success', 'success', 'true', 'success', 'failure', false],
+    ['success', 'success', 'true', 'skipped', 'skipped', false],
+    ['success', 'success', 'false', 'success', 'failure', false],
   ]) {
     const result = spawnSync('bash', ['-c', gate.steps[0].run], { env: { ...process.env,
-      CHANGES_RESULT: detect, RUN_FULL: full, CHECKS_RESULT: build, BROWSER_RESULT: browsers } });
-    assert.equal(result.status === 0, success, [detect, full, build, browsers].join('/'));
+      PROMOTION_RESULT: promotionResult, CHANGES_RESULT: detect, RUN_FULL: full,
+      CHECKS_RESULT: build, BROWSER_RESULT: browsers } });
+    assert.equal(result.status === 0, success, [promotionResult, detect, full, build, browsers].join('/'));
   }
 });
