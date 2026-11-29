@@ -3,40 +3,8 @@ name: CI
 on:
   pull_request:
     branches: [dev, staging, main]
-    paths-ignore:
-      - 'docs/**'
-      - 'doc/**'
-      - '*.md'
-      - '*.MD'
-      - '**/README.md'
-      - '**/TODO.md'
-      - '**/TODO.txt'
-      - '**/CHANGELOG.md'
-      - '.agents/**'
-      - '.claude/**'
-      - '.vscode/**'
-      - '.editorconfig'
-      - '.github/**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/PULL_REQUEST_TEMPLATE/**'
   push:
     branches: [dev, staging, main]
-    paths-ignore:
-      - 'docs/**'
-      - 'doc/**'
-      - '*.md'
-      - '*.MD'
-      - '**/README.md'
-      - '**/TODO.md'
-      - '**/TODO.txt'
-      - '**/CHANGELOG.md'
-      - '.agents/**'
-      - '.claude/**'
-      - '.vscode/**'
-      - '.editorconfig'
-      - '.github/**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/PULL_REQUEST_TEMPLATE/**'
 
 permissions:
   contents: read

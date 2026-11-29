@@ -27,8 +27,11 @@ function repository(t) {
   return { cwd, git, write, commit };
 }
 
-test('documentation filters match push/PR triggers without hiding application inputs', () => {
-  for (const event of ['push', 'pull_request']) assert.deepEqual(workflow.on[event]['paths-ignore'], nonCodePatterns);
+test('push and PR triggers always report the required gate while change policy skips documentation', () => {
+  for (const event of ['push', 'pull_request']) {
+    assert.deepEqual(workflow.on[event].branches, ['dev', 'staging', 'main']);
+    assert.equal(workflow.on[event]['paths-ignore'], undefined);
+  }
   for (const file of ['README.md', 'TODO.md', 'docs/release.md', 'docs/security/audit.json', 'doc/notes.txt',
     'scripts/TODO.txt', '.agents/skills/test/SKILL.md', '.vscode/settings.json', '.editorconfig', '.github/ISSUE_TEMPLATE/bug.yml']) {
     assert.equal(isNonCodePath(file), true, file);
