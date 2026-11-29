@@ -13,8 +13,8 @@
       "@testing-library/react": "^16.3.2",
       "@testing-library/user-event": "^14.6.1",
       "@vitest/coverage-v8": "^5.0.3",
-      "eslint": "^10.14.0",
-      "firebase-tools": "15.34.2",
+      "eslint": "^10.16.0",
+      "firebase-tools": "15.37.0",
       "jsdom": "^29.1.1",
       "vitest": "^5.0.3",
       "yaml": "^2.9.1"
