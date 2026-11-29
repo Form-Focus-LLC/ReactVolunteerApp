@@ -14,6 +14,9 @@ jobs:
     name: Promotion policy
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      actions: write
+      contents: read
     steps:
       - name: Enforce the protected branch promotion path
         env:
@@ -38,8 +41,30 @@ jobs:
             *) exit 1 ;;
           esac
 
+      - name: Cancel older unfinished runs for this pull request
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&per_page=100" --paginate |
+            jq -r --argjson current "$GITHUB_RUN_ID" --argjson pr "$PR_NUMBER" '
+              .workflow_runs[] |
+              select(.id < $current and .status != "completed") |
+              select(any(.pull_requests[]; .number == $pr)) |
+              .id
+            ' |
+            while read -r run_id; do
+              gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/cancel"
+            done
+
   changes:
     name: Detect meaningful changes
+    needs: promotion-policy
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
