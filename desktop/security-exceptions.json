@@ -1,6 +1,6 @@
 {
-  "reviewedAt": "2026-11-02",
-  "expiresAt": "2026-12-02T00:00:00Z",
+  "reviewedAt": "2026-11-29",
+  "expiresAt": "2026-12-29T00:00:00Z",
   "advisories": [
     {
       "package": "minimatch",

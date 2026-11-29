@@ -1,7 +1,8 @@
-// These directories/files are project notes, never application inputs.
-// Keep CI's trigger filters in sync (covered by ci-changes.test.mjs).
+// These directories/files are project notes or repository metadata, never
+// application inputs. The workflow always starts so its required gate can use
+// this policy to report a lightweight success (covered by ci-changes.test.mjs).
 export const nonCodePatterns = [
-  'docs/**', 'doc/**', '*.md', '*.MD',
+  'docs/**', 'doc/**', '*.md', '*.MD', 'LICENSE', 'LICENSE.*',
   '**/README.md', '**/TODO.md', '**/TODO.txt', '**/CHANGELOG.md',
   '.agents/**', '.claude/**', '.vscode/**', '.editorconfig',
   '.github/**/*.md', '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE/**',

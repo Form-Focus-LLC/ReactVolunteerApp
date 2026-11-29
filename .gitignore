@@ -22,6 +22,7 @@ lib/
 src/generatedConfig.ts
 .env.development.local
 firebase-debug*.log
+firestore-debug.log
 
 # Local Firestore rules analysis generated during security reviews.
 .firestore-audit.local.md

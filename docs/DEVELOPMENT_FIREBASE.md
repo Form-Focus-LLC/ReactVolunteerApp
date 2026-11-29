@@ -115,9 +115,9 @@ GivePulse automatically, and this feature has no email or newsletter trigger.
 After publishing the dev site, run `node scripts/verify-guest-event-preview.mjs`
 to compare the served build and static waiver with local artifacts and verify
 guest endpoint CORS and missing/invalid App Check denials. This check performs
-no successful registration or deletion writes. See
-[the event security review](security/2026-11-06-event-registration-audit.md) for
-coverage and remaining limitations.
+no successful registration or deletion writes. The detailed event security
+review is retained outside this public repository; the executable coverage is
+kept in the unit, rules, and browser suites described below.
 
 Focused disposable-emulator verification:
 
@@ -161,7 +161,7 @@ the duplicate-Firebase initialization error.
 
 ## GitHub previews
 
-The `dev` branch CI job uses the `development` GitHub Environment to deploy the dev backend plus its persistent dev site after the quality gate. The operator applied `configure-dev-ci-permissions.mjs --apply` on 2026-10-16, and the first complete GitHub-authenticated deployment passed in [run 38989290564](https://github.com/Form-Focus-LLC/ReactVolunteerApp-private-archive/actions/runs/38989290564) (in the private pre-2026-11-23 archive repository) for `b169fa59`. Local deployment uses the authenticated operator instead. Its Firebase variables must all reference `tillerystreettrail-dev`, including `VITE_RECAPTCHA_PROVIDER=enterprise`. Google authentication uses the Environment's `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`; no service-account key belongs in the repository. The provider restricts that identity to this repository, `refs/heads/dev`, and the `development` Environment.
+The `dev` branch CI job uses the `development` GitHub Environment to deploy the dev backend plus its persistent dev site after the quality gate. The first complete GitHub-authenticated deployment passed in the private pre-migration archive on 2026-10-16 for `b169fa59`. Local deployment uses the authenticated operator instead. Its Firebase variables must all reference `tillerystreettrail-dev`, including `VITE_RECAPTCHA_PROVIDER=enterprise`. Google authentication uses the Environment's `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`; no service-account key belongs in the repository. The provider restricts that identity to this repository, `refs/heads/dev`, and the `development` Environment.
 
 Staging continues to use its existing preview-channel job. Production deployment still requires its separate main-branch workflows.
 

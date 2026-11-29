@@ -3,47 +3,68 @@ name: CI
 on:
   pull_request:
     branches: [dev, staging, main]
-    paths-ignore:
-      - 'docs/**'
-      - 'doc/**'
-      - '*.md'
-      - '*.MD'
-      - '**/README.md'
-      - '**/TODO.md'
-      - '**/TODO.txt'
-      - '**/CHANGELOG.md'
-      - '.agents/**'
-      - '.claude/**'
-      - '.vscode/**'
-      - '.editorconfig'
-      - '.github/**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/PULL_REQUEST_TEMPLATE/**'
   push:
     branches: [dev, staging, main]
-    paths-ignore:
-      - 'docs/**'
-      - 'doc/**'
-      - '*.md'
-      - '*.MD'
-      - '**/README.md'
-      - '**/TODO.md'
-      - '**/TODO.txt'
-      - '**/CHANGELOG.md'
-      - '.agents/**'
-      - '.claude/**'
-      - '.vscode/**'
-      - '.editorconfig'
-      - '.github/**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/PULL_REQUEST_TEMPLATE/**'
 
 permissions:
   contents: read
 
 jobs:
+  promotion-policy:
+    name: Promotion policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Enforce the protected branch promotion path
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_NAME" = pull_request || exit 0
+          case "$BASE_REF" in
+            main)
+              test "$HEAD_REPOSITORY" = "$REPOSITORY"
+              test "$HEAD_REF" = staging
+              ;;
+            staging)
+              test "$HEAD_REPOSITORY" = "$REPOSITORY"
+              test "$HEAD_REF" = dev
+              ;;
+            dev) ;;
+            *) exit 1 ;;
+          esac
+
+      - name: Cancel older unfinished runs for this pull request
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&per_page=100" --paginate |
+            jq -r --argjson current "$GITHUB_RUN_ID" --argjson pr "$PR_NUMBER" '
+              .workflow_runs[] |
+              select(.id < $current and .status != "completed") |
+              select(any(.pull_requests[]; .number == $pr)) |
+              .id
+            ' |
+            while read -r run_id; do
+              gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/cancel"
+            done
+
   changes:
     name: Detect meaningful changes
+    needs: promotion-policy
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -282,17 +303,19 @@ jobs:
 
   quality-gate:
     name: Quality gate
-    needs: [changes, checks, browser]
+    needs: [promotion-policy, changes, checks, browser]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - name: Require successful checks and every browser suite
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
+          PROMOTION_RESULT: ${{ needs.promotion-policy.result }}
           RUN_FULL: ${{ needs.changes.outputs.run_full }}
           CHECKS_RESULT: ${{ needs.checks.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
+          test "$PROMOTION_RESULT" = success || exit 1
           test "$CHANGES_RESULT" = success || exit 1
           case "$RUN_FULL" in
             true) test "$CHECKS_RESULT" = success && test "$BROWSER_RESULT" = success ;;
