@@ -13,7 +13,7 @@ const workflow = parse(readFileSync(new URL('../../.github/workflows/ci.yml', im
 const suites = workflow.jobs.browser.strategy.matrix.include.map(entry => entry.suite);
 const run = (id, sha) => ({ id, head_sha: sha, status: 'completed', conclusion: 'success', run_attempt: 1 });
 const jobs = r => {
-  const names = ['Build and checks', 'Quality gate', ...suites.map(s => `Browser / ${s}`)];
+  const names = ['Promotion policy', 'Build and checks', 'Quality gate', ...suites.map(s => `Browser / ${s}`)];
   return { total_count: names.length, jobs: names.map(name => ({ name, head_sha: r.head_sha,
     run_attempt: r.run_attempt, status: 'completed', conclusion: 'success' })) };
 };
@@ -27,9 +27,13 @@ function repository(t) {
   return { cwd, git, write, commit };
 }
 
-test('documentation filters match push/PR triggers without hiding application inputs', () => {
-  for (const event of ['push', 'pull_request']) assert.deepEqual(workflow.on[event]['paths-ignore'], nonCodePatterns);
-  for (const file of ['README.md', 'TODO.md', 'docs/release.md', 'docs/security/audit.json', 'doc/notes.txt',
+test('push and PR triggers always report the required gate while change policy skips documentation', () => {
+  assert.equal(workflow.concurrency, undefined);
+  for (const event of ['push', 'pull_request']) {
+    assert.deepEqual(workflow.on[event].branches, ['dev', 'staging', 'main']);
+    assert.equal(workflow.on[event]['paths-ignore'], undefined);
+  }
+  for (const file of ['README.md', 'TODO.md', 'LICENSE', 'LICENSE.txt', 'docs/release.md', 'docs/security/audit.json', 'doc/notes.txt',
     'scripts/TODO.txt', '.agents/skills/test/SKILL.md', '.vscode/settings.json', '.editorconfig', '.github/ISSUE_TEMPLATE/bug.yml']) {
     assert.equal(isNonCodePath(file), true, file);
   }
@@ -153,6 +157,27 @@ test('exact commit full CI can be reused across branches, keeping required runti
   assert.equal(result.run_full, false); assert.equal(result.deploy, true);
 });
 
+test('a merge push reuses its successful promotion PR but keeps the deployment delta', async t => {
+  const repo = repository(t);
+  repo.write('app/src/a.ts', 'const x=1;'); const base = repo.commit();
+  repo.git('switch', '-c', 'feature');
+  repo.write('app/src/a.ts', 'const x=2;'); const head = repo.commit();
+  repo.git('switch', '-c', 'dev', base);
+  repo.git('merge', '--no-ff', '-m', 'Merge tested promotion', head);
+  const merged = repo.git('rev-parse', 'HEAD');
+  const event = join(repo.cwd, '.git/event.json');
+  writeFileSync(event, JSON.stringify({ before: base, after: merged }));
+  const prior = run(1, head);
+  const env = { GITHUB_SHA: merged, GITHUB_REPOSITORY: 'owner/repo', GH_TOKEN: 'test', GITHUB_EVENT_PATH: event,
+    GITHUB_EVENT_NAME: 'push', GITHUB_REF_NAME: 'dev', GITHUB_RUN_ID: '2' };
+  const fetcher = async url => ({ ok: true, json: async () => url.pathname.endsWith('/jobs') ? jobs(prior)
+    : { workflow_runs: url.searchParams.get('event') === 'pull_request' ? [prior] : [] } });
+  const result = await detectChanges(env, repo.cwd, fetcher);
+  assert.equal(result.run_full, false);
+  assert.equal(result.deploy, true);
+  assert.match(result.reason, /Equivalent to tested ancestor/);
+});
+
 test('CI/test-only inputs validate without deployment, runtime/configuration inputs still deploy', () => {
   for (const file of ['.github/workflows/ci.yml', 'scripts/ci-changes.mjs', 'scripts/tests/ci-changes.test.mjs', 'app/tests/e2e/a.spec.ts']) {
     assert.equal(isDeploymentInput(file), false, file);
@@ -162,27 +187,49 @@ test('CI/test-only inputs validate without deployment, runtime/configuration inp
   }
 });
 
-test('quality gate rejects failed/cancelled detection or suites; deployment requires successful gate', () => {
-  const { changes, checks, browser, 'quality-gate': gate, 'deploy-preview': deploy } = workflow.jobs;
+test('quality gate rejects invalid promotion paths, failed detection, or failed suites', () => {
+  const { 'promotion-policy': promotion, changes, checks, browser, 'quality-gate': gate, 'deploy-preview': deploy } = workflow.jobs;
+  assert.equal(changes.needs, 'promotion-policy');
+  assert.equal(promotion.permissions.actions, 'write');
+  assert.match(promotion.steps[1].run, /select\(\.id < \$current and \.status != "completed"\)/);
+  assert.match(promotion.steps[1].run, /select\(any\(\.pull_requests\[\]; \.number == \$pr\)\)/);
   assert.equal(changes.permissions.actions, 'read');
+  assert.match(promotion.steps[0].run, /main\)\s+test "\$HEAD_REPOSITORY" = "\$REPOSITORY"\s+test "\$HEAD_REF" = staging/);
+  assert.match(promotion.steps[0].run, /staging\)\s+test "\$HEAD_REPOSITORY" = "\$REPOSITORY"\s+test "\$HEAD_REF" = dev/);
+  for (const [event, headRepository, head, base, success] of [
+    ['push', '', '', '', true],
+    ['pull_request', 'owner/repo', 'staging', 'main', true],
+    ['pull_request', 'fork/repo', 'staging', 'main', false],
+    ['pull_request', 'owner/repo', 'feature', 'main', false],
+    ['pull_request', 'owner/repo', 'dev', 'staging', true],
+    ['pull_request', 'fork/repo', 'dev', 'staging', false],
+    ['pull_request', 'fork/repo', 'feature', 'dev', true],
+  ]) {
+    const result = spawnSync('bash', ['-c', promotion.steps[0].run], { env: { ...process.env,
+      EVENT_NAME: event, REPOSITORY: 'owner/repo', HEAD_REPOSITORY: headRepository,
+      HEAD_REF: head, BASE_REF: base } });
+    assert.equal(result.status === 0, success, [event, headRepository, head, base].join('/'));
+  }
   assert.equal(checks.if, "needs.changes.outputs.run_full == 'true'");
   assert.equal(browser.if, checks.if);
-  assert.deepEqual(gate.needs, ['changes', 'checks', 'browser']);
+  assert.deepEqual(gate.needs, ['promotion-policy', 'changes', 'checks', 'browser']);
   assert.deepEqual(deploy.needs, ['changes', 'quality-gate']);
   assert.match(deploy.if, /needs.quality-gate.result == 'success'/);
   assert.match(deploy.if, /needs.changes.outputs.deploy == 'true'/);
-  for (const [detect, full, build, browsers, success] of [
-    ['success', 'true', 'success', 'success', true],
-    ['success', 'false', 'skipped', 'skipped', true],
-    ['failure', 'false', 'skipped', 'skipped', false],
-    ['cancelled', 'false', 'skipped', 'skipped', false],
-    ['success', '', 'skipped', 'skipped', false],
-    ['success', 'true', 'success', 'failure', false],
-    ['success', 'true', 'skipped', 'skipped', false],
-    ['success', 'false', 'success', 'failure', false],
+  for (const [promotionResult, detect, full, build, browsers, success] of [
+    ['success', 'success', 'true', 'success', 'success', true],
+    ['success', 'success', 'false', 'skipped', 'skipped', true],
+    ['failure', 'success', 'false', 'skipped', 'skipped', false],
+    ['success', 'failure', 'false', 'skipped', 'skipped', false],
+    ['success', 'cancelled', 'false', 'skipped', 'skipped', false],
+    ['success', 'success', '', 'skipped', 'skipped', false],
+    ['success', 'success', 'true', 'success', 'failure', false],
+    ['success', 'success', 'true', 'skipped', 'skipped', false],
+    ['success', 'success', 'false', 'success', 'failure', false],
   ]) {
     const result = spawnSync('bash', ['-c', gate.steps[0].run], { env: { ...process.env,
-      CHANGES_RESULT: detect, RUN_FULL: full, CHECKS_RESULT: build, BROWSER_RESULT: browsers } });
-    assert.equal(result.status === 0, success, [detect, full, build, browsers].join('/'));
+      PROMOTION_RESULT: promotionResult, CHANGES_RESULT: detect, RUN_FULL: full,
+      CHECKS_RESULT: build, BROWSER_RESULT: browsers } });
+    assert.equal(result.status === 0, success, [promotionResult, detect, full, build, browsers].join('/'));
   }
 });

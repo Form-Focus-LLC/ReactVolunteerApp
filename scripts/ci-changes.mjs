@@ -97,7 +97,7 @@ export function fullyTestedRun(run, payload) {
     const latest = matches.filter(job => job.run_attempt === attempt);
     return latest.length === 1 && latest[0].status === 'completed' && latest[0].conclusion === 'success';
   };
-  return ['Build and checks', 'Quality gate', ...[
+  return ['Promotion policy', 'Build and checks', 'Quality gate', ...[
     'accessibility', 'callable-functions-1', 'callable-functions-2', 'callable-functions-3',
     'callable-functions-4', 'callable-functions-5', 'email-scheduling', 'forum-admin-delete',
     'forum-live-thread', 'notification-delivery', 'public-resources', 'volunteer-journey',
@@ -119,9 +119,18 @@ export async function detectChanges(env = process.env, cwd = process.cwd(), fetc
       if (!response.ok) throw new Error(`CI history lookup returned ${response.status}`);
       return response.json();
     };
-    const list = await api('workflows/ci.yml/runs', { branch, event: 'push', status: 'success', per_page: '30' });
+    let pushDelta;
+    if (env.GITHUB_EVENT_NAME === 'push' && shaPattern.test(event.before || '')) {
+      pushDelta = changesBetween(event.before, env.GITHUB_SHA, cwd);
+    }
+    // A promotion PR is the expensive validation boundary. After it merges,
+    // the branch push may have a new merge SHA even though its source tree was
+    // already tested. Include successful PR runs as reusable ancestors so the
+    // push can skip the build/browser matrix while retaining its deploy delta.
+    const pullRequests = await api('workflows/ci.yml/runs', { event: 'pull_request', status: 'success', per_page: '30' });
+    const pushes = await api('workflows/ci.yml/runs', { branch, event: 'push', status: 'success', per_page: '30' });
     let delta;
-    for (const run of list.workflow_runs || []) {
+    for (const run of [...(pullRequests.workflow_runs || []), ...(pushes.workflow_runs || [])]) {
       if (String(run.id) === env.GITHUB_RUN_ID) continue;
       const jobs = await api(`runs/${run.id}/jobs`, { filter: 'all', per_page: '100' });
       if (!fullyTestedRun(run, jobs)) continue;
@@ -129,16 +138,18 @@ export async function detectChanges(env = process.env, cwd = process.cwd(), fetc
     }
     if (!delta) return full('No successful fully tested ancestor');
     const detail = `${delta.meaningful.length} meaningful, ${delta.formatting.length} formatting, ${delta.notes.length} documentation paths`;
-    if (!delta.meaningful.length) return { run_full: false, deploy: false, reason: `Equivalent to tested ancestor: ${detail}` };
+    const deploy = pushDelta ? pushDelta.deploy : delta.deploy;
+    if (!delta.meaningful.length) return { run_full: false, deploy,
+      reason: `Equivalent to tested ancestor: ${detail}; deployment delta: ${deploy}` };
     // Reuse the same exact commit's complete tests when synchronizing main/dev.
-    const exact = await api('workflows/ci.yml/runs', { head_sha: env.GITHUB_SHA, event: 'push', status: 'success', per_page: '10' });
+    const exact = await api('workflows/ci.yml/runs', { head_sha: env.GITHUB_SHA, status: 'success', per_page: '10' });
     for (const run of exact.workflow_runs || []) {
       if (String(run.id) === env.GITHUB_RUN_ID || run.head_sha !== env.GITHUB_SHA) continue;
       if (fullyTestedRun(run, await api(`runs/${run.id}/jobs`, { filter: 'all', per_page: '100' }))) {
-        return { run_full: false, deploy: delta.deploy, reason: `Exact commit already fully tested in run ${run.id}; ${detail}` };
+        return { run_full: false, deploy, reason: `Exact commit already fully tested in run ${run.id}; ${detail}` };
       }
     }
-    return { run_full: true, deploy: delta.deploy, reason: detail };
+    return { run_full: true, deploy, reason: detail };
   } catch (error) { return full(`Cannot prove equivalence: ${error.message}`); }
 }
 
